@@ -25,7 +25,7 @@ class TechnicianIncidentPolicy
 
     public function changeStatus(User $user, TechnicianIncident $incident): bool
     {
-        return $this->viewAny($user) && ($user->admin || $user->role === 0);
+        return $this->viewAny($user);
     }
 
     public function reviewBilling(User $user): bool

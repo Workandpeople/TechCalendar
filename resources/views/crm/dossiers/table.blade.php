@@ -118,6 +118,9 @@
                                             @include('crm.dossiers.technician-assignment', ['auto' => true])
                                         @else
                                             <span class="gc-dossier-cell-lines" title="{{ $appointment?->technician?->full_name_with_departments }}">{{ $appointment?->technician?->full_name_with_departments ?: '—' }}</span>
+                                            @if (($filters['status'] ?? null) === 'visited' && $appointment && ! $appointment->trashed())
+                                                <a class="gc-link mt-1 block text-xs" href="{{ route('v2.dossiers.show', $dossier) }}#rendez-vous">Corriger le technicien</a>
+                                            @endif
                                         @endif
                                         @break
                                     @case('planning_user')

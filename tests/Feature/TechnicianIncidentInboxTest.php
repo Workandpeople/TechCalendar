@@ -17,6 +17,7 @@ use App\Services\Tech\TechnicianOnSiteReports;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
@@ -262,12 +263,26 @@ it('lets an admin decide the native status directly with independent followup an
     expect($this->appointment->fresh()->global_plus_review_pending)->toBe($target !== 'pending');
 })->with(['pending', 'problem', 'cancelled']);
 
-it('denies status decisions to planning technicians and external accounts', function (int $role) {
+it('denies status decisions to technicians and external accounts', function (int $role) {
     $actor = User::factory()->create(['role' => $role, 'admin' => false]);
     $this->actingAs($actor)->getJson(route('planner.incidents.status.context', $this->incident))->assertForbidden();
     $this->actingAs($actor)->postJson(route('planner.incidents.status.update', $this->incident), ['context' => 'x', 'target_status' => 'pending', 'planning_status' => 'resolved', 'note' => 'Non'])->assertForbidden();
     expect($this->operation->fresh()->legacy_status)->toBe('PROBLÈME RENDEZ-VOUS');
-})->with([1, 2, 3, 4]);
+})->with([2, 3, 4]);
+
+it('lets planning decide a native status with the same dossier rights but no accounting grant', function () {
+    $this->actingAs($this->planner)->get(route('planner.incidents'))->assertOk()->assertSee('data-incident-status', false);
+    $context = $this->getJson(route('planner.incidents.status.context', $this->incident))->assertOk()->json('context');
+    $this->postJson(route('planner.incidents.status.update', $this->incident), ['context' => $context, 'target_status' => 'pending',
+        'planning_status' => 'resolved', 'note' => 'Rappeler le client'])->assertOk()->assertJsonPath('state', 'confirmed');
+    expect($this->operation->fresh()->legacy_status)->toBe('PRISE DE RDV')
+        ->and($this->incident->fresh()->planning_status)->toBe('resolved')
+        ->and($this->incident->fresh()->billing_status)->toBe('review')
+        ->and($this->incident->fresh()->document_id)->toBe($this->document->id);
+    $this->patchJson(route('planner.incidents.update', $this->incident), ['section' => 'billing', 'version' => $this->incident->fresh()->version,
+        'status' => 'invoiced', 'note' => 'Interdit'])->assertForbidden();
+    expect(DossierBilling::count())->toBe(0);
+});
 
 it('rejects stale or forged admin decisions before touching any status', function (string $case) {
     $token = $this->getJson(route('planner.incidents.status.context', $this->incident))->assertOk()->json('context');
@@ -300,13 +315,16 @@ it('never modifies a newer appointment when reviewing historical evidence', func
     $before = $this->appointment->fresh()->getAttributes();
     $token = $this->getJson(route('planner.incidents.status.context', $this->incident))->assertOk()->json('context');
     $this->postJson(route('planner.incidents.status.update', $this->incident), ['context' => $token, 'target_status' => 'pending', 'planning_status' => 'pending', 'note' => 'Ancienne preuve examinée'])->assertOk();
-    expect($this->appointment->fresh()->getAttributes())->toBe($before)->and($this->incident->fresh()->billing_status)->toBe('review');
+    $reviewFields = ['global_plus_review', 'global_plus_review_version', 'global_plus_review_pending'];
+    expect(Arr::except($this->appointment->fresh()->getAttributes(), $reviewFields))->toBe(Arr::except($before, $reviewFields))
+        ->and($this->appointment->fresh()->global_plus_review['after']['operation_status'])->toBe('PRISE DE RDV')
+        ->and($this->incident->fresh()->billing_status)->toBe('review');
 });
 
-it('rechecks revoked admin rights against SQL even with a stale actor instance', function () {
+it('rechecks revoked planning rights against SQL even with a stale actor instance', function () {
     $service = app(TechnicianIncidentStatus::class);
     $token = $service->context($this->admin, $this->incident)['context'];
-    DB::table('users')->where('id', $this->admin->id)->update(['role' => 1, 'admin' => false]);
+    DB::table('users')->where('id', $this->admin->id)->update(['role' => 2, 'admin' => false]);
     expect(fn () => $service->submit($this->admin, $this->incident, ['context' => $token, 'target_status' => 'pending', 'planning_status' => 'resolved', 'note' => 'Interdit']))
         ->toThrow(AuthorizationException::class);
     expect($this->operation->fresh()->legacy_status)->toBe('PROBLÈME RENDEZ-VOUS');

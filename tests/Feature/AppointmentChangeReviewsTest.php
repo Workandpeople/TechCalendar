@@ -35,6 +35,7 @@ beforeEach(function () {
         'customer_last_name' => 'DEMO', 'customer_first_name' => '', 'customer_phone' => '', 'address' => 'Adresse fictive',
         'starts_at' => '2026-11-24 10:00', 'ends_at' => '2026-11-24 11:00', 'duration_minutes' => 60, 'status' => 'scheduled']);
     $this->actingAs($this->planner);
+    $this->state = fn () => app(AppointmentChangeReviews::class)->stateFingerprint($this->appointment->fresh());
     $this->change = function (string $time = '12:00') {
         $this->appointment->refresh()->update(['starts_at' => '2026-11-24 '.$time, 'ends_at' => Carbon::parse('2026-11-24 '.$time)->addHour()]);
     };
@@ -72,12 +73,12 @@ it('requires an explicit current-version acknowledgement and rearms after a late
     $url = route('planner.appointment-changes.update', $this->appointment->id);
     $beforeAck = $this->appointment->fresh()->updated_at->toIso8601String();
     $this->travel(2)->seconds();
-    $this->patch($url, ['version' => 1])->assertSessionHasErrors('confirmed');
-    $this->patch($url, ['version' => 1, 'confirmed' => 1])->assertRedirect();
+    $this->patch($url, ['state' => ($this->state)(), 'version' => 1])->assertSessionHasErrors('confirmed');
+    $this->patch($url, ['state' => ($this->state)(), 'version' => 1, 'confirmed' => 1])->assertRedirect();
     expect($this->appointment->fresh()->global_plus_review_pending)->toBeFalse()
         ->and($this->appointment->fresh()->updated_at->toIso8601String())->toBe($beforeAck)
         ->and($this->dossier->activities()->where('kind', 'global_plus_change_acknowledged')->count())->toBe(1);
-    $this->patch($url, ['version' => 1, 'confirmed' => 1])->assertRedirect();
+    $this->patch($url, ['state' => ($this->state)(), 'version' => 1, 'confirmed' => 1])->assertRedirect();
     expect($this->dossier->activities()->where('kind', 'global_plus_change_acknowledged')->count())->toBe(1);
     $other = User::factory()->create(['role' => 2, 'admin' => false]);
     $this->appointment->refresh()->update(['technician_id' => $other->id]);
@@ -85,8 +86,16 @@ it('requires an explicit current-version acknowledgement and rearms after a late
         ->and($this->appointment->fresh()->global_plus_review_pending)->toBeTrue()
         ->and($this->appointment->fresh()->global_plus_review['before']['starts_at'])->toContain('12:00')
         ->and($this->appointment->fresh()->global_plus_review['after']['technician_id'])->toBe($other->id);
-    $this->patch($url, ['version' => 1, 'confirmed' => 1])->assertSessionHasErrors('version');
+    $this->patch($url, ['state' => ($this->state)(), 'version' => 1, 'confirmed' => 1])->assertSessionHasErrors('version');
     expect($this->appointment->fresh()->global_plus_review_pending)->toBeTrue();
+});
+
+it('uses the new technician name even when the old relation was already loaded before editing', function () {
+    $new = User::factory()->create(['role' => 2, 'admin' => false, 'last_name' => 'NEW TECHNICIAN']);
+    $this->appointment->load('technician')->update(['technician_id' => $new->id]);
+    $review = $this->appointment->fresh()->global_plus_review;
+    expect($review['before']['technician'])->toBe($this->tech->full_name)
+        ->and($review['after']['technician'])->toBe($new->full_name);
 });
 
 it('counts the same pending withdrawn visits that appear in the shared queue and filters lot names literally', function () {
@@ -112,7 +121,7 @@ it('rolls review metadata back together with the appointment and retains unrelat
 it('keeps shared review acknowledgement private and visible in the completed view', function () {
     ($this->change)();
     $colleague = User::factory()->create(['role' => 1, 'admin' => false]);
-    $this->actingAs($colleague)->patch(route('planner.appointment-changes.update', $this->appointment->id), ['version' => 1, 'confirmed' => 1])->assertRedirect();
+    $this->actingAs($colleague)->patch(route('planner.appointment-changes.update', $this->appointment->id), ['state' => ($this->state)(), 'version' => 1, 'confirmed' => 1])->assertRedirect();
     $audit = $this->dossier->activities()->where('kind', 'global_plus_change_acknowledged')->sole();
     expect($audit->author_id)->toBe($colleague->id)->and($audit->client_visible)->toBeFalse()->and($audit->delegataire_visible)->toBeFalse();
     $this->get(route('planner.appointment-changes', ['status' => 'done']))->assertOk()->assertSee('Report confirmé');
@@ -133,7 +142,7 @@ it('denies technicians and external accounts access to reviews and acknowledgeme
     ($this->change)();
     $user = User::factory()->create(['role' => $role, 'admin' => false]);
     $this->actingAs($user)->get(route('planner.appointment-changes'))->assertForbidden();
-    $this->actingAs($user)->patch(route('planner.appointment-changes.update', $this->appointment->id), ['version' => 1, 'confirmed' => 1])->assertForbidden();
+    $this->actingAs($user)->patch(route('planner.appointment-changes.update', $this->appointment->id), ['state' => ($this->state)(), 'version' => 1, 'confirmed' => 1])->assertForbidden();
     expect($this->appointment->fresh()->global_plus_review_pending)->toBeTrue();
 })->with([2, 3, 4]);
 
@@ -154,10 +163,10 @@ it('flags business status changes without touching the visit or sending addition
         ->assertSee('RDV en attente de visite')->assertSee(DossierStatusCatalog::STATUSES[$status]['label']);
 })->with(['problem', 'cancelled']);
 
-it('ignores cancellation when the previous business state was not awaiting visit', function () {
-    app(DossierWorkflow::class)->changeStatus($this->planner, $this->dossier, $this->operation, ['version' => 1, 'status' => 'cancelled']);
+it('ignores problem or cancellation when the previous business state was not awaiting visit', function (string $status) {
+    app(DossierWorkflow::class)->changeStatus($this->planner, $this->dossier, $this->operation, ['version' => 1, 'status' => $status]);
     expect($this->appointment->fresh()->global_plus_review_pending)->toBeFalse();
-});
+})->with(['problem', 'cancelled']);
 
 it('coalesces status and scheduling changes and rearms after a confirmed status', function () {
     $this->operation->forceFill(['legacy_status' => 'RDV ATTENTE VISITE'])->save();
@@ -171,11 +180,11 @@ it('coalesces status and scheduling changes and rearms after a confirmed status'
         ->and($appointment->global_plus_review['before']['appointment_status'])->toBe('scheduled')
         ->and($appointment->global_plus_review['after']['starts_at'])->toContain('12:00')
         ->and($appointment->global_plus_review['after']['operation_status'])->toBe('Problème rendez- vous')
-        ->and($appointment->global_plus_review['after']['appointment_status'])->toBe('scheduled')
+        ->and($appointment->global_plus_review['after']['appointment_status'])->toBe('problem')
         ->and(app(AppointmentChangeReviews::class)->counts($this->planner)['pending'])->toBe(1);
     $url = route('planner.appointment-changes.update', $appointment->id);
-    $this->patch($url, ['version' => 1, 'confirmed' => 1])->assertSessionHasErrors('version');
-    $this->patch($url, ['version' => 2, 'confirmed' => 1])->assertSessionHasNoErrors();
+    $this->patch($url, ['state' => ($this->state)(), 'version' => 1, 'confirmed' => 1])->assertSessionHasErrors('version');
+    $this->patch($url, ['state' => ($this->state)(), 'version' => 2, 'confirmed' => 1])->assertSessionHasNoErrors();
     app(DossierWorkflow::class)->changeStatus($this->planner, $this->dossier->fresh(), $this->operation, ['version' => 2, 'status' => 'cancelled']);
     $appointment->refresh();
     expect($appointment->global_plus_review_version)->toBe(2)->and($appointment->global_plus_review_pending)->toBeFalse();
@@ -220,7 +229,7 @@ it('rolls back the status activity and its review together', function () {
         ->and($this->dossier->activities()->count())->toBe(0);
 });
 
-it('does not flag initial placement but keeps the final status of a reviewed replacement', function () {
+it('flags initial placement and keeps the final status of a later reviewed replacement', function () {
     $record = function (string $previous) {
         $this->operation->forceFill(['legacy_status' => 'RDV ATTENTE VISITE'])->save();
         $this->dossier->activities()->create(['author_id' => $this->planner->id, 'kind' => 'appointment_linked', 'body' => 'Placement de test',
@@ -228,12 +237,15 @@ it('does not flag initial placement but keeps the final status of a reviewed rep
                 'previous_status' => $previous, 'status' => 'RDV ATTENTE VISITE']]);
     };
     $record('PRISE DE RDV');
-    expect($this->appointment->fresh()->global_plus_review_version)->toBe(0);
+    expect($this->appointment->fresh()->global_plus_review_version)->toBe(1)
+        ->and($this->appointment->fresh()->global_plus_review['reasons'])->toBe(['planned']);
+    $this->patch(route('planner.appointment-changes.update', $this->appointment), ['version' => 1, 'state' => ($this->state)(), 'confirmed' => 1])->assertSessionHasNoErrors();
     $this->operation->forceFill(['legacy_status' => 'PROBLÈME RENDEZ-VOUS'])->save();
     ($this->change)();
     $record('PROBLÈME RENDEZ-VOUS');
     expect($this->appointment->fresh()->global_plus_review['before']['operation_status'])->toBe('PROBLÈME RENDEZ-VOUS')
-        ->and($this->appointment->fresh()->global_plus_review['after']['operation_status'])->toBe('PROBLÈME RENDEZ-VOUS');
+        ->and($this->appointment->fresh()->global_plus_review['after']['operation_status'])->toBe('RDV ATTENTE VISITE')
+        ->and($this->appointment->fresh()->global_plus_review['reasons'])->toBe(['schedule']);
 });
 
 it('captures post visit status transitions without exposing proof data in the review', function () {
@@ -245,6 +257,67 @@ it('captures post visit status transitions without exposing proof data in the re
     expect($this->appointment->fresh()->global_plus_review_version)->toBe(0);
     $this->get(route('planner.appointment-changes'))->assertOk()->assertSee('Aucun changement')->assertDontSee('Private proof not for Global+');
 
+});
+
+it('refreshes an existing alert after a non-notifiable status without changing its original reasons', function () {
+    $this->operation->forceFill(['legacy_status' => 'RDV ATTENTE VISITE'])->save();
+    ($this->change)();
+    $before = $this->appointment->fresh()->global_plus_review['before'];
+    $counts = app(AppointmentChangeReviews::class)->counts($this->planner);
+    app(DossierWorkflow::class)->changeStatus($this->planner, $this->dossier, $this->operation, ['version' => 1, 'status' => 'visited']);
+    $appointment = $this->appointment->fresh();
+    expect($appointment->global_plus_review['before'])->toBe($before)
+        ->and($appointment->global_plus_review['after']['operation_status'])->toBe('RDV VISITE')
+        ->and($appointment->global_plus_review['reasons'])->toBe(['schedule'])
+        ->and($appointment->global_plus_review_version)->toBe(1)
+        ->and(app(AppointmentChangeReviews::class)->counts($this->planner))->toBe($counts);
+});
+
+it('renders the authoritative current state of an old stale alert without writing history', function () {
+    $this->operation->forceFill(['legacy_status' => 'PROBLÈME RENDEZ-VOUS'])->save();
+    ($this->change)();
+    $stored = $this->appointment->fresh()->getAttributes();
+    DB::table('dossier_operations')->where('id', $this->operation->id)->update(['legacy_status' => 'RDV ATTENTE VISITE']);
+    $response = $this->get(route('planner.appointment-changes'))->assertOk()->assertSee('État actuel à reporter');
+    $presentation = $response->viewData('presentations')[$this->appointment->id];
+    expect($presentation['review']['before']['operation_status'])->toBe('PROBLÈME RENDEZ-VOUS')
+        ->and($presentation['review']['after']['operation_status'])->toBe('RDV ATTENTE VISITE')
+        ->and($presentation['review']['recorded_after']['operation_status'])->toBe('PROBLÈME RENDEZ-VOUS')
+        ->and($this->appointment->fresh()->getAttributes())->toBe($stored);
+    $this->patch(route('planner.appointment-changes.update', $this->appointment), ['version' => 1,
+        'state' => $presentation['state'], 'confirmed' => 1])->assertSessionHasNoErrors();
+    $review = $this->appointment->fresh()->global_plus_review;
+    expect($review['after']['operation_status'])->toBe('RDV ATTENTE VISITE')
+        ->and($review['recorded_after']['operation_status'])->toBe('PROBLÈME RENDEZ-VOUS')
+        ->and($this->dossier->activities()->where('kind', 'global_plus_change_acknowledged')->sole()->changed_fields['review'])->toBe($review);
+    $this->operation->update(['legacy_status' => 'RDV VISITE']);
+    $response = $this->get(route('planner.appointment-changes', ['status' => 'done']))->assertOk();
+    expect($response->viewData('presentations')[$this->appointment->id]['review']['after']['operation_status'])->toBe('RDV ATTENTE VISITE');
+});
+
+it('refuses both acknowledgements after a silent source change even if the review version did not change', function (string $field) {
+    ($this->change)();
+    $state = ($this->state)();
+    $bulk = app(AppointmentChangeReviews::class)->bulkPreview($this->planner, []);
+    if ($field === 'operation') {
+        DB::table('dossier_operations')->where('id', $this->operation->id)->update(['legacy_status' => 'RDV ATTENTE VISITE']);
+    } else {
+        DB::table('appointments')->where('id', $this->appointment->id)->update(match ($field) {
+            'duration' => ['duration_minutes' => 90], 'status' => ['status' => 'cancelled'], 'deleted' => ['deleted_at' => now()],
+            'technician' => ['technician_id' => $this->planner->id],
+        });
+    }
+    $this->patch(route('planner.appointment-changes.update', $this->appointment), ['version' => 1, 'state' => $state, 'confirmed' => 1])
+        ->assertSessionHasErrors('version');
+    $this->patch(route('planner.appointment-changes.bulk'), ['snapshot' => $bulk['snapshot'], 'confirmed' => 1])->assertSessionHasErrors('version');
+    expect(Appointment::withTrashed()->find($this->appointment->id)->global_plus_review_pending)->toBeTrue()
+        ->and($this->dossier->activities()->where('kind', 'global_plus_change_acknowledged')->count())->toBe(0);
+})->with(['operation', 'duration', 'status', 'technician', 'deleted']);
+
+it('requires a displayed current state before an individual acknowledgement', function () {
+    ($this->change)();
+    $this->patch(route('planner.appointment-changes.update', $this->appointment), ['version' => 1, 'confirmed' => 1])->assertSessionHasErrors('state');
+    expect($this->appointment->fresh()->global_plus_review_pending)->toBeTrue();
 });
 
 it('ignores status imports MAR observations stale activities and actors without planning or assigned report rights', function (string $case) {
@@ -272,7 +345,8 @@ it('renders legacy reviews without inventing historical status values and escape
         unset($review[$side]['operation_status'], $review[$side]['appointment_status']);
     }
     $this->appointment->forceFill(['global_plus_review' => $review])->saveQuietly();
-    $this->get(route('planner.appointment-changes'))->assertOk()->assertDontSee('État de la prestation');
+    $response = $this->get(route('planner.appointment-changes'))->assertOk()->assertSee('État actuel à reporter');
+    expect($response->viewData('presentations')[$this->appointment->id]['review']['before'])->not->toHaveKeys(['operation_status', 'appointment_status']);
     $review['before']['operation_status'] = '<script>unsafe</script>';
     $this->appointment->forceFill(['global_plus_review' => $review])->saveQuietly();
     $this->get(route('planner.appointment-changes'))->assertOk()->assertSee('&lt;script&gt;unsafe&lt;/script&gt;', false)
@@ -296,7 +370,7 @@ it('does not alert on duration or other business status changes', function (stri
     $this->appointment->update(['ends_at' => '2026-11-24 11:30', 'duration_minutes' => 90]);
     app(DossierWorkflow::class)->changeStatus($this->planner, $this->dossier, $this->operation, ['version' => 1, 'status' => $status]);
     expect($this->appointment->fresh()->global_plus_review_version)->toBe(0);
-})->with(['pending', 'visited', 'report']);
+})->with(['pending', 'awaiting_visit', 'visited', 'rt_control', 'non_compliant', 'recontrol', 'report']);
 
 it('confirms all filtered pages atomically and keeps individual confirmation available', function () {
     ($this->change)();
@@ -363,5 +437,88 @@ it('excludes old out of scope histories without clearing them or acknowledging t
     $this->get(route('v2.dossiers.show', $this->dossier))->assertOk()->assertDontSee('À reporter sur Global+');
     $this->get(route('planner.appointment-changes', ['status' => 'excluded']))->assertSee('historique conservé')->assertDontSee('Marquer comme reporté');
     expect($this->appointment->fresh()->global_plus_review_pending)->toBeTrue()->and($this->appointment->fresh()->global_plus_review)->toBe($review);
-    $this->patch(route('planner.appointment-changes.update', $this->appointment), ['version' => 1, 'confirmed' => 1])->assertUnprocessable();
+    $this->patch(route('planner.appointment-changes.update', $this->appointment), ['state' => ($this->state)(), 'version' => 1, 'confirmed' => 1])->assertUnprocessable();
+});
+
+it('keeps every unrelated legacy status out of both the page and its counter', function (string $before, string $after) {
+    ($this->change)();
+    $review = $this->appointment->fresh()->global_plus_review;
+    unset($review['reasons']);
+    $review['before']['starts_at'] = $review['after']['starts_at'];
+    $review['before']['operation_status'] = $before;
+    $review['after']['operation_status'] = $after;
+    $review['after']['appointment_status'] = 'cancelled';
+    $review['after']['duration_minutes'] = 90;
+    $this->appointment->forceFill(['global_plus_review' => $review])->saveQuietly();
+    $this->get(route('planner.appointment-changes'))->assertOk()->assertViewHas('appointments', fn ($rows) => $rows->total() === 0);
+    expect(app(AppointmentChangeReviews::class)->counts($this->planner)['pending'])->toBe(0)
+        ->and(app(AppointmentChangeReviews::class)->bulkPreview($this->planner, []))->toBeNull()
+        ->and($this->appointment->fresh()->global_plus_review)->toBe($review);
+})->with([
+    ['RDV ATTENTE VISITE', 'RDV VISITE'], ['RDV ATTENTE VISITE', 'CONTROLE RT'], ['RDV ATTENTE VISITE', 'NON CONFORMITES'],
+    ['RDV ATTENTE VISITE', 'RECONTROLE'], ['RDV ATTENTE VISITE', 'RAPPORT GENIUS'], ['RDV ATTENTE VISITE', 'PRISE DE RDV'],
+    ['PRISE DE RDV', 'DOSSIER ANNULE'], ['PROBLÈME RENDEZ-VOUS', 'DOSSIER ANNULE'], ['PRISE DE RDV', 'RDV ATTENTE VISITE'],
+]);
+
+it('loads current presentations in a bounded number of queries for a whole page', function () {
+    ($this->change)();
+    for ($i = 0; $i < 19; $i++) {
+        $this->appointment->replicate()->save();
+    }
+    DB::enableQueryLog();
+    try {
+        DB::flushQueryLog();
+        $service = app(AppointmentChangeReviews::class);
+        $appointments = $service->search($this->planner, []);
+        foreach ($appointments as $appointment) {
+            $service->presentation($appointment);
+        }
+        expect(count(DB::getQueryLog()))->toBeLessThanOrEqual(7);
+    } finally {
+        DB::disableQueryLog();
+    }
+});
+
+it('keeps the maximum bulk selection within the accepted encrypted form size', function () {
+    ($this->change)();
+    $attributes = Arr::except($this->appointment->fresh()->getAttributes(), ['id']);
+    Appointment::insert(array_fill(0, AppointmentChangeReviews::MAX_BULK - 1, $attributes));
+    $bulk = app(AppointmentChangeReviews::class)->bulkPreview($this->planner, []);
+    expect($bulk['count'])->toBe(AppointmentChangeReviews::MAX_BULK)
+        ->and(strlen($bulk['snapshot']))->toBeLessThanOrEqual(262144);
+});
+
+it('filters reviews and bulk confirmation by sheet while keeping the shared counter unchanged', function () {
+    ($this->change)();
+    $secondService = Service::create(['type' => 'VOLONTAIRE', 'name' => 'Fiche volontaire', 'average_duration_minutes' => 60]);
+    $other = $this->appointment->replicate();
+    $other->forceFill(['service_id' => $secondService->id])->save();
+    $filters = ['service_id' => $this->appointment->service_id];
+    $response = $this->get(route('planner.appointment-changes', $filters))->assertOk()
+        ->assertViewHas('appointments', fn ($rows) => $rows->total() === 1)->assertSee('Fiche technique');
+    expect($response->viewData('serviceOptions'))->toHaveCount(2);
+    $bulk = app(AppointmentChangeReviews::class)->bulkPreview($this->planner, $filters);
+    expect($bulk['count'])->toBe(1)->and(app(AppointmentChangeReviews::class)->counts($this->planner)['pending'])->toBe(2);
+    $this->patch(route('planner.appointment-changes.bulk'), ['snapshot' => $bulk['snapshot'], 'confirmed' => 1])->assertSessionHasNoErrors();
+    expect($other->fresh()->global_plus_review_pending)->toBeTrue()->and(app(AppointmentChangeReviews::class)->counts($this->planner)['pending'])->toBe(1);
+});
+
+it('exposes read only refresh fragments and accurate planned versus modified sheet counts', function () {
+    $this->operation->forceFill(['legacy_status' => 'PRISE DE RDV'])->save();
+    app(DossierWorkflow::class)->changeStatus($this->planner, $this->dossier, $this->operation, ['version' => 1, 'status' => 'awaiting_visit']);
+    $before = $this->appointment->fresh()->getAttributes();
+    $response = $this->getJson(route('planner.appointment-changes'))->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+        ->assertJsonPath('services.0.planned', 1)->assertJsonPath('services.0.modified', 0);
+    expect($response->json('results'))->toContain('RDV planifié')->and($this->appointment->fresh()->getAttributes())->toBe($before);
+    ($this->change)();
+    $this->getJson(route('planner.appointment-changes'))->assertOk()->assertJsonPath('services.0.planned', 0)->assertJsonPath('services.0.modified', 1);
+    $this->getJson(route('planner.appointment-changes', ['service_id' => 'bad']))->assertUnprocessable();
+    $this->getJson(route('planner.appointment-changes', ['status' => 'excluded']))->assertOk();
+});
+
+it('does not claim a planification for a withdrawn or missing appointment', function () {
+    $this->appointment->update(['status' => 'cancelled']);
+    $this->operation->forceFill(['legacy_status' => 'PRISE DE RDV'])->save();
+    app(DossierWorkflow::class)->changeStatus($this->planner, $this->dossier, $this->operation, ['version' => 1, 'status' => 'awaiting_visit']);
+    expect($this->appointment->fresh()->global_plus_review_pending)->toBeFalse();
 });

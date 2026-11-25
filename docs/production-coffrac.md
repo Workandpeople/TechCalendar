@@ -3551,3 +3551,48 @@ Le pool PHP est limite a 4 enfants et le disque a 95% (94 Go disponibles).
 La collecte MySQL a ete interrompue a 2 secondes sur les metadonnees, le journal
 lent etant desactive. La cause historique reste non etablie : pas de restart,
 purge, nouvel index ou changement de limites applique sans preuve complementaire.
+
+## Coherence des reports Global+ et droits planning (23 novembre 2026)
+
+Le choix du statut dans les signalements reprend les droits existants des fiches
+dossier : admin, gerant et planning internes actifs, sans droits comptables
+supplementaires. Les techniciens et comptes externes restent exclus. Les preuves,
+notes, suivi planning et comptabilite restent independants, y compris pour MAR.
+
+Une replanification finalise aussi l'instantane Global+ avec le statut reel de
+la prestation. Les changements de statut ou de duree hors des quatre declencheurs
+actualisent seulement un report deja en attente ; ils n'en creent jamais un.
+Les anciens instantanes incoherents affichent l'etat courant en lecture seule,
+sans retoucher l'historique « avant ». A la confirmation explicite, l'instantane
+affiche est audite avec conservation de l'ancien « apres » si necessaire.
+
+Les confirmations individuelle et globale comparent aussi une empreinte de
+l'etat courant, pas seulement le numero de version. Une ancienne page ou selection
+doit etre rechargee si cet etat a change. Les anciens jetons globaux v1 ne sont
+plus acceptes. Les historiques deja confirmes ne sont pas reinterpretes.
+
+Ce correctif est applicatif uniquement : aucune nouvelle migration, mise a jour
+de passerelle, reprise automatique de dossiers ou modification de service.
+
+## Filtres et correction d'affectation (25 novembre 2026)
+
+Global+ ajoute la transition PRISE DE RDV vers RDV ATTENTE VISITE, uniquement
+avec un rendez-vous actif lie. Les imports sans acteur planning ne produisent
+pas de notifications. Le filtre par fiche et ses compteurs couvrent toutes les
+pages et restreignent aussi la confirmation globale. Ils ne modifient pas les
+preferences ni la pastille commune. Les fiches volontaires restent accessibles.
+Les lignes sont actualisees par GET toutes les 30 secondes ; aucune ecriture
+automatique, remplacement pendant une confirmation cochee ou reprise des anciens
+dossiers. Un changement ulterieur garde les controles de version et d'empreinte.
+
+Les filtres du registre proposent les fiches et societes presentes dans le statut
+consulte, avec conservation des options selectionnees meme devenues vides. Les
+listes multiples se repositionnent a l'ouverture du clavier mobile au lieu de se
+fermer ; un premier toucher n'impose plus l'ouverture du clavier.
+
+En RDV VISITE, une correction explicite du technicien est possible depuis la
+fiche, avec motif, confirmation et journal prive. Horaires, etat, satisfaction,
+pieces et preuve de visite restent intacts. Ce parcours ne replanifie pas et
+n'envoie aucun message. Les controles deja soumis, valides ou lies a un rapport
+Capcee ne sont pas modifiables ainsi ; aucun contournement des verrous techniques.
+Les rendez-vous MAR restent geres par leurs parcours dedies.

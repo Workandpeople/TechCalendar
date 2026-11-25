@@ -100,6 +100,17 @@ it('confirms an explicit MAR status once and keeps evidence and accounting indep
     expect($this->posts)->toBe(1)->and(DB::table('technician_incident_reviews')->count())->toBe(1);
 })->with(['14', '15', '21', '19']);
 
+it('allows planning to decide the MAR followup status without granting local accounting rights', function () {
+    $planner = User::factory()->create(['role' => 1, 'admin' => false, 'can_manage_billing' => false]);
+    $this->actingAs($planner)->get(route('planner.incidents'))->assertOk()->assertSee('data-incident-status', false);
+    Http::assertNothingSent();
+    $this->postJson($this->url, ($this->input)('14'))->assertOk()->assertJsonPath('state', 'confirmed');
+    expect($this->posts)->toBe(1)->and($this->command['cofrac_actor_id'])->toBe($planner->id)
+        ->and($this->incident->fresh()->billing_status)->toBe('review');
+    $this->patchJson(route('planner.incidents.update', $this->incident), ['section' => 'billing', 'version' => $this->incident->fresh()->version,
+        'status' => 'invoiced', 'note' => 'Interdit'])->assertForbidden();
+});
+
 it('keeps uncertain MAR decisions pending and reconciles by GET without a second POST', function () {
     $input = ($this->input)();
     $this->mode = 'timeout';

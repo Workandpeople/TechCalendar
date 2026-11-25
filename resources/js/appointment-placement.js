@@ -78,6 +78,8 @@ export function initAppointmentAssignments(root = document, browser = window) {
             const result = await requestAppointmentPlacement(form.action, {
                 technician_id: Number(value), version: Number(form.elements.version.value),
                 updated_at: form.elements.updated_at.value || null,
+                ...(form.elements.historical_confirmed ? { historical_confirmed: form.elements.historical_confirmed.checked,
+                    correction_reason: form.elements.correction_reason.value } : {}),
             }, { root, browser });
             if (!result) {
                 select.value = previous;

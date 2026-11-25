@@ -176,12 +176,17 @@ class DossierRegistry
             ->when(($filters['planning'] ?? null) === 'problem', fn ($query) => $query->whereHas('appointments', fn ($rdv) => $rdv->where('status', Appointment::STATUS_PROBLEM)));
     }
 
-    public function references(): array
+    public function references(bool $includeGlobalOptions = true): array
     {
+        $departments = Department::query()->orderBy('code')->get(['code', 'name']);
+        if (! $includeGlobalOptions) {
+            return ['departments' => $departments];
+        }
+
         return [
             'delegataires' => ExternalDelegataire::query()->orderBy('name')->get(),
             'services' => Service::query()->catalog()->orderBy('name')->get(['id', 'name', 'type']),
-            'departments' => Department::query()->orderBy('code')->get(['code', 'name']),
+            'departments' => $departments,
         ];
     }
 

@@ -7,6 +7,35 @@ const filterNames = ['q', 'lot', 'status', 'delegataire_id', 'company_ids[]', 's
 const arrayFilterName = name => /^(service_ids|planning_user_ids|company_ids)(?:\[\d*\])?$/.exec(name)?.[1];
 const legacyArrayFilters = { service_ids: 'service_id', company_ids: 'delegataire_id' };
 
+export function validDossierFacetOptions(facets) {
+    return facets && ['services', 'delegataires'].every(key => Array.isArray(facets[key]) && facets[key].every(item =>
+        item && Number.isSafeInteger(item.id) && item.id > 0 && typeof item.name === 'string'));
+}
+
+export function replaceDossierFacetOptions(form, facets, root) {
+    if (!facets) return;
+    for (const [name, key] of [['service_ids[]', 'services'], ['company_ids[]', 'delegataires']]) {
+        const select = form.elements.namedItem(name);
+        if (!select || !Array.isArray(facets[key])) continue;
+        const groups = new Map();
+        const options = [];
+        for (const item of facets[key]) {
+            const option = root.createElement('option');
+            option.value = String(item.id);
+            option.textContent = item.name;
+            if (key === 'delegataires') {
+                const kind = item.kind === 'client' ? 'Clients' : 'Délégataires';
+                if (!groups.has(kind)) {
+                    const group = root.createElement('optgroup'); group.label = kind;
+                    groups.set(kind, group); options.push(group);
+                }
+                groups.get(kind).append(option);
+            } else options.push(option);
+        }
+        select.replaceChildren(...options);
+    }
+}
+
 function dossierArrayIds(entries, key, fallback) {
     const parameters = Array.from(entries);
     const multiple = parameters.filter(([name]) => arrayFilterName(name) === key);
@@ -172,6 +201,7 @@ export function createDossierLoader(browser, { pending, success, failure }) {
                 if ((typeof payload.categories !== 'string' && !(options.categories === false && payload.categories === null)) || typeof payload.results !== 'string'
                     || !Number.isInteger(payload.total) || payload.total < 0) throw new Error('Invalid listing response');
                 if (payload.page !== undefined && (!Number.isInteger(payload.page) || payload.page < 1)) throw new Error('Invalid listing page');
+                if (payload.filter_options != null && !validDossierFacetOptions(payload.filter_options)) throw new Error('Invalid filter options');
                 if (current === generation) {
                     const rendered = new URL(url.href);
                     if (payload.page === 1) rendered.searchParams.delete('page');
@@ -257,6 +287,8 @@ export function initDossierList(root = document, browser = window) {
             const activeCount = categories.querySelector('[aria-current="page"] .gc-dossier-category-count');
             if (activeCount) activeCount.textContent = payload.total.toLocaleString('fr-FR');
             replaceDossierResults(results, payload.results, root, browser, options.quiet);
+            replaceDossierFacetOptions(form, payload.filter_options, root);
+            syncDossierFilters(form, url, browser);
             filterPanel.sync();
             listing.querySelectorAll('[data-dossier-section]').forEach(link => {
                 const active = link.dataset.dossierSection === (url.searchParams.get('section') || '');

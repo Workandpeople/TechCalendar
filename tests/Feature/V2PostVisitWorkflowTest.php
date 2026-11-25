@@ -410,6 +410,39 @@ it('changes a technician directly from the dossier using the shared availability
     expect($this->appointment->fresh()->technician_id)->toBe($replacement->id);
 });
 
+it('allows a confirmed audited correction of a visited technician without changing the visit evidence', function () {
+    postVisitAction($this, 'record_visit', ['appointment_id' => $this->appointment->id])->assertRedirect();
+    $replacement = User::factory()->create(['role' => 2, 'admin' => false]);
+    $replacement->services()->attach($this->service);
+    $operation = $this->operation->fresh()->getAttributes();
+    $row = $this->row->fresh()->getAttributes();
+    $appointment = $this->appointment->fresh();
+    $before = $appointment->only(['starts_at', 'ends_at', 'duration_minutes', 'status', 'external_payload', 'address']);
+    $this->get(route('v2.dossiers.show', $this->dossier))->assertOk()->assertSee('historical_confirmed', false)->assertSee('Motif de la correction');
+    $url = route('v2.dossiers.appointments.technician', [$this->dossier, $appointment->id]);
+    $data = ['version' => $this->dossier->fresh()->version, 'updated_at' => $appointment->updated_at->toIso8601String(),
+        'technician_id' => $replacement->id, 'historical_confirmed' => true, 'correction_reason' => 'Erreur de saisie du technicien'];
+    $this->actingAs($this->planner)->patchJson($url, $data)->assertOk()->assertJsonPath('technician_id', $replacement->id);
+    expect($this->appointment->fresh()->only(array_keys($before)))->toEqual($before)
+        ->and($this->operation->fresh()->getAttributes())->toBe($operation)->and($this->row->fresh()->getAttributes())->toBe($row)
+        ->and($this->document->fresh()->trashed())->toBeFalse()->and(Appointment::count())->toBe(1);
+    $audit = $this->dossier->activities()->where('kind', 'visit_technician_corrected')->sole();
+    expect($audit->client_visible)->toBeFalse()->and($audit->delegataire_visible)->toBeFalse()
+        ->and($audit->changed_fields['previous_technician_id'])->toBe($this->tech->id)
+        ->and($this->appointment->fresh()->global_plus_review_pending)->toBeTrue();
+    $this->patchJson($url, $data)->assertUnprocessable()->assertJsonValidationErrors('version');
+    Mail::assertNothingOutgoing();
+});
+
+it('rejects historical corrections once a report is engaged even if the business state was manually restored', function () {
+    $this->operation->forceFill(['legacy_status' => 'RDV VISITE', 'inspected_on' => now()->subDay(),
+        'control_submitted_at' => now(), 'visit_appointment_id' => $this->appointment->id])->save();
+    $data = ['version' => $this->dossier->fresh()->version, 'updated_at' => $this->appointment->fresh()->updated_at->toIso8601String(),
+        'technician_id' => $this->tech->id, 'historical_confirmed' => true, 'correction_reason' => 'Correction tardive'];
+    $this->patchJson(route('v2.dossiers.appointments.technician', [$this->dossier, $this->appointment->id]), $data)->assertUnprocessable();
+    expect($this->dossier->activities()->where('kind', 'visit_technician_corrected')->count())->toBe(0);
+});
+
 it('refuses unavailable or unqualified technician assignments and foreign appointments', function () {
     $replacement = User::factory()->create(['role' => 2, 'admin' => false]);
     $url = route('v2.dossiers.appointments.technician', [$this->dossier, $this->appointment->id]);

@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\LotImportLocation;
 use App\Services\LotTemplateMapper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -62,7 +63,8 @@ it('preserves the street and only geocodes the commune after an explicit row cho
     expect($rows[0]['location_review']['reviewed_by'])->toBe($this->actor->id)
         ->and($rows[0]['customer_phone'])->toBe($this->row['customer_phone'])
         ->and($rows[0]['customer_first_name'])->toBe($this->row['customer_first_name'])
-        ->and($rows[0]['mapbox_id'])->toBe('commune.60218_60110')->and($rows[1])->toBe([...$this->row, 'row_number' => 3]);
+        ->and($rows[0]['mapbox_id'])->toBe('commune.60218_60110')
+        ->and(Arr::sortRecursive($rows[1]))->toBe(Arr::sortRecursive([...$this->row, 'row_number' => 3]));
     Http::assertSentCount(1);
     Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://geo.api.gouv.fr/communes?') && $request['codePostal'] === '60110');
     $this->postJson($this->confirmUrl, ['selected_rows' => [2]])->assertOk();
@@ -116,7 +118,7 @@ it('does not swallow unknown business warnings in older previews', function () {
 });
 
 it('refuses incomplete or invalid fallback requests without modifying the preview', function (array $override) {
-    $before = $this->preview->payload;
+    $before = $this->preview->fresh()->payload;
     $this->patchJson($this->updateUrl, array_replace($this->attributes, ['geocoding_mode' => 'unverified'], $override))->assertUnprocessable();
     expect($this->preview->fresh()->payload)->toBe($before);
     Http::assertNothingSent();
@@ -131,7 +133,7 @@ it('refuses an unavailable ambiguous or contradictory commune instead of accepti
     } else {
         ($this->fakeCommune)($rows);
     }
-    $before = $this->preview->payload;
+    $before = $this->preview->fresh()->payload;
     $this->patchJson($this->updateUrl, array_replace($this->attributes, ['geocoding_mode' => 'city'],
         $case === 'mismatched' ? ['city' => 'Autre ville'] : []))->assertUnprocessable()->assertJsonValidationErrors('geocoding_mode');
     expect($this->preview->fresh()->payload)->toBe($before);
@@ -156,7 +158,7 @@ it('resets an earlier fallback when a precise lookup is requested again', functi
 it('restricts fallback changes to authorized internal managers', function (int $role) {
     $this->actingAs(User::factory()->create(['role' => $role, 'admin' => false]));
     $this->patchJson($this->updateUrl, $this->attributes + ['geocoding_mode' => 'unverified'])->assertForbidden();
-    expect($this->preview->fresh()->payload['appointments'][0])->toBe($this->row);
+    expect(Arr::sortRecursive($this->preview->fresh()->payload['appointments'][0]))->toBe(Arr::sortRecursive($this->row));
     Http::assertNothingSent();
 })->with([1, 2, 3, 4]);
 
@@ -188,7 +190,8 @@ it('only enables manual physical planning for an explicitly reviewed unlocated l
     $placed = Appointment::sole();
     expect($placed->latitude)->toBeNull()->and($placed->longitude)->toBeNull()
         ->and($placed->external_payload['location_precision'])->toBe('unverified')
-        ->and($placed->external_payload['postal_code'])->toBe('60110')->and($placed->external_payload['city'])->toBe('ESCHES');
+        ->and($placed->external_payload['postal_code'])->toBe('60110')->and($placed->external_payload['city'])->toBe('ESCHES')
+        ->and($placed->global_plus_review_pending)->toBeTrue()->and($placed->global_plus_review['reasons'])->toBe(['planned']);
     Http::assertNothingSent();
 });
 

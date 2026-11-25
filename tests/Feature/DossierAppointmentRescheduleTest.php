@@ -230,6 +230,20 @@ it('reschedules in place at the exact Paris time and keeps comments documents an
         ->and(DossierActivity::where('kind', 'appointment_rescheduled')->count())->toBe(1);
 });
 
+it('records the final awaiting visit state in Global+ after replacing a problem appointment', function () {
+    $this->operation->forceFill(['legacy_status' => 'PROBLÈME RENDEZ-VOUS'])->save();
+    $this->appointment->update(['status' => 'problem']);
+    $this->patchJson($this->url, $this->data)->assertOk();
+    $appointment = $this->appointment->fresh();
+    expect($appointment->global_plus_review['before']['operation_status'])->toBe('PROBLÈME RENDEZ-VOUS')
+        ->and($appointment->global_plus_review['after']['operation_status'])->toBe('RDV ATTENTE VISITE')
+        ->and($appointment->global_plus_review['after']['appointment_status'])->toBe('scheduled')
+        ->and($appointment->global_plus_review['after']['technician_id'])->toBe($this->otherTech->id)
+        ->and($appointment->global_plus_review['reasons'])->toBe(['technician', 'schedule']);
+    $response = $this->get(route('planner.appointment-changes'))->assertOk();
+    expect($response->viewData('presentations')[$appointment->id]['review']['after'])->toBe($appointment->global_plus_review['after']);
+});
+
 it('preserves long inspection addresses when creating or moving a 25 minute visit', function (bool $newVisit) {
     $this->dossier->update(['address' => str_repeat('Parcelle AC 0001 - ', 25).'Entrée', 'city' => str_repeat('é', 190)]);
     $address = DossierLocation::address($this->dossier);

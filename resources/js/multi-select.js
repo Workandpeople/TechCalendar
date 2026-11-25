@@ -32,7 +32,7 @@ export function initMultiSelects(root = document, browser = window) {
             if (error) error.hidden = true;
         };
         for (const label of labels) label.htmlFor = button.id;
-        let menu, search, options, count, clear;
+        let menu, search, options, count, clear, touchOpening = false;
         const close = (restore = false) => {
             menu?.remove(); menu = null;
             button.setAttribute('aria-expanded', 'false');
@@ -61,8 +61,11 @@ export function initMultiSelects(root = document, browser = window) {
         const place = () => {
             const anchor = button.getBoundingClientRect();
             if (!select.isConnected || select.disabled || !anchor.width || !anchor.height) return close();
-            const position = selectMenuPosition(anchor, { width: root.documentElement.clientWidth, height: browser.innerHeight });
-            if (position.maxHeight < 100) return close();
+            const viewport = browser.visualViewport;
+            const position = selectMenuPosition(anchor, { width: viewport?.width || root.documentElement.clientWidth,
+                height: viewport?.height || browser.innerHeight, offsetLeft: viewport?.offsetLeft || 0,
+                offsetTop: viewport?.offsetTop || 0, layoutHeight: browser.innerHeight });
+            if (position.maxHeight < 36) return close();
             Object.assign(menu.style, { width: `${position.width}px`, left: `${position.left}px`, maxHeight: `${position.maxHeight}px`,
                 top: position.top === null ? 'auto' : `${position.top}px`, bottom: position.bottom === null ? 'auto' : `${position.bottom}px` });
         };
@@ -95,10 +98,11 @@ export function initMultiSelects(root = document, browser = window) {
             }
             sync(); place();
         };
-        const open = () => {
+        const open = (touch = false) => {
             if (select.disabled) return;
             menu = root.createElement('div');
             menu.className = 'gc-select-menu gc-multi-select-popup';
+            menu.tabIndex = -1;
             menu.id = `${select.id}-choices`;
             menu.setAttribute('role', 'dialog');
             menu.setAttribute('aria-label', label);
@@ -128,14 +132,15 @@ export function initMultiSelects(root = document, browser = window) {
             (select.closest('dialog[open]') || root.body).append(menu);
             button.setAttribute('aria-expanded', 'true'); button.setAttribute('aria-controls', menu.id);
             render();
-            if (menu) search.focus({ preventScroll: true });
+            if (menu) (touch ? menu : search).focus({ preventScroll: true });
         };
-        button.addEventListener('click', () => menu ? close() : open());
+        button.addEventListener('pointerdown', event => { touchOpening = event.pointerType === 'touch'; });
+        button.addEventListener('click', event => { menu ? close() : open(touchOpening || event?.pointerType === 'touch'); touchOpening = false; });
         button.addEventListener('keydown', event => {
             if (event.key === 'ArrowDown') { event.preventDefault(); if (!menu) open(); }
         });
         select.addEventListener('change', sync);
-        select.addEventListener('techcalendar:selection-sync', sync);
+        select.addEventListener('techcalendar:selection-sync', () => menu ? render() : sync());
         select.form?.addEventListener('reset', () => { close(); clearError(); browser.setTimeout(sync, 0); });
         if (required) {
             // The visible trigger owns validation once the native select is hidden.
@@ -160,11 +165,12 @@ export function initMultiSelects(root = document, browser = window) {
         }
         root.addEventListener('pointerdown', event => { if (menu && event.target !== button && !menu.contains(event.target)) close(); }, true);
         root.addEventListener('focusin', event => { if (menu && event.target !== button && !menu.contains(event.target)) close(); });
-        root.addEventListener('scroll', event => { if (menu && !menu.contains(event.target)) close(); }, true);
+        root.addEventListener('scroll', event => { if (menu && !menu.contains(event.target)) place(); }, true);
         root.addEventListener('close', () => close(), true);
-        browser.addEventListener('resize', () => close());
+        browser.addEventListener('resize', () => { if (menu) place(); });
         browser.addEventListener('pagehide', () => close());
-        browser.visualViewport?.addEventListener('resize', () => close());
+        browser.visualViewport?.addEventListener('resize', () => { if (menu) place(); });
+        browser.visualViewport?.addEventListener('scroll', () => { if (menu) place(); });
         select.hidden = true;
         sync();
     });

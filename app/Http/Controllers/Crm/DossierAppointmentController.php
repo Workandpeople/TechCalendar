@@ -19,6 +19,7 @@ class DossierAppointmentController extends Controller
         $data = $request->validate(['technician_id' => ['required', 'integer', 'exists:users,id'],
             'version' => ['required', 'integer', 'min:1'], 'updated_at' => ['present', 'nullable', 'date'],
             'force_placement' => ['sometimes', 'boolean'],
+            'historical_confirmed' => ['sometimes', 'accepted'], 'correction_reason' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'force_confirmed' => [Rule::excludeIf(! $request->boolean('force_placement')), 'required', 'accepted']]);
         $updated = $assignment->update($request->user(), $dossier, $appointment, $data);
         if ($request->expectsJson()) {
@@ -27,6 +28,6 @@ class DossierAppointmentController extends Controller
                 'technician_id' => (int) $updated->technician_id, 'technician_name' => $updated->technician->full_name]);
         }
 
-        return redirect(route('v2.dossiers.show', $dossier).'#rendez-vous')->with('status', 'Technicien modifié. Le créneau et les disponibilités ont été vérifiés.');
+        return redirect(route('v2.dossiers.show', $dossier).'#rendez-vous')->with('status', 'Technicien modifié. Le créneau et l’état du dossier sont conservés.');
     }
 }

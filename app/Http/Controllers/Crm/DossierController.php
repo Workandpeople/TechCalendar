@@ -19,6 +19,7 @@ use App\Services\Crm\CollectedDossierDocuments;
 use App\Services\Crm\ContentAudience;
 use App\Services\Crm\DossierDocumentIntake;
 use App\Services\Crm\DossierLinkedDocuments;
+use App\Services\Crm\DossierListFacets;
 use App\Services\Crm\DossierLotReference;
 use App\Services\Crm\DossierMail;
 use App\Services\Crm\DossierMailDelivery;
@@ -44,6 +45,7 @@ class DossierController extends Controller
     {
         $filters = $request->validated();
         $includeCategories = ! $request->expectsJson() || $request->header('X-Dossier-Categories') !== 'unchanged';
+        $facets = $includeCategories ? app(DossierListFacets::class)->options($request->user(), $filters) : null;
 
         $data = [
             'filters' => $filters,
@@ -62,11 +64,12 @@ class DossierController extends Controller
                 'results' => view('crm.dossiers.results', $data)->render(),
                 'total' => $data['dossiers']->total(),
                 'page' => $data['dossiers']->currentPage(),
+                'filter_options' => $facets,
             ])->header('Cache-Control', 'private, no-store');
         }
 
         return view('crm.dossiers.index', [
-            ...$registry->references(), ...$data,
+            ...$registry->references(includeGlobalOptions: false), ...($facets ?? []), ...$data,
             'mapboxToken' => config('services.mapbox.token'),
         ]);
     }

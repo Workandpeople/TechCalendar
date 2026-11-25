@@ -31,11 +31,14 @@
                             <button type="button" class="gc-btn-warning" data-quick-reschedule-url="{{ route('v2.dossiers.appointments.reschedule', [$dossier, $appointment->dossier_operation_id], absolute: false) }}">Replacer rapidement</button>
                         @endif
                         @unless ($appointment->trashed())
-                            @if (! $dossier->operations->firstWhere('id', $appointment->dossier_operation_id)?->inspected_on)
+                            @php($linkedOperation = $dossier->operations->firstWhere('id', $appointment->dossier_operation_id))
+                            @php($followUp = $linkedOperation && \App\Services\Crm\PostVisitWorkflow::isFollowUp($linkedOperation, $appointment))
+                            @php($visitedCorrection = $linkedOperation && ! $followUp && \App\Services\Crm\DossierStatusCatalog::describe($linkedOperation->legacy_status)['key'] === 'visited')
+                            @if (! $linkedOperation?->inspected_on || $visitedCorrection || $followUp)
                                 <details class="gc-technician-editor">
                                     <summary class="gc-btn-warning"><x-nav-icon name="users" />Changer le technicien</summary>
-                                    @include('crm.dossiers.technician-assignment', ['auto' => false])
-                                    <p class="text-xs text-slate-500">Le créneau reste identique. Les conflits sont expliqués avant toute confirmation de placement forcé.</p>
+                                    @include('crm.dossiers.technician-assignment', ['auto' => false, 'visitedCorrection' => $visitedCorrection])
+                                    <p class="text-xs text-slate-500">{{ $visitedCorrection ? 'Correction tracée de la visite : horaires, statut, documents et preuves conservés. Aucun nouveau rendez-vous créé.' : 'Le créneau reste identique. Les conflits sont expliqués avant toute confirmation de placement forcé.' }}</p>
 
                                 </details>
                             @endif

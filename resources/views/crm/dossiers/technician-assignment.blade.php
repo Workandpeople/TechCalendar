@@ -12,6 +12,10 @@
             <option value="{{ $technician->id }}" @selected($technician->id === $appointment->technician_id)>{{ $technician->full_name }}{{ $technician->services->contains('id', $appointment->service_id) ? '' : ' · Non habilité' }}</option>
         @endforeach
     </select>
+    @if ($visitedCorrection ?? false)
+        <label class="gc-label">Motif de la correction<textarea name="correction_reason" required minlength="5" maxlength="1000" class="gc-input mt-1" rows="2"></textarea></label>
+        <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="historical_confirmed" value="1" required class="mt-1">Je confirme la correction du technicien d’une visite déjà effectuée.</label>
+    @endif
     @unless($auto ?? false)<button type="submit" class="gc-btn-warning">Enregistrer le technicien</button>@endunless
     <p role="status" class="text-xs text-slate-600" data-technician-status></p>
 </form>

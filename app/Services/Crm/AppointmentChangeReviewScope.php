@@ -6,11 +6,14 @@ use Illuminate\Database\Eloquent\Builder;
 
 final class AppointmentChangeReviewScope
 {
-    public const REASONS = ['technician', 'schedule', 'problem', 'cancelled'];
+    public const REASONS = ['technician', 'schedule', 'problem', 'cancelled', 'planned'];
 
     public static function transition(?string $before, ?string $after): ?string
     {
         $target = DossierStatusCatalog::describe($after)['key'];
+        if (DossierStatusCatalog::describe($before)['key'] === 'pending' && $target === 'awaiting_visit') {
+            return 'planned';
+        }
 
         return DossierStatusCatalog::describe($before)['key'] === 'awaiting_visit' && in_array($target, ['problem', 'cancelled'], true)
             ? $target : null;
@@ -31,7 +34,7 @@ final class AppointmentChangeReviewScope
         if (isset($before['starts_at'], $after['starts_at']) && $before['starts_at'] !== $after['starts_at']) {
             $reasons[] = 'schedule';
         }
-        if ($transition = self::transition($before['operation_status'] ?? null, $after['operation_status'] ?? null)) {
+        if (($transition = self::transition($before['operation_status'] ?? null, $after['operation_status'] ?? null)) && $transition !== 'planned') {
             $reasons[] = $transition;
         }
 
