@@ -35,7 +35,7 @@ class LotImportPreviewRowUpdateService
         $appointment = $appointments->get($appointmentIndex);
         $attributes = array_replace($appointment, $attributes);
         $cleanAddress = $this->addressCleaner->clean($this->nullableString($attributes['address'] ?? null));
-        $postalCode = $this->nullableString($attributes['postal_code'] ?? null);
+        $postalCode = $this->templateMapper->normalizePostalCode($this->nullableString($attributes['postal_code'] ?? null));
         $city = $this->nullableString($attributes['city'] ?? null);
         $departmentCode = DossierLocation::departmentCode($postalCode) ?: $this->nullableString($attributes['department_code'] ?? null);
         $mode = $attributes['geocoding_mode'] ?? 'address';
@@ -69,7 +69,9 @@ class LotImportPreviewRowUpdateService
 
         foreach (['internal_reference', 'customer_email', 'installer_siren', 'beneficiary_address', 'beneficiary_postal_code', 'beneficiary_city'] as $field) {
             if (array_key_exists($field, $attributes)) {
-                $appointment[$field] = $this->nullableString($attributes[$field]);
+                $appointment[$field] = $field === 'beneficiary_postal_code'
+                    ? $this->templateMapper->normalizePostalCode($this->nullableString($attributes[$field]))
+                    : $this->nullableString($attributes[$field]);
             }
         }
 

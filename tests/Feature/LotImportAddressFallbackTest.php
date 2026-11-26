@@ -87,6 +87,32 @@ it('explicitly keeps an unlocated address without any HTTP call and retains the 
     Http::assertNothingSent();
 });
 
+it('normalizes whitespace in both postal codes before reviewing and confirming an import row', function (string $mode) {
+    if ($mode === 'city') {
+        ($this->fakeCommune)();
+    }
+    $attributes = array_replace($this->attributes, ['postal_code' => "\u{00A0}60 110\u{00A0}",
+        'beneficiary_postal_code' => "75\u{202F}002", 'geocoding_mode' => $mode]);
+
+    $this->patchJson($this->updateUrl, $attributes)->assertOk()
+        ->assertJsonPath('appointments.0.postal_code', '60110')
+        ->assertJsonPath('appointments.0.beneficiary_postal_code', '75002')
+        ->assertJsonPath('appointments.0.department_code', '60')
+        ->assertJsonPath('appointments.0.blocking_warnings', [])
+        ->assertJsonPath('appointments.0.geocoding_mode', $mode);
+    $this->postJson($this->confirmUrl, ['selected_rows' => [2]])->assertOk();
+    $appointment = LotAppointment::sole();
+    expect($appointment->postal_code)->toBe('60110')->and($appointment->beneficiary_postal_code)->toBe('75002')
+        ->and(LotImportLocation::acceptedMode(LotImportLocation::appointmentRow($appointment)))->toBe($mode);
+
+    if ($mode === 'city') {
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request['codePostal'] === '60110');
+    } else {
+        Http::assertNothingSent();
+    }
+})->with(['city', 'unverified']);
+
 it('does not implicitly accept a failed precise geocode', function () {
     $this->patchJson($this->updateUrl, $this->attributes)->assertOk()
         ->assertJsonPath('appointments.0.geocoding_mode', 'address')->assertJsonPath('appointments.0.blocking_warnings', ['Token Mapbox absent.']);

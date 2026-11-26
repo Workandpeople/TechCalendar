@@ -121,7 +121,10 @@ it('falls back safely when AI times out or returns an unsafe address', function 
 
 it('previews and confirms a template with deduplicated inspection geocoding and no AI dependency', function () {
     Storage::fake('local');
-    $file = LotTemplateFile::upload([LotTemplateFile::row(), LotTemplateFile::row([0 => 'REF-2'])]);
+    $file = LotTemplateFile::upload([
+        LotTemplateFile::row([4 => "\u{00A0}60 110\u{00A0}", 10 => "75\u{202F}002"]),
+        LotTemplateFile::row([0 => 'REF-2']),
+    ]);
     $path = $file->store('lot-import-previews', 'local');
     Http::fake(['api.mapbox.com/*' => Http::response(['features' => [[
         'id' => 'address.1', 'center' => [2.5, 49.5], 'place_name' => '12 RUE DE LARGILIERE 60110 ESCHES', 'relevance' => 1,
@@ -138,6 +141,8 @@ it('previews and confirms a template with deduplicated inspection geocoding and 
     $preview->refresh();
     expect($preview->status)->toBe(LotImportPreview::STATUS_COMPLETED)
         ->and($preview->normalized_rows)->toBe(2)
+        ->and($preview->payload['appointments'][0]['postal_code'])->toBe('60110')
+        ->and($preview->payload['appointments'][0]['beneficiary_postal_code'])->toBe('75002')
         ->and($preview->payload['appointments'][0]['warnings'])->toBe([]);
     Http::assertSentCount(1);
     Http::assertSent(fn ($request) => str_contains(rawurldecode($request->url()), '12 RUE DE LARGILIERE 60110 ESCHES.json'));
@@ -149,6 +154,8 @@ it('previews and confirms a template with deduplicated inspection geocoding and 
         ->and($appointment->customer_email)->toBe('beneficiaire@example.test')
         ->and($appointment->beneficiary_address)->toBe('10 Rue du Siege')
         ->and($appointment->beneficiary_city)->toBe('Paris')
+        ->and($appointment->postal_code)->toBe('60110')
+        ->and($appointment->beneficiary_postal_code)->toBe('75002')
         ->and($appointment->installer_siren)->toBe('348808007')
         ->and($appointment->ai_confidence)->toBeNull();
     $appointment->update(['source' => 'coffrac', 'external_reference' => '16013']);

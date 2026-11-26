@@ -41,7 +41,7 @@ class LotTemplateMapper
 
             $values = array_values($row['data']);
             $text = static fn (int $index): ?string => trim((string) ($values[$index] ?? '')) ?: null;
-            $postalCode = $this->postalCode($text(4));
+            $postalCode = $this->normalizePostalCode($text(4), restoreLeadingZeros: true);
             $phone = preg_replace('/[\s.()-]+/', '', $text(6) ?? '');
             if (preg_match('/^[1-9]\d{8}$/', $phone)) {
                 $phone = '0'.$phone;
@@ -63,7 +63,7 @@ class LotTemplateMapper
                 'customer_email' => $text(7),
                 'company_name' => $text(8),
                 'beneficiary_address' => $text(9),
-                'beneficiary_postal_code' => $this->postalCode($text(10)),
+                'beneficiary_postal_code' => $this->normalizePostalCode($text(10), restoreLeadingZeros: true),
                 'beneficiary_city' => $text(11),
                 'installer_siren' => $siren ?: null,
                 'installer_name' => $text(13),
@@ -147,8 +147,18 @@ class LotTemplateMapper
         return preg_replace('/[^a-z0-9]/', '', Str::lower(Str::ascii($value)));
     }
 
-    private function postalCode(?string $value): ?string
+    public function normalizePostalCode(?string $value, bool $restoreLeadingZeros = false): ?string
     {
-        return $value !== null && preg_match('/^\d{1,5}$/', $value) ? str_pad($value, 5, '0', STR_PAD_LEFT) : $value;
+        if ($value === null) {
+            return null;
+        }
+
+        $value = preg_replace('/[\s\p{Z}]+/u', '', $value) ?? $value;
+        if ($value === '') {
+            return null;
+        }
+
+        // Only file imports restore leading zeroes lost by numeric spreadsheet cells.
+        return $restoreLeadingZeros && preg_match('/^[0-9]{1,5}$/D', $value) ? str_pad($value, 5, '0', STR_PAD_LEFT) : $value;
     }
 }

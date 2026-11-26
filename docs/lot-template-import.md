@@ -19,6 +19,8 @@ Le délégataire reste choisi dans TechCalendar à la création du lot. Pour Glo
 
 ## Adresses et contrôles
 
+Les espaces, tabulations et retours à la ligne, y compris les espaces insécables issus d'Excel, sont supprimés dans les codes postaux de l'inspection et du siège avant validation et géocodage, à l'import comme lors de la correction d'une ligne de l'aperçu. Les zéros initiaux sont conservés ; à l'import du fichier, un code numérique court reste complété à cinq chiffres comme auparavant. Les valeurs contenant des lettres, de la ponctuation ou plus de cinq chiffres restent signalées, sans troncature ni correction arbitraire. Le fichier original et ses valeurs brutes restent inchangés.
+
 Le nettoyage local retire les suffixes cadastraux, notamment `12 RUE EXEMPLE-000 AB 0152`. Si OpenAI est configuré, seules les adresses dédupliquées lui sont envoyées, sans identité, SIREN ni référence interne. Les réponses incomplètes ou modifiant le lieu sont rejetées. En cas d'indisponibilité, les adresses du fichier nettoyées localement sont conservées.
 
 Mapbox géocode le lieu d'inspection, pas le siège social. Les lignes non géocodées restent dans l'aperçu avec un avertissement. Les avertissements doivent être corrigés ou les lignes décochées avant confirmation. Le fichier original et les valeurs brutes restent disponibles pour le diagnostic.
