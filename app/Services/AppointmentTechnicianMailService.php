@@ -76,7 +76,7 @@ class AppointmentTechnicianMailService
             );
         }
 
-        $this->pushNotifications->sendAppointmentNotification($appointment, $recipient, $eventType);
+        $this->pushNotifications->queueAppointmentNotification($appointment, $recipient, $eventType);
     }
 
     private function freshAppointment(Appointment $appointment): Appointment

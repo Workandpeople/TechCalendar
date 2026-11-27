@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SendMobileAppointmentNotification;
 use App\Models\Appointment;
 use App\Models\MobilePushToken;
 use App\Models\User;
@@ -16,9 +17,27 @@ class FirebaseCloudMessagingService
 
     private const TOKEN_URI = 'https://oauth2.googleapis.com/token';
 
+    public function queueAppointmentNotification(Appointment $appointment, User $recipient, string $eventType): void
+    {
+        if (! $recipient->trashed() && ! $recipient->isExternal() && (int) $recipient->role === 2
+            && $recipient->notification_push_enabled && $this->isConfigured()) {
+            SendMobileAppointmentNotification::dispatch($appointment->id, $recipient->id, $eventType)->afterCommit();
+        }
+    }
+
     public function sendAppointmentNotification(Appointment $appointment, User $recipient, string $eventType): void
     {
-        if (! (bool) $recipient->notification_push_enabled) {
+        $this->deliver($recipient, ['type' => 'appointment', 'event_type' => $eventType, 'appointment_id' => (string) $appointment->id], $this->eventLabel($eventType));
+    }
+
+    public function sendMarNotification(User $recipient, int $rdv): void
+    {
+        $this->deliver($recipient, ['type' => 'appointment', 'source' => 'mymar', 'appointment_id' => (string) -$rdv], 'Planning MAR modifié');
+    }
+
+    private function deliver(User $recipient, array $data, string $title): void
+    {
+        if ($recipient->trashed() || $recipient->isExternal() || $recipient->admin || (int) $recipient->role !== 2 || ! (bool) $recipient->notification_push_enabled) {
             return;
         }
 
@@ -34,9 +53,7 @@ class FirebaseCloudMessagingService
             return;
         }
 
-        $appointment->loadMissing(['service:id,type,name']);
-        $title = $this->eventLabel($eventType);
-        $body = $this->bodyForAppointment($appointment);
+        $body = 'Ton planning a été mis à jour. Ouvre Tech Calendar pour consulter les détails.';
 
         foreach ($tokens as $token) {
             $this->sendToToken((string) $token, [
@@ -44,16 +61,12 @@ class FirebaseCloudMessagingService
                     'title' => $title,
                     'body' => $body,
                 ],
-                'data' => [
-                    'type' => 'appointment',
-                    'event_type' => $eventType,
-                    'appointment_id' => (string) $appointment->id,
-                ],
+                'data' => $data,
                 'android' => [
                     'priority' => 'high',
                     'notification' => [
                         'channel_id' => 'appointments',
-                        'click_action' => 'OPEN_APPOINTMENT',
+                        'icon' => 'ic_stat_notification',
                     ],
                 ],
                 'apns' => [
@@ -100,7 +113,8 @@ class FirebaseCloudMessagingService
                 return;
             }
 
-            if ($response->status() === 404 || str_contains($response->body(), 'UNREGISTERED')) {
+            $errorCodes = collect($response->json('error.details', []))->pluck('errorCode')->all();
+            if (in_array('UNREGISTERED', $errorCodes, true)) {
                 MobilePushToken::query()->where('token', $token)->delete();
 
                 return;
@@ -108,18 +122,22 @@ class FirebaseCloudMessagingService
 
             Log::warning('FCM push failed.', [
                 'status' => $response->status(),
-                'body' => $response->json() ?: $response->body(),
+                'code' => $response->json('error.status'),
             ]);
+            if ($response->status() === 429 || $response->serverError()) {
+                throw new \RuntimeException('firebase.delivery_temporarily_unavailable');
+            }
         } catch (Throwable $exception) {
             Log::warning('FCM push exception.', [
-                'message' => $exception->getMessage(),
+                'class' => get_class($exception),
             ]);
+            throw new \RuntimeException('firebase.delivery_failed');
         }
     }
 
     private function accessToken(): string
     {
-        return Cache::remember('firebase.fcm.access_token', now()->addMinutes(55), function (): string {
+        return Cache::remember('firebase.fcm.access_token.'.hash('sha256', (string) $this->projectId()), now()->addMinutes(55), function (): string {
             $serviceAccount = $this->serviceAccount();
             $now = time();
             $assertion = $this->jwt([
@@ -142,7 +160,12 @@ class FirebaseCloudMessagingService
                 throw new \RuntimeException('Impossible de récupérer le token OAuth Firebase.');
             }
 
-            return (string) $response->json('access_token');
+            $token = $response->json('access_token');
+            if (! is_string($token) || $token === '') {
+                throw new \RuntimeException('firebase.invalid_oauth_response');
+            }
+
+            return $token;
         });
     }
 
@@ -212,14 +235,5 @@ class FirebaseCloudMessagingService
             'comment_updated' => 'Commentaire mis à jour',
             default => 'Mise à jour de rendez-vous',
         };
-    }
-
-    private function bodyForAppointment(Appointment $appointment): string
-    {
-        $customer = trim($appointment->customer_first_name.' '.$appointment->customer_last_name) ?: 'Client';
-        $date = $appointment->starts_at?->format('d/m H:i') ?? 'date à confirmer';
-        $service = $appointment->service ? $appointment->service->display_type.' - '.$appointment->service->name : 'Prestation';
-
-        return sprintf('%s - %s - %s', $customer, $date, $service);
     }
 }

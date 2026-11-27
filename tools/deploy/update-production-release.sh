@@ -10,10 +10,10 @@ stop() { printf 'STOP : %s\n' "$1" >&2; exit 1; }
 validate_release_scope() {
     while IFS= read -r file; do
         case "$file" in
-            app/*|resources/*|routes/*|tests/*|docs/*|tools/deploy/*|lang/fr/passwords.php) ;;
+            app/*|app-mobile/*|resources/*|routes/*|tests/*|docs/*|tools/deploy/*|lang/fr/passwords.php) ;;
             package.json|package-lock.json) ;;
             public/favicon.ico|tools/fixtures/collect-techcalendar-references.php|tools/fixtures/prepare-techcalendar-export.php|tools/fixtures/fetch-techcalendar-internal-users.sh) ;;
-            config/admin.php|database/seeders/CoffracServiceAliasSeeder.php) ;;
+            config/admin.php|config/crm.php|config/application_settings.php|database/seeders/CoffracServiceAliasSeeder.php) ;;
             config/mail.php|database/migrations/2026_10_25_110000_add_reversible_dossier_deletion.php|database/migrations/2026_10_25_120000_add_automatic_capcee_reports.php|database/migrations/2026_10_26_100000_activate_existing_mail_templates.php|database/migrations/2026_10_26_110000_add_dossier_inspection_geocode.php) ;;
             database/migrations/2026_10_28_140000_add_appointment_planning_window_index.php) ;;
             database/migrations/2026_10_28_200000_create_appointment_mail_deliveries_table.php) ;;

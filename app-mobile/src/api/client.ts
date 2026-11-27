@@ -43,17 +43,33 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
   }
 
   let response: Response;
+  let text: string;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
 
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...rest,
       headers: mergedHeaders,
+      signal: rest.signal ?? controller.signal,
     });
+    text = await response.text();
   } catch {
     throw new NetworkError();
+  } finally {
+    clearTimeout(timeout);
   }
-  const text = await response.text();
-  const data = text ? parseJson(text) : null;
+  if (auth && mergedHeaders.Authorization !== `Bearer ${await getToken()}`) {
+    throw new ApiError('La session a changé. Reconnecte-toi au CRM.', 401);
+  }
+  let data: any = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new ApiError('Le serveur est momentanément indisponible.', response.status || 502);
+    }
+  }
 
   if (!response.ok) {
     throw new ApiError(
@@ -68,12 +84,4 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
 
 export function isNetworkError(exception: unknown): boolean {
   return exception instanceof NetworkError;
-}
-
-function parseJson(text: string): any {
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new ApiError('Réponse API invalide.', 500);
-  }
 }

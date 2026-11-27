@@ -142,7 +142,7 @@ class ApplicationSettings
     /**
      * @param  array<string, mixed>  $values
      */
-    public function update(array $values, int $userId): void
+    public function update(array $values, ?int $userId): void
     {
         DB::transaction(function () use ($values, $userId): void {
             foreach ($this->definitions() as $key => $definition) {
@@ -188,7 +188,7 @@ class ApplicationSettings
         $this->applyToConfig();
     }
 
-    public function forget(string $key, int $userId): void
+    public function forget(string $key, ?int $userId): void
     {
         $setting = $this->setting($key);
 

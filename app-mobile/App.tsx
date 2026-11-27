@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionSheetIOS,
+  AppState,
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
@@ -9,7 +10,6 @@ import {
   Platform,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -18,13 +18,15 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useNetInfo } from '@react-native-community/netinfo';
 import { errorCodes, isErrorWithCode, pick, types as documentPickerTypes } from '@react-native-documents/picker';
-import { Asset, launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import { Asset, launchImageLibrary } from 'react-native-image-picker';
+import { capturePhoto as launchCamera } from './src/media/camera';
 import Share from 'react-native-share';
 import {
   changeFirstPassword,
+  clearLocalSession,
   login as apiLogin,
   logout as apiLogout,
   me as apiMe,
@@ -32,12 +34,12 @@ import {
   requestPasswordReset,
   restoreOnlineSessionFromOfflineCredentials,
 } from './src/api/auth';
-import { ApiError, isNetworkError } from './src/api/client';
+import { ApiError, apiFetch, isNetworkError } from './src/api/client';
 import { updateNotificationPreferences } from './src/api/preferences';
 import {
   getPlanning,
+  getAppointmentDetails,
   MobileUploadFile,
-  refreshAppointmentDocuments,
   uploadAppointmentDocument,
 } from './src/api/planning';
 import {
@@ -57,8 +59,12 @@ import {
   hasBiometricCredentials,
   setBiometricCredentialsFromOfflineCredentials,
 } from './src/storage/secure';
+import { discardLegacyServerSession } from './src/storage/migrate';
+import { openSecureDocument } from './src/api/documents';
+import { OnSiteReport } from './src/components/OnSiteReport';
 import {
   getOpeningNotification,
+  deactivateDevicePush,
   registerForPushNotifications,
   registerPushTokenIfAuthorized,
   subscribeToForegroundMessages,
@@ -68,6 +74,7 @@ import {
 import colors from './src/theme/colors';
 import {
   MobileUser,
+  AppointmentDetails,
   PlanningAppointment,
   PlanningAppointmentDocument,
   PlanningCacheInfo,
@@ -93,6 +100,7 @@ function App(): React.JSX.Element {
 
     async function bootstrap() {
       try {
+        await discardLegacyServerSession();
         const token = await getToken();
         if (!token) {
           return;
@@ -105,6 +113,13 @@ function App(): React.JSX.Element {
             setSessionMode('online');
           }
         } catch (exception) {
+          if (exception instanceof ApiError && [401, 403].includes(exception.status)) {
+            await clearLocalSession();
+            if (mounted) {
+              setBootNotice('Reconnecte-toi au CRM pour consulter ton planning.');
+            }
+            return;
+          }
           if (isNetworkError(exception)) {
             const cachedUser = await getCachedUser();
 
@@ -164,10 +179,16 @@ function App(): React.JSX.Element {
   }, []);
 
   const handleLogout = useCallback(async () => {
-    await apiLogout();
-    setBootNotice(null);
-    setSessionMode('online');
+    setBooting(true);
     setUser(null);
+    try {
+      await apiLogout();
+    } finally {
+      setBootNotice(null);
+      setSessionMode('online');
+      setUser(null);
+      setBooting(false);
+    }
   }, []);
 
   const handlePasswordChanged = useCallback((updatedUser: MobileUser) => {
@@ -698,7 +719,26 @@ function PlanningScreen({
       setOfflineNotice(null);
       setRestoreBlocked(false);
       setSelectedDate(current => selectStableDate(current, payload.appointments));
+      return payload;
     } catch (exception) {
+      if (exception instanceof ApiError && exception.status === 401) {
+        await onLogout();
+        return;
+      }
+      if (exception instanceof ApiError && exception.status === 403) {
+        try {
+          const currentUser = await apiMe();
+          if (currentUser.must_change_password) {
+            onUserUpdated(currentUser);
+            return;
+          }
+        } catch (sessionError) {
+          if (sessionError instanceof ApiError && sessionError.status === 401) {
+            await onLogout();
+            return;
+          }
+        }
+      }
       const [cachedPlanning, cachedInfo] = await Promise.all([
         getCachedPlanning(),
         getCachedPlanningInfo(),
@@ -716,7 +756,7 @@ function PlanningScreen({
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [onLogout, onUserUpdated]);
 
   useEffect(() => {
     let mounted = true;
@@ -840,6 +880,7 @@ function PlanningScreen({
 
   useEffect(() => {
     if (!user.notification_push_enabled) {
+      deactivateDevicePush().catch(() => undefined);
       return undefined;
     }
 
@@ -853,11 +894,21 @@ function PlanningScreen({
       );
       loadPlanning(true);
     });
-    const unsubscribeOpens = subscribeToNotificationOpens(() => loadPlanning(true));
+    const openNotification = (message: { data?: Record<string, unknown> }) => {
+      loadPlanning(true).then(payload => {
+        const id = Number(message.data?.appointment_id);
+        const appointment = payload?.appointments.find(item => item.id === id);
+        if (appointment) {
+          setSelectedDate(toDateKey(new Date(appointment.starts_at)));
+          setSelectedAppointment(appointment);
+        }
+      }).catch(() => undefined);
+    };
+    const unsubscribeOpens = subscribeToNotificationOpens(openNotification);
 
     getOpeningNotification().then(message => {
       if (message) {
-        loadPlanning(true);
+        openNotification(message);
       }
     }).catch(() => undefined);
 
@@ -867,6 +918,18 @@ function PlanningScreen({
       unsubscribeOpens();
     };
   }, [loadPlanning, user.notification_push_enabled]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active' && sessionMode === 'online') {
+        loadPlanning(true);
+        if (user.notification_push_enabled) {
+          registerPushTokenIfAuthorized().catch(() => undefined);
+        }
+      }
+    });
+    return () => subscription.remove();
+  }, [loadPlanning, sessionMode, user.notification_push_enabled]);
 
   const appointmentsByDate = useMemo(() => groupAppointmentsByDate(planning?.appointments ?? []), [planning]);
   const selectedAppointments = appointmentsByDate.get(selectedDate) ?? [];
@@ -960,6 +1023,12 @@ function PlanningScreen({
         </View>
 
         {offlineNotice ? <Text style={styles.offlineBanner}>{offlineNotice}</Text> : null}
+        {planning?.demo ? <Text style={styles.offlineBanner}>Démonstration : données fictives, aucun dossier client réel.</Text> : null}
+        {planning?.mar_state && !['disabled', 'outside_pilot', 'observing'].includes(planning.mar_state) ? (
+          <Text style={styles.offlineBanner}>{planning.mar_state === 'partial'
+            ? 'Les rendez-vous MAR sont disponibles sur une période plus courte que le planning Cofrac.'
+            : 'La synchronisation MAR est à vérifier ; ces horaires peuvent être incomplets.'}</Text>
+        ) : null}
         {netInfo.isConnected === false ? <Text style={styles.offlineBanner}>Aucune connexion détectée.</Text> : null}
         {reconnecting ? (
           <View style={styles.syncStatusCard}>
@@ -1162,24 +1231,31 @@ function AppointmentDetailsModal({
 }): React.JSX.Element | null {
   const [uploadingDocument, setUploadingDocument] = useState(false);
   const [refreshingDocuments, setRefreshingDocuments] = useState(false);
+  const [details, setDetails] = useState<AppointmentDetails | null>(null);
+  const [documentError, setDocumentError] = useState<string | null>(null);
+  const [openingDocument, setOpeningDocument] = useState<string | null>(null);
   const appointmentId = appointment?.id;
   const appointmentExternalSource = appointment?.external_source;
+  const appointmentDetailsPath = appointment?.details_path;
 
   useEffect(() => {
-    if (!appointmentId || !isOnline || appointmentExternalSource !== 'coffrac') {
+    setDetails(null);
+    setDocumentError(null);
+    if (!appointmentId || !isOnline || !appointmentDetailsPath) {
       return undefined;
     }
 
     let cancelled = false;
     setRefreshingDocuments(true);
 
-    refreshAppointmentDocuments(appointmentId)
-      .then(documents => {
+    getAppointmentDetails({ id: appointmentId, details_path: appointmentDetailsPath })
+      .then(payload => {
         if (!cancelled) {
-          onDocumentsRefreshed(appointmentId, documents);
+          setDetails(payload);
+          onDocumentsRefreshed(appointmentId, payload.documents);
         }
       })
-      .catch(() => undefined)
+      .catch(exception => { if (!cancelled) { setDocumentError(errorMessage(exception)); } })
       .finally(() => {
         if (!cancelled) {
           setRefreshingDocuments(false);
@@ -1189,18 +1265,32 @@ function AppointmentDetailsModal({
     return () => {
       cancelled = true;
     };
-  }, [appointmentExternalSource, appointmentId, isOnline, onDocumentsRefreshed]);
+  }, [appointmentDetailsPath, appointmentExternalSource, appointmentId, isOnline, onDocumentsRefreshed]);
 
   if (!appointment) {
     return null;
   }
 
   const documents = appointment.documents ?? [];
-  const canUploadDocument = appointment.external_source === 'coffrac';
+  const canUploadDocument = Boolean(details?.can_upload_document ?? appointment.can_upload_document);
+  const moreDocuments = async () => {
+    if (!details?.next_document_path || refreshingDocuments) { return; }
+    setRefreshingDocuments(true);
+    try {
+      const next = await apiFetch<AppointmentDetails>(details.next_document_path, { auth: true });
+      const all = [...documents, ...next.documents];
+      setDetails(next);
+      onDocumentsRefreshed(appointment.id, all);
+    } catch (exception) {
+      setDocumentError(errorMessage(exception));
+    } finally {
+      setRefreshingDocuments(false);
+    }
+  };
 
   const uploadPickedDocument = async (file: MobileUploadFile) => {
     if (!isOnline) {
-      Alert.alert('Connexion requise', 'L’ajout de document nécessite une connexion pour envoyer le fichier dans Coffrac.');
+      Alert.alert('Connexion requise', 'L’ajout de document nécessite une connexion au CRM.');
       return;
     }
 
@@ -1209,7 +1299,7 @@ function AppointmentDetailsModal({
     try {
       const document = await uploadAppointmentDocument(appointment.id, file);
       onDocumentUploaded(appointment.id, document);
-      Alert.alert('Document ajouté', 'Le document a bien été envoyé dans le dossier Coffrac.');
+      Alert.alert('Document ajouté', 'Le document a bien été enregistré dans le dossier.');
     } catch (exception) {
       Alert.alert('Ajout impossible', errorMessage(exception));
     } finally {
@@ -1328,6 +1418,7 @@ function AppointmentDetailsModal({
             </View>
 
             <InfoRow label="Prestation" value={appointment.service_label} />
+            {appointment.status_label ? <InfoRow label="Statut" value={appointment.status_label} /> : null}
             <InfoRow label="Horaire" value={`${formatTime(appointment.starts_at)} - ${formatTime(appointment.ends_at)}`} />
             <InfoRow label="Durée" value={formatDuration(appointment.duration_minutes)} />
             {appointment.customer_phone ? <InfoRow label="Téléphone" value={appointment.customer_phone} /> : null}
@@ -1345,11 +1436,11 @@ function AppointmentDetailsModal({
               </View>
             ) : null}
 
-            {canUploadDocument || documents.length > 0 ? (
+            {appointment.details_path || canUploadDocument || documents.length > 0 ? (
               <View style={styles.documentsSection}>
                 <View style={styles.documentsTitleRow}>
                   <View>
-                    <Text style={styles.modalSectionLabel}>Documents Coffrac</Text>
+                    <Text style={styles.modalSectionLabel}>Documents du dossier</Text>
                     {refreshingDocuments ? (
                       <Text style={styles.documentRefreshText}>Mise à jour du dossier...</Text>
                     ) : null}
@@ -1372,6 +1463,7 @@ function AppointmentDetailsModal({
                     </Pressable>
                   ) : null}
                 </View>
+                {documentError ? <Text style={styles.errorText}>{documentError}</Text> : null}
                 {documents.length === 0 ? (
                   <Text style={styles.documentEmptyText}>Aucun document associé pour le moment.</Text>
                 ) : null}
@@ -1386,8 +1478,11 @@ function AppointmentDetailsModal({
                       </View>
                       <Pressable
                         accessibilityRole="button"
-                        disabled={!document.url}
-                        onPress={() => openDocument(document)}
+                        disabled={!document.url || openingDocument !== null}
+                        onPress={() => {
+                          setOpeningDocument(String(document.id));
+                          openDocument(document).finally(() => setOpeningDocument(null));
+                        }}
                         style={[
                           styles.documentOpenButton,
                           !document.url && styles.documentOpenButtonDisabled,
@@ -1397,13 +1492,16 @@ function AppointmentDetailsModal({
                           styles.documentOpenText,
                           !document.url && styles.documentOpenTextDisabled,
                         ]}>
-                          {document.url ? 'Ouvrir' : 'Indispo.'}
+                          {openingDocument === String(document.id) ? '…' : document.url ? 'Ouvrir' : 'Indispo.'}
                         </Text>
                       </Pressable>
                     </View>
                     {document.comment ? <Text style={styles.documentComment}>{document.comment}</Text> : null}
                   </View>
                 ))}
+                {details?.next_document_path ? <Pressable accessibilityRole="button" disabled={refreshingDocuments} onPress={moreDocuments} style={styles.secondaryButtonCompact}>
+                  <Text style={styles.secondaryButtonText}>Voir les documents suivants</Text>
+                </Pressable> : null}
               </View>
             ) : null}
 
@@ -1417,6 +1515,9 @@ function AppointmentDetailsModal({
                 </Pressable>
               ) : null}
             </View>
+            {isOnline && (details?.can_report || appointment.can_report) ? (
+              <OnSiteReport key={appointment.id} appointment={appointment} details={details} onSent={onClose} />
+            ) : null}
           </ScrollView>
         </View>
       </View>
@@ -1821,14 +1922,14 @@ function openNavigationMenu(appointment: PlanningAppointment): void {
   ]);
 }
 
-function openDocument(document: PlanningAppointmentDocument): void {
+async function openDocument(document: PlanningAppointmentDocument): Promise<void> {
   if (!document.url) {
     Alert.alert('Document indisponible', 'Coffrac n’a pas fourni de lien consultable pour ce document.');
     return;
   }
 
-  Linking.openURL(document.url).catch(() => {
-    Alert.alert('Ouverture impossible', 'Le document n’a pas pu être ouvert depuis ce téléphone.');
+  await openSecureDocument(document).catch(exception => {
+    Alert.alert('Ouverture impossible', errorMessage(exception));
   });
 }
 

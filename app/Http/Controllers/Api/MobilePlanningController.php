@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Appointment;
 use App\Models\TechnicianDailyRouteMetric;
 use App\Services\AppointmentDocumentSerializer;
+use App\Services\Mobile\MobilePlanning;
+use App\Services\Mobile\MobileReviewWorkspace;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,6 +20,14 @@ class MobilePlanningController extends Controller
 
     public function __invoke(Request $request): JsonResponse
     {
+        $filters = $request->validate(['start' => ['nullable', 'date_format:Y-m-d'], 'end' => ['nullable', 'date_format:Y-m-d']]);
+        $review = app(MobileReviewWorkspace::class);
+        if ($review->allows($request->user())) {
+            return response()->json($review->planning());
+        }
+        if (config('crm.v2_enabled')) {
+            return response()->json(app(MobilePlanning::class)->window($request->user(), $filters));
+        }
         $technician = $request->user();
         $now = now();
         $windowStart = Carbon::parse($request->query('start', $now->copy()->startOfDay()))->startOfDay();

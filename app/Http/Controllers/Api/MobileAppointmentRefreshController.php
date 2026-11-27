@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Appointment;
 use App\Services\CoffracAppointmentService;
+use App\Services\Mobile\MobileAppointmentWorkspace;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -24,6 +25,10 @@ class MobileAppointmentRefreshController extends Controller
             403,
             'Ce rendez-vous ne fait pas partie de ton planning.'
         );
+
+        if (config('crm.v2_enabled')) {
+            return response()->json(app(MobileAppointmentWorkspace::class)->details($technician, $appointment));
+        }
 
         if ($appointment->external_source !== CoffracAppointmentService::SOURCE || ! filled($appointment->external_reference)) {
             throw ValidationException::withMessages([

@@ -1,19 +1,26 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MobileUser, PlanningCacheInfo, PlanningPayload } from '../types/api';
+import { STORAGE_NAMESPACE } from '../config';
 
-const USER_CACHE_KEY = 'tech-calendar.cached-user';
-const PLANNING_CACHE_KEY = 'tech-calendar.cached-planning';
-const PLANNING_CACHE_INFO_KEY = 'tech-calendar.cached-planning-info';
-const BIOMETRIC_ONBOARDING_ASKED_KEY = 'tech-calendar.biometric-onboarding-asked';
-const PUSH_ONBOARDING_DECISION_KEY = 'tech-calendar.push-onboarding-decision';
+const USER_CACHE_KEY = `${STORAGE_NAMESPACE}.cached-user`;
+const USER_CACHE_TIME_KEY = `${STORAGE_NAMESPACE}.cached-user-at`;
+const MAX_OFFLINE_AGE_MS = 24 * 60 * 60 * 1000;
+const PLANNING_CACHE_KEY = `${STORAGE_NAMESPACE}.cached-planning`;
+const PLANNING_CACHE_INFO_KEY = `${STORAGE_NAMESPACE}.cached-planning-info`;
+const BIOMETRIC_ONBOARDING_ASKED_KEY = `${STORAGE_NAMESPACE}.biometric-onboarding-asked`;
+const PUSH_ONBOARDING_DECISION_KEY = `${STORAGE_NAMESPACE}.push-onboarding-decision`;
 
 export type PushOnboardingDecision = 'accepted' | 'declined';
 
 export async function setCachedUser(user: MobileUser): Promise<void> {
-  await AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+  await Promise.all([AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(user)), AsyncStorage.setItem(USER_CACHE_TIME_KEY, String(Date.now()))]);
 }
 
 export async function getCachedUser(): Promise<MobileUser | null> {
+  const cachedAt = Number(await AsyncStorage.getItem(USER_CACHE_TIME_KEY));
+  if (!cachedAt || Date.now() - cachedAt > MAX_OFFLINE_AGE_MS || cachedAt > Date.now() + 60000) {
+    return null;
+  }
   const user = await readJson<MobileUser>(USER_CACHE_KEY);
 
   return user ? normalizeCachedUser(user) : null;
@@ -32,6 +39,11 @@ export async function setCachedPlanning(planning: PlanningPayload): Promise<void
 }
 
 export async function getCachedPlanning(): Promise<PlanningPayload | null> {
+  const info = await readJson<PlanningCacheInfo>(PLANNING_CACHE_INFO_KEY);
+  const cachedAt = Date.parse(info?.cached_at || '');
+  if (!Number.isFinite(cachedAt) || Date.now() - cachedAt > MAX_OFFLINE_AGE_MS || cachedAt > Date.now() + 60000) {
+    return null;
+  }
   return readJson<PlanningPayload>(PLANNING_CACHE_KEY);
 }
 
@@ -52,6 +64,7 @@ export async function getCachedPlanningInfo(): Promise<PlanningCacheInfo | null>
 export async function clearCachedSession(): Promise<void> {
   await Promise.all([
     AsyncStorage.removeItem(USER_CACHE_KEY),
+    AsyncStorage.removeItem(USER_CACHE_TIME_KEY),
     AsyncStorage.removeItem(PLANNING_CACHE_KEY),
     AsyncStorage.removeItem(PLANNING_CACHE_INFO_KEY),
   ]);

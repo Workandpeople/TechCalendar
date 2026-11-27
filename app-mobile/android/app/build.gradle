@@ -86,8 +86,8 @@ android {
         applicationId "fr.geniuscontrole.techcalendar.android"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 8
+        versionName "1.1.0"
     }
     signingConfigs {
         debug {
@@ -96,18 +96,35 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            if (System.getenv("TECHCALENDAR_KEYSTORE_PATH")) {
+                storeFile file(System.getenv("TECHCALENDAR_KEYSTORE_PATH"))
+                storePassword System.getenv("TECHCALENDAR_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("TECHCALENDAR_KEY_ALIAS")
+                keyPassword System.getenv("TECHCALENDAR_KEY_PASSWORD")
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any { it.name.toLowerCase().contains("release") }) {
+        def verification = new ProcessBuilder("node", "scripts/verify-release.cjs").directory(rootProject.projectDir.parentFile).inheritIO().start()
+        if (verification.waitFor() != 0) { throw new GradleException("Production mobile configuration verification failed") }
+        ["TECHCALENDAR_KEYSTORE_PATH", "TECHCALENDAR_KEYSTORE_PASSWORD", "TECHCALENDAR_KEY_ALIAS", "TECHCALENDAR_KEY_PASSWORD"].each {
+            if (!System.getenv(it)) { throw new GradleException("Missing release signing variable: " + it) }
+        }
+        if (!file("google-services.json").exists()) { throw new GradleException("Firebase configuration is required for release builds") }
     }
 }
 

@@ -1,8 +1,13 @@
 import { ApiError, apiFetch, isNetworkError } from './client';
 import { ChangePasswordPayload, ForgotPasswordPayload, LoginPayload, MobileUser } from '../types/api';
-import { getCachedUser, setCachedUser } from '../storage/cache';
+import { clearCachedSession, getCachedUser, setCachedUser } from '../storage/cache';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { STORAGE_NAMESPACE } from '../config';
+import { deactivateDevicePush } from '../notifications/push';
 import {
   clearToken,
+  clearOfflineCredentials,
+  clearBiometricCredentials,
   getOfflineCredentials,
   setOfflineCredentials,
   setToken,
@@ -18,6 +23,11 @@ export async function login(email: string, password: string): Promise<MobileUser
     }),
   });
 
+  const cached = await getCachedUser();
+  if (!cached || cached.id !== payload.user.id) {
+    await clearCachedSession();
+    if (cached) { await clearBiometricCredentials(); }
+  }
   await setToken(payload.token);
   await setOfflineCredentials(email, password);
   await setCachedUser(payload.user);
@@ -91,15 +101,23 @@ export async function changeFirstPassword(password: string, passwordConfirmation
 
 export async function logout(): Promise<void> {
   try {
+    const pushToken = await AsyncStorage.getItem(`${STORAGE_NAMESPACE}.registered-push-token`);
     await apiFetch('/mobile/logout', {
       auth: true,
       method: 'POST',
+      body: JSON.stringify({ push_token: pushToken }),
     });
   } catch (exception) {
     if (!isNetworkError(exception) && !(exception instanceof ApiError && exception.status === 401)) {
       throw exception;
     }
   } finally {
-    await clearToken();
+    await clearLocalSession();
   }
+}
+
+export async function clearLocalSession(): Promise<void> {
+  deactivateDevicePush().catch(() => undefined);
+  await Promise.all([clearToken(), clearOfflineCredentials(), clearBiometricCredentials(), clearCachedSession(),
+    AsyncStorage.removeItem(`${STORAGE_NAMESPACE}.registered-push-token`)]);
 }

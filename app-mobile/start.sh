@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 export PATH="/opt/homebrew/opt/ruby/bin:/opt/homebrew/bin:$PATH"
 
 PLATFORM="${1:-ios}"
-API_URL="${TECHCALENDAR_API_URL:-https://techcalendar.lucas-dinnichert.fr/api}"
+API_URL="${TECHCALENDAR_API_URL:-https://cofrac.geniuscontrole.com/api}"
 
 install_ios_pods() {
   BUNDLE_CMD=()

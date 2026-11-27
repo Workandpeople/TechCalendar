@@ -17,7 +17,7 @@ class TechnicianDocuments
 {
     public function __construct(private readonly CollectedDossierDocuments $archive, private readonly DossierLinkedDocuments $linked) {}
 
-    public function page(User $actor, Appointment $appointment, string $search = ''): array
+    public function page(User $actor, Appointment $appointment, string $search = '', string $downloadRoute = 'tech.documents.download'): array
     {
         Gate::forUser($actor)->authorize('view', $appointment);
         $appointment->loadMissing('dossierOperation.dossier');
@@ -35,18 +35,18 @@ class TechnicianDocuments
                 'report' => 'Rapport', 'visit' => 'Visite technique', default => 'Document'
             },
             'outcome' => $document->document_type === 'report' ? $document->control_outcome : null,
-            'url' => $this->url($appointment, 'dossier', $document->id),
+            'url' => $this->url($appointment, 'dossier', $document->id, $downloadRoute),
             'previewable' => DocumentResponseHeaders::previewable($document->mime_type),
         ]);
 
         $collected = $dossier ? DB::table('legacy_records')->where('source_table', 'dossier_document')->where('dossier_id', $dossier->id)
             ->whereNull('hidden_at')->when($search !== '', fn ($q) => $q->where('payload->name', 'like', '%'.$search.'%'))
             ->orderByDesc('source_id')->paginate(30, ['*'], 'archive_page')->withQueryString()->fragment('tech-documents') : null;
-        $collected?->through(function ($record) use ($appointment): array {
+        $collected?->through(function ($record) use ($appointment, $downloadRoute): array {
             $file = $this->archive->describe($record);
 
             return [...$file, 'label' => 'Archive Cofrac', 'date' => substr((string) $file['created_at'], 0, 10),
-                'url' => $file['url'] ? $this->url($appointment, 'archive', $record->source_id) : null];
+                'url' => $file['url'] ? $this->url($appointment, 'archive', $record->source_id, $downloadRoute) : null];
         });
 
         $lots = ($dossier ? $this->linked->query($actor, $dossier) : $this->linked->queryForAppointment($actor, $appointment))
@@ -55,7 +55,7 @@ class TechnicianDocuments
             ->through(fn ($document) => [
                 'id' => $document->id, 'name' => $document->name, 'description' => null,
                 'date' => $document->created_at?->format('d/m/Y'), 'size' => $document->size, 'label' => 'Document de lot', 'outcome' => null,
-                'url' => $this->url($appointment, 'lot', $document->id), 'previewable' => DocumentResponseHeaders::previewable($document->mime),
+                'url' => $this->url($appointment, 'lot', $document->id, $downloadRoute), 'previewable' => DocumentResponseHeaders::previewable($document->mime),
             ]);
 
         return ['documentGroups' => ['Documents du dossier' => $native, 'Archives Cofrac' => $collected, 'Documents de lot' => $lots],
@@ -83,8 +83,8 @@ class TechnicianDocuments
         };
     }
 
-    private function url(Appointment $appointment, string $kind, int $id): string
+    private function url(Appointment $appointment, string $kind, int $id, string $route = 'tech.documents.download'): string
     {
-        return route('tech.documents.download', [$appointment, $kind, $id]);
+        return route($route, [$appointment, $kind, $id]);
     }
 }

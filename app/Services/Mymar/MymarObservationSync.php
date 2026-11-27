@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Mymar;
 
 use App\Models\User;
+use App\Services\Mobile\MobileMarChanges;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
@@ -47,6 +49,14 @@ class MymarObservationSync
             $report = (new MymarGatewayClient($this->http, true, token: $this->settings->token()))
                 ->observe($window, new MymarObservationPolicy, $now, $pilot->technicianMap);
             $projection = MymarCachedObservation::project($report, $pilot, new DateTimeImmutable);
+            $previous = $cache->get($pilot->cacheKey());
+            if (is_array($previous)) {
+                try {
+                    MymarCachedObservation::validate($previous, $pilot);
+                } catch (Throwable) {
+                    $previous = null;
+                }
+            }
             $stage = 'cache_write';
             // One atomic put after a complete validated read; a failure never replaces the last good snapshot.
             // MySQL reports zero affected rows for an identical value written twice within one second.
@@ -55,6 +65,11 @@ class MymarObservationSync
             }
             $cache->forget($pilot->cacheKey().':failure');
             $labelsReady = app(MymarCalendarLabelsSync::class)->refresh($pilot, $projection);
+            try {
+                app(MobileMarChanges::class)->queue(is_array($previous) ? $previous : null, $projection);
+            } catch (Throwable) {
+                Log::warning('mobile.mar_notifications_unavailable');
+            }
 
             return ['status' => 'observing', 'periods' => count($projection['periods']), 'generated_at' => $projection['generated_at'],
                 'window_start' => $projection['window_start'], 'window_end' => $projection['window_end'], 'blocking_enabled' => false,

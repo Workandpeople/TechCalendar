@@ -1,8 +1,9 @@
 import * as Keychain from 'react-native-keychain';
+import { STORAGE_NAMESPACE } from '../config';
 
-const TOKEN_SERVICE = 'tech-calendar.mobile-token';
-const OFFLINE_CREDENTIALS_SERVICE = 'tech-calendar.offline-credentials';
-const BIOMETRIC_CREDENTIALS_SERVICE = 'tech-calendar.biometric-credentials';
+const TOKEN_SERVICE = `${STORAGE_NAMESPACE}.mobile-token`;
+const OFFLINE_CREDENTIALS_SERVICE = `${STORAGE_NAMESPACE}.offline-credentials`;
+const BIOMETRIC_CREDENTIALS_SERVICE = `${STORAGE_NAMESPACE}.biometric-credentials`;
 
 type StoredCredentials = {
   email: string;

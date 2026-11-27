@@ -138,6 +138,12 @@ return [
             'rules' => ['nullable', 'integer', 'min:1', 'max:100'],
             'description' => 'Nombre de lignes Excel envoyées par appel OpenAI pendant un import.',
         ],
+        'crm.mobile_review_user_id' => [
+            'group' => 'Mobile', 'label' => 'Compte mobile de demonstration', 'type' => 'integer',
+            'config' => 'crm.mobile_review_user_id', 'fallback' => 0,
+            'rules' => ['nullable', 'integer', 'min:0'],
+            'description' => 'Compte dedie aux equipes de verification, limite aux exemples fictifs de l’application.',
+        ],
         'services.firebase.project_id' => [
             'group' => 'API',
             'label' => 'Firebase project ID',

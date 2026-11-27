@@ -1,6 +1,8 @@
 import { apiFetch } from './client';
 import { MobileUser } from '../types/api';
 import { setCachedUser } from '../storage/cache';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { STORAGE_NAMESPACE } from '../config';
 
 export type MobileNotificationPreferences = {
   notification_mail_enabled: boolean;
@@ -31,4 +33,5 @@ export async function registerPushToken(token: string, platform: string): Promis
       device_name: 'Tech Calendar mobile',
     }),
   });
+  await AsyncStorage.setItem(`${STORAGE_NAMESPACE}.registered-push-token`, token);
 }

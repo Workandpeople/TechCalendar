@@ -9,6 +9,7 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\LocalCalendarController;
+use App\Http\Controllers\Manager\LotFollowUpController;
 use App\Http\Controllers\Manager\ManagerDashboardController;
 use App\Http\Controllers\Manager\ManagerDelegataireController;
 use App\Http\Controllers\Manager\ManagerLotController;
@@ -38,6 +39,8 @@ require __DIR__.'/clients.php';
 
 Route::get('/local/calendar', LocalCalendarController::class)
     ->withoutMiddleware('web')->name('local.calendar');
+
+Route::view('/mobile/privacy', 'mobile.privacy')->withoutMiddleware('web')->name('mobile.privacy');
 
 // This endpoint uses an encrypted, expiring error diagnostic instead of cookies or CSRF.
 // It must also work when database-backed sessions are unavailable.
@@ -165,8 +168,8 @@ Route::middleware('auth')->group(function (): void {
     Route::patch('/manager/lots/imports/{preview}/rows/{rowNumber}', [ManagerLotController::class, 'updateImportRow'])->name('manager.lots.imports.rows.update');
     Route::post('/manager/lots/imports/{preview}/confirm', [ManagerLotController::class, 'confirmImport'])->name('manager.lots.imports.confirm');
     Route::get('/manager/lots/{lot}/documents', [ManagerLotController::class, 'documents'])->name('manager.lots.documents.index');
-    Route::get('/manager/lots/appointments/{lotAppointment}/suivi', [\App\Http\Controllers\Manager\LotFollowUpController::class, 'show'])->name('manager.lots.appointments.follow-up');
-    Route::post('/manager/lots/appointments/{lotAppointment}/suivi', [\App\Http\Controllers\Manager\LotFollowUpController::class, 'store'])->middleware('throttle:30,1');
+    Route::get('/manager/lots/appointments/{lotAppointment}/suivi', [LotFollowUpController::class, 'show'])->name('manager.lots.appointments.follow-up');
+    Route::post('/manager/lots/appointments/{lotAppointment}/suivi', [LotFollowUpController::class, 'store'])->middleware('throttle:30,1');
     Route::patch('/manager/lots/appointments/{lotAppointment}/visits', [ManagerLotController::class, 'updateAppointmentVisits'])->name('manager.lots.appointments.visits.update');
     Route::patch('/manager/lots/appointments/{lotAppointment}/stats-exclusion', [ManagerLotController::class, 'updateAppointmentStatsExclusion'])->name('manager.lots.appointments.stats-exclusion.update');
     Route::get('/manager/lots/appointments/{lotAppointment}/global-plus', [ManagerLotController::class, 'globalPlusStatus'])->name('manager.lots.appointments.global-plus.status');

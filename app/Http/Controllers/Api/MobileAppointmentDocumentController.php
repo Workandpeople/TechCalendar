@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Appointment;
 use App\Services\CoffracAppointmentService;
+use App\Services\Mobile\MobileAppointmentWorkspace;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -25,7 +26,7 @@ class MobileAppointmentDocumentController extends Controller
             'Ce rendez-vous ne fait pas partie de ton planning.'
         );
 
-        if ($appointment->external_source !== CoffracAppointmentService::SOURCE || ! filled($appointment->external_reference)) {
+        if (! config('crm.v2_enabled') && ($appointment->external_source !== CoffracAppointmentService::SOURCE || ! filled($appointment->external_reference))) {
             throw ValidationException::withMessages([
                 'document' => 'Ce rendez-vous n’est pas rattaché à un dossier Cofrac.',
             ]);
@@ -48,6 +49,11 @@ class MobileAppointmentDocumentController extends Controller
             'name.max' => 'Le nom du document est trop long.',
             'comment.max' => 'Le commentaire est trop long.',
         ]);
+
+        if (config('crm.v2_enabled')) {
+            return response()->json(['message' => 'Document ajoute au dossier.', 'document' => app(MobileAppointmentWorkspace::class)->upload($technician, $appointment, $payload['document'],
+                $payload['name'] ?? $payload['document']->getClientOriginalName(), $payload['comment'] ?? null)], 201);
+        }
 
         try {
             $document = $coffracAppointments->uploadDocument(

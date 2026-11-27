@@ -34,6 +34,21 @@ export type PlanningAppointment = {
   duration_minutes: number;
   comment: string | null;
   documents: PlanningAppointmentDocument[];
+  status_label?: string;
+  details_path?: string | null;
+  report_path?: string;
+  can_upload_document?: boolean;
+  can_report?: boolean;
+};
+
+export type AppointmentDetails = {
+  next_document_path?: string | null;
+  documents: PlanningAppointmentDocument[];
+  can_upload_document?: boolean;
+  can_report?: boolean;
+  snapshot?: string | null;
+  report_context?: string;
+  context_signature?: string;
 };
 
 export type PlanningAppointmentDocument = {
@@ -57,6 +72,8 @@ export type PlanningWidgets = {
 };
 
 export type PlanningPayload = {
+  demo?: boolean;
+  mar_state?: string;
   generated_at: string;
   period: {
     start: string;

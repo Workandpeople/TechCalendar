@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\Crm\ClientAccess;
+use App\Services\Mobile\MobileReviewWorkspace;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -13,6 +14,9 @@ class RestrictExternalAccounts
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
+        if ($user && app(MobileReviewWorkspace::class)->allows($user) && ! $request->routeIs('logout')) {
+            abort(403, 'Ce compte de demonstration est reserve a l’application mobile.');
+        }
         if (! $user?->isExternal()) {
             return $next($request);
         }

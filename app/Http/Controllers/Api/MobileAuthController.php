@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\MobileAccessToken;
 use App\Models\MobilePushToken;
 use App\Models\User;
+use App\Services\Mobile\MobileReviewWorkspace;
 use App\Services\PasswordResetLinkSender;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -76,6 +77,9 @@ class MobileAuthController extends Controller
             ->where('admin', false)
             ->first();
 
+        if ($technician && app(MobileReviewWorkspace::class)->allows($technician)) {
+            return response()->json(['message' => 'Compte de demonstration : utilise les identifiants fournis pour la verification. Aucun mail envoye.']);
+        }
         if ($technician) {
             if ($resetLinks->send($technician->email) === PasswordResetLinkSender::DELIVERY_FAILED) {
                 return response()->json(['message' => __(PasswordResetLinkSender::DELIVERY_FAILED)], 503);
@@ -96,6 +100,10 @@ class MobileAuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
+        $payload = $request->validate(['push_token' => ['nullable', 'string', 'max:512']]);
+        if (filled($payload['push_token'] ?? null)) {
+            MobilePushToken::query()->where('user_id', $request->user()->id)->where('token', $payload['push_token'])->delete();
+        }
         $accessToken = $request->attributes->get('mobile_access_token');
 
         if ($accessToken instanceof MobileAccessToken) {

@@ -1,5 +1,5 @@
 import { apiFetch } from './client';
-import { PlanningAppointmentDocument, PlanningPayload } from '../types/api';
+import { AppointmentDetails, PlanningAppointment, PlanningAppointmentDocument, PlanningPayload } from '../types/api';
 import { setCachedPlanning } from '../storage/cache';
 
 export type MobileUploadFile = {
@@ -58,4 +58,8 @@ export async function refreshAppointmentDocuments(appointmentId: number): Promis
   });
 
   return response.documents;
+}
+
+export async function getAppointmentDetails(appointment: Pick<PlanningAppointment, 'id' | 'details_path'>): Promise<AppointmentDetails> {
+  return apiFetch<AppointmentDetails>(appointment.details_path || `/mobile/appointments/${appointment.id}/details`, { auth: true });
 }
