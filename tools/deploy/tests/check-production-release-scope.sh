@@ -13,6 +13,7 @@ database/migrations/2026_11_05_130000_add_organisation_report_download_naming.ph
 database/migrations/2026_11_06_120000_create_lot_report_exports_table.php
 database/migrations/2026_11_09_200000_create_technician_incidents_table.php
 database/migrations/2026_11_10_120000_add_mymar_technician_incidents.php
+database/migrations/2026_11_27_100000_create_lot_appointment_activities_table.php
 config/report_exports.php
 config/admin.php
 config/calendar.php

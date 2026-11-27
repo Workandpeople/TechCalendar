@@ -204,11 +204,11 @@
 
                             <div class="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_120px]">
                                 <label>
-                                    <span class="gc-label">Titre du dossier</span>
+                                    <span class="gc-label">Référence interne (titre Global+)</span>
                                     <input id="booking_confirmation_global_plus_title" type="text" class="gc-input" maxlength="50" />
                                 </label>
                                 <label>
-                                    <span class="gc-label">Référence interne</span>
+                                    <span class="gc-label">Nom du lot (sous-titre Global+)</span>
                                     <input id="booking_confirmation_global_plus_sub_title" type="text" class="gc-input" maxlength="255" />
                                 </label>
                                 <label>
@@ -4810,14 +4810,9 @@
             }
         };
 
-        const defaultConfirmationGlobalPlusTitle = (appointment) => `Lot ${appointment?.lot_name || appointment?.lot_id || ''}`.trim();
+        const defaultConfirmationGlobalPlusTitle = (appointment) => appointment?.internal_reference || `Ligne ${appointment?.id || ''}`;
 
-        const defaultConfirmationGlobalPlusSubTitle = (appointment) => appointment?.internal_reference || [
-            appointment?.lot_name,
-            appointment?.row_number ? `Ligne ${appointment.row_number}` : null,
-            appointment?.customer_name,
-            appointment?.site_name,
-        ].filter(Boolean).join(' - ');
+        const defaultConfirmationGlobalPlusSubTitle = (appointment) => appointment?.lot_name || '';
 
         const selectedConfirmationGlobalPlusInstaller = () => {
             const selectedAddressId = String(confirmationGlobalPlusInstaller?.value || '');

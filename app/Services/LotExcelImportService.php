@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Lot;
 use App\Models\LotAppointment;
 use App\Models\Service;
+use App\Services\Crm\LotDossiers;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -128,6 +129,8 @@ class LotExcelImportService
                         'comment' => $this->nullableString($appointmentPayload['comment'] ?? null),
                     ]);
                 }
+
+                app(LotDossiers::class)->syncLot($lot);
 
                 return $lot->load(['appointments']);
             });

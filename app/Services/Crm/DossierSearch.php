@@ -38,6 +38,9 @@ final class DossierSearch
                 $pattern = count($parts) > 1 && in_array($field, self::BENEFICIARY_FIELDS, true) ? $words : $literal;
                 $matching->orWhereRaw("dossiers.{$field} LIKE ? ESCAPE '!'", [$pattern]);
             }
+            if (in_array('reference', $fields, true)) {
+                $matching->orWhereHas('operations.lotAppointments', fn ($rows) => $rows->whereRaw("lot_appointments.internal_reference LIKE ? ESCAPE '!'", [$literal]));
+            }
             // Displayed addresses and full beneficiary names can span several stored columns.
             if (count($parts) > 1) {
                 foreach ($combinations as $expression) {

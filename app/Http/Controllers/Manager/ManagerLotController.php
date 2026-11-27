@@ -17,6 +17,7 @@ use App\Models\Service;
 use App\Services\CoffracAppointmentService;
 use App\Services\Crm\DossierStatusCatalog;
 use App\Services\Crm\LotClientAssignment;
+use App\Services\Crm\LotDossiers;
 use App\Services\Crm\PostVisitWorkflow;
 use App\Services\DocumentUpload;
 use App\Services\GlobalPlus\GlobalPlusApiException;
@@ -50,7 +51,7 @@ class ManagerLotController extends Controller
         abort_unless($this->canAccess($request), 403);
 
         $filters = $this->validatedFilters($request);
-        $query = $this->lotQuery($filters)->latest();
+        $query = $this->lotQuery($filters)->latest()->latest('id');
         $statsLots = (clone $query)
             ->get()
             ->map(fn (Lot $lot): array => $this->serializeLot($lot, $autoCompletion));
@@ -251,6 +252,7 @@ class ManagerLotController extends Controller
         ]);
 
         $this->syncOpenLotAppointmentsService($lot, (int) $payload['service_id']);
+        app(LotDossiers::class)->syncLot($lot);
 
         if ($currentStatus === Lot::STATUS_TO_INVOICE && (bool) ($payload['archive_lot'] ?? false)) {
             $lot->update(['status' => Lot::STATUS_ARCHIVED]);
@@ -708,6 +710,8 @@ class ManagerLotController extends Controller
         abort_unless($this->canAccess($request), 403);
 
         $payload = $request->validate([
+            'edit_version' => ['nullable', 'string', 'regex:/^[a-f0-9]{64}$/D'],
+            'dossier_version' => ['nullable', 'integer', 'min:1'],
             'external_reference' => ['nullable', 'string', 'max:120'],
             'customer_name' => ['nullable', 'string', 'max:190'],
             'company_name' => ['nullable', 'string', 'max:190'],
@@ -730,7 +734,7 @@ class ManagerLotController extends Controller
             'force_geocode' => ['nullable', 'boolean'],
         ]);
 
-        $lotAppointment = $updater->update($lotAppointment, $payload)
+        $lotAppointment = $updater->update($lotAppointment, $payload, $request->user())
             ->loadMissing(['lot', ...$this->lotAppointmentRelations()]);
 
         return response()->json([
@@ -1259,7 +1263,7 @@ class ManagerLotController extends Controller
     {
         return [
             'appointment:id,technician_id,service_id,starts_at,ends_at,dossier_operation_id',
-            ...((bool) config('crm.v2_enabled') ? ['appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,control_outcome,control_submitted_at,control_validated_at'] : []),
+            ...((bool) config('crm.v2_enabled') ? ['appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,control_outcome,control_submitted_at,control_validated_at', 'crmOperation'] : []),
             'service:id,type,name,average_duration_minutes',
             'appointment.service:id,type,name',
             'appointment.technician:id,first_name,last_name,department_code,role',
@@ -1698,11 +1702,12 @@ class ManagerLotController extends Controller
     private function serializeLotAppointment(LotAppointment $appointment, Lot $lot): array
     {
         $rawPayload = $appointment->raw_payload ?? [];
-        $operation = config('crm.v2_enabled') ? $appointment->appointment?->dossierOperation : null;
+        $operation = config('crm.v2_enabled') ? ($appointment->appointment?->dossierOperation ?? $appointment->crmOperation) : null;
 
         return [
             'id' => $appointment->id,
             'update_url' => route('manager.lots.appointments.update', $appointment),
+            'follow_up_url' => config('crm.v2_enabled') ? route('manager.lots.appointments.follow-up', $appointment) : null,
             'visits_update_url' => route('manager.lots.appointments.visits.update', $appointment),
             'stats_exclusion_update_url' => route('manager.lots.appointments.stats-exclusion.update', $appointment),
             'global_plus_update_url' => route('manager.lots.appointments.global-plus.update', $appointment),

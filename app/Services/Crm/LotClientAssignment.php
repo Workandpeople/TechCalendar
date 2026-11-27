@@ -16,9 +16,24 @@ class LotClientAssignment
         DB::transaction(function () use ($actor, $lot, $attributes): void {
             $locked = Lot::query()->lockForUpdate()->findOrFail($lot->id);
             $previous = $locked->delegataire_id;
+            $previousName = $locked->name;
             $previousKind = $locked->client?->kind;
             $locked->fill($attributes)->save();
             $locked->unsetRelation('client');
+            if (config('crm.v2_enabled') && $previousName !== $locked->name) {
+                Dossier::query()->where(fn ($query) => $query
+                    ->whereHas('operations.lotAppointments', fn ($rows) => $rows->where('lot_id', $locked->id))
+                    ->orWhereHas('appointments.lotAppointments', fn ($rows) => $rows->where('lot_id', $locked->id))
+                    ->orWhere(fn ($owned) => $owned->where('source', 'lot')->whereIn('source_reference', $locked->appointments()->select('id'))))
+                    ->orderBy('id')->lockForUpdate()->chunkById(100, function ($dossiers) use ($locked, $actor): void {
+                        foreach ($dossiers as $dossier) {
+                            $dossier->update(['legacy_lot_name' => $locked->name]);
+                            $dossier->increment('version');
+                            $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'lot_renamed',
+                                'body' => 'Lot renommé : '.$locked->name.'.']);
+                        }
+                    });
+            }
             if (config('crm.v2_enabled') && (string) $previous !== (string) $locked->delegataire_id) {
                 Dossier::query()->where('source', 'lot')
                     ->whereIn('source_reference', $locked->appointments()->select('id'))

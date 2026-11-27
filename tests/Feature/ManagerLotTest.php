@@ -2775,8 +2775,8 @@ it('creates a Global Plus demand from a placed physical lot appointment with doc
             && data_get($payload, 'client.civilite') === 'M.'
             && data_get($payload, 'client.raisonSociale') === 'Delegataire choisi'
             && data_get($payload, 'lieuInspection.idTypeAdresse') === 2
-            && data_get($payload, 'lieuInspection.nom') === 'HABITAT ENERGIE'
-            && data_get($payload, 'lieuInspection.raisonSociale') === 'HABITAT ENERGIE'
+            && ! array_key_exists('nom', $payload['lieuInspection'])
+            && ! array_key_exists('raisonSociale', $payload['lieuInspection'])
             && data_get($payload, 'lieuInspection.batiment') === 'BATIMENT A'
             && data_get($payload, 'beneficiaire.idTypeAdresse') === 3
             && data_get($payload, 'beneficiaire.raisonSociale') === 'HABITAT ENERGIE'

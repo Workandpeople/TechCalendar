@@ -91,13 +91,14 @@ beforeEach(function () {
     $this->globalPlusLogs = new TestHandler;
     Log::channel('global_plus')->getLogger()->pushHandler($this->globalPlusLogs);
     $this->clients = [['clientId' => 1234, 'adresseClient' => ['id' => 700, 'raisonSociale' => 'Delegataire Global', 'adresse' => '1 Rue Delegataire']]];
+    $this->versions = [['versionFormulaireId' => 3310, 'id' => 31, 'libelle' => 'BAR EN 101', 'actif' => true]];
     $this->forbiddenPath = null;
     Http::fake(fn ($request) => $this->forbiddenPath !== null && str_ends_with($request->url(), $this->forbiddenPath) ? Http::response('', 403) : match ($request->url()) {
         'https://global-plus.test/api/Auth/token' => Http::response(['token' => 'fake-token']),
         'https://global-plus.test/api/Client/Liste' => Http::response($this->clients),
         'https://global-plus.test/api/Entreprise/Liste' => Http::response([['idEntreprise' => 42, 'adresseEntreprise' => ['id' => 901, 'raisonSociale' => 'Ancien nom installateur', 'siren' => '348 808 007']]]),
         'https://global-plus.test/api/Auth/Controllers' => Http::response([['id' => 2198, 'email' => 'tech@example.test', 'etat' => true]]),
-        'https://global-plus.test/api/VersionFormulaire/GetVersionFormulaires/true' => Http::response([['versionFormulaireId' => 3310, 'id' => 31, 'libelle' => 'BAR EN 101', 'actif' => true]]),
+        'https://global-plus.test/api/VersionFormulaire/GetVersionFormulaires/true' => Http::response($this->versions),
         'https://global-plus.test/api/Demande' => Http::response('"5637"'),
         'https://global-plus.test/api/Intervention/ByDemande/5637' => $this->verificationForbidden && ++$this->remoteReadCount > 1 ? Http::response([], 403) : Http::response($this->interventionList === 'default' ? [$this->remote] : $this->interventionList, $this->interventionListStatus),
         'https://global-plus.test/api/Intervention/Patch/8123' => Http::response(null, 204),
@@ -118,17 +119,17 @@ it('matches by SIREN and sends beneficiary, inspection, client and reference to 
     ($this->submitAndRun)('manager.lots.appointments.global-plus.store', $this->payload)
         ->assertOk()->assertJsonPath('appointment.global_plus_status', 'created');
     Http::assertSent(fn ($request) => $request->method() === 'POST' && $request->url() === 'https://global-plus.test/api/Demande'
-        && $request['subTitle'] === 'ALVEA-ACT-1616542/OP-2261616'
-        && $request['title'] === 'Lot Lot client'
+        && $request['title'] === 'ALVEA-ACT-1616542/OP-2261616'
+        && $request['subTitle'] === 'Lot client'
         && $request['client']['id'] === 700 && $request['client']['raisonSociale'] === 'Delegataire Global'
         && $request['lieuInspection']['adresse'] === '12 Rue Inspection'
         && $request['lieuInspection']['codePostal'] === '60110'
-        && $request['lieuInspection']['nom'] === 'Beneficiaire SAS'
-        && $request['lieuInspection']['raisonSociale'] === 'Beneficiaire SAS'
+        && $request['lieuInspection']['nom'] === 'Martin'
+        && $request['lieuInspection']['raisonSociale'] === 'Martin'
         && ! array_key_exists('prenom', $request['lieuInspection'])
         && $request['beneficiaire']['adresse'] === '10 Rue Siege'
         && $request['beneficiaire']['codePostal'] === '75002'
-        && $request['beneficiaire']['prenom'] === 'Camille' && $request['beneficiaire']['nom'] === 'Martin'
+        && $request['beneficiaire']['prenom'] === 'Camille' && $request['beneficiaire']['nom'] === 'Beneficiaire SAS'
         && $request['beneficiaire']['email'] === 'client@example.test'
         && collect(['client', 'lieuInspection', 'beneficiaire', 'entreprise'])->every(fn ($field) => $request[$field]['civilite'] === 'M.')
     );
@@ -138,8 +139,8 @@ it('matches by SIREN and sends beneficiary, inspection, client and reference to 
     expect($this->row->refresh()->global_plus_intervention_id)->toBe('8123');
 });
 
-it('never substitutes the contact or site name for a missing inspection owner in column I', function () {
-    $this->row->update(['company_name' => null, 'site_name' => 'Inspection building']);
+it('never substitutes the company or site name for a missing inspection owner in column B', function () {
+    $this->row->update(['customer_last_name' => null, 'site_name' => 'Inspection building']);
     ($this->submitAndRun)('manager.lots.appointments.global-plus.store', $this->payload)->assertOk();
     Http::assertSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')
         && ! array_key_exists('nom', $request['lieuInspection'])
@@ -147,22 +148,31 @@ it('never substitutes the contact or site name for a missing inspection owner in
         && ! array_key_exists('raisonSociale', $request['lieuInspection'])
         && $request['lieuInspection']['batiment'] === 'Inspection building'
         && $request['lieuInspection']['adresse'] === '12 Rue Inspection'
-        && $request['beneficiaire']['nom'] === 'Martin'
+        && $request['beneficiaire']['nom'] === 'Beneficiaire SAS'
         && $request['beneficiaire']['prenom'] === 'Camille');
 });
 
-it('uses column I for the inspection owner without mixing it with the site name', function () {
+it('swaps columns B and I only in Global while preserving the first name addresses client and installer', function () {
     $this->row->update(['site_name' => 'Inspection building']);
     ($this->submitAndRun)('planner.book.lots.appointments.global-plus.store', $this->payload)->assertOk();
     Http::assertSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')
-        && $request['lieuInspection']['nom'] === 'Beneficiaire SAS'
-        && $request['lieuInspection']['raisonSociale'] === 'Beneficiaire SAS'
+        && $request['lieuInspection']['nom'] === 'Martin'
+        && $request['lieuInspection']['raisonSociale'] === 'Martin'
         && $request['lieuInspection']['batiment'] === 'Inspection building'
         && ! array_key_exists('prenom', $request['lieuInspection'])
-        && $request['beneficiaire']['nom'] === 'Martin'
+        && $request['beneficiaire']['nom'] === 'Beneficiaire SAS'
+        && $request['beneficiaire']['prenom'] === 'Camille'
         && $request['client']['id'] === 700
         && $request['entreprise']['id'] === 901);
 });
+
+it('does not guess between identical Global form versions or substitute a different sheet code', function (string $case) {
+    $this->versions = $case === 'different'
+        ? [['versionFormulaireId' => 3311, 'id' => 32, 'libelle' => 'BAR EN 102', 'actif' => true]]
+        : [...$this->versions, ['versionFormulaireId' => 3311, 'id' => 32, 'libelle' => 'BAR EN 101', 'actif' => true]];
+    expect(app(GlobalPlusAppointmentService::class)->referenceDataFor($this->row)['suggested_version_formulaire_id'])->toBeNull();
+    Http::assertNotSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande'));
+})->with(['different', 'ambiguous']);
 
 it('suggests only the lot delegataire and rejects a different existing client', function () {
     $this->row->lot->update(['delegataire' => 'DÉLÉGATAIRE GLOBAL']);
@@ -199,6 +209,15 @@ it('leaves ambiguous delegataire matches for explicit selection', function () {
     $this->clients[] = ['adresseClient' => ['id' => 701, 'raisonSociale' => 'Delegataire Global']];
     $references = app(GlobalPlusAppointmentService::class)->referenceDataFor($this->row);
     expect($references['suggested_client_address_id'])->toBeNull()->and($references['matching_client_address_ids'])->toBe([700, 701]);
+});
+
+it('matches an assigned classic client by its identifier even when the legacy lot label is empty', function () {
+    config(['crm.v2_enabled' => true]);
+    $owner = ExternalDelegataire::create(['source' => 'native', 'external_id' => 'native-client-lot', 'kind' => 'client',
+        'name' => 'Delegataire Global', 'is_active' => true]);
+    $this->row->lot->update(['delegataire' => null, 'delegataire_id' => $owner->id]);
+    $references = app(GlobalPlusAppointmentService::class)->referenceDataFor($this->row);
+    expect($references['suggested_client_address_id'])->toBe(700)->and($references['delegataire'])->toBe('Delegataire Global');
 });
 
 it('identifies a forbidden assignment step and retries without duplicate demand or token renewal', function ($path, $stage, $method) {

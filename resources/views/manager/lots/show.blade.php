@@ -12,7 +12,7 @@
                     <x-nav-icon name="document" /> Gérer les documents
                 </button>
                 <button id="lot-detail-edit-open" type="button" class="gc-btn-primary inline-flex h-[42px] items-center justify-center px-4">
-                    <x-nav-icon name="edit" /> Modifier
+                    <x-nav-icon name="edit" /> Modifier / renommer le lot
                 </button>
             </div>
         </x-workspace-heading>
@@ -763,7 +763,10 @@
                     <p id="lot-physical-detail-subtitle" class="mt-1 text-sm" style="color:var(--gc-text-soft);"></p>
                     @if (config('crm.v2_enabled'))<a id="lot-physical-post-visit" class="mt-2 hidden text-sm font-semibold underline">Documents de visite et rapports</a>@endif
                 </div>
-                <button id="lot-physical-detail-close" type="button" class="gc-link">Fermer</button>
+                <div class="flex flex-wrap items-center gap-3">
+                    <button id="lot-physical-detail-edit" type="button" class="gc-btn-soft">Modifier</button>
+                    <button id="lot-physical-detail-close" type="button" class="gc-link">Fermer</button>
+                </div>
             </div>
 
             <div class="gc-appointment-modal-body">
@@ -801,6 +804,7 @@
                         <h3 class="gc-workspace-section-title gc-appointment-section-title"><x-nav-icon name="appointments" />Informations du RDV</h3>
                         <dl id="lot-physical-detail-infos" class="gc-appointment-info-grid mt-4"></dl>
                     </section>
+                    @if(config('crm.v2_enabled'))<section id="lot-physical-follow-up" class="gc-appointment-section"></section>@endif
 
                     <section class="gc-appointment-section gc-appointment-section-muted">
                         <form id="lot-physical-visits-form" class="space-y-3">
@@ -902,11 +906,11 @@
                             </div>
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <label>
-                                    <span class="gc-label">Titre du dossier</span>
+                                    <span class="gc-label">Référence interne (titre Global+)</span>
                                     <input id="lot_physical_global_plus_title" type="text" class="gc-input" maxlength="50" />
                                 </label>
                                 <label>
-                                    <span class="gc-label">Référence interne</span>
+                                    <span class="gc-label">Nom du lot (sous-titre Global+)</span>
                                     <input id="lot_physical_global_plus_sub_title" type="text" class="gc-input" maxlength="255" />
                                 </label>
                             </div>
@@ -955,7 +959,10 @@
                     <h2 id="lot-contact-detail-title" class="text-xl font-semibold" style="color:var(--gc-text);"></h2>
                     <p id="lot-contact-detail-subtitle" class="mt-1 text-sm" style="color:var(--gc-text-soft);"></p>
                 </div>
-                <button id="lot-contact-detail-close" type="button" class="gc-link">Fermer</button>
+                <div class="flex flex-wrap items-center gap-3">
+                    <button id="lot-contact-detail-edit" type="button" class="gc-btn-soft">Modifier</button>
+                    <button id="lot-contact-detail-close" type="button" class="gc-link">Fermer</button>
+                </div>
             </div>
 
             <div class="gc-appointment-modal-body gc-appointment-modal-body-compact">
@@ -980,6 +987,7 @@
                         <h3 class="gc-workspace-section-title gc-appointment-section-title"><x-nav-icon name="users" />Informations du contact</h3>
                         <dl id="lot-contact-detail-infos" class="gc-appointment-info-grid mt-4"></dl>
                     </section>
+                    @if(config('crm.v2_enabled'))<section id="lot-contact-follow-up" class="gc-appointment-section"></section>@endif
 
                     <section class="gc-appointment-section">
                     <div class="flex items-center justify-between gap-3">
@@ -2274,17 +2282,11 @@
         }
 
         function defaultGlobalPlusTitle(appointment) {
-            return `Lot ${lotDetailCurrentLot.name || appointment.lot_id || ''}`.trim();
+            return appointment.internal_reference || `Ligne ${appointment.id}`;
         }
 
         function defaultGlobalPlusSubTitle(appointment) {
-            if (appointment.internal_reference) return appointment.internal_reference;
-            return [
-                lotDetailCurrentLot.name,
-                appointment.row_number ? `Ligne ${appointment.row_number}` : null,
-                customerLabel(appointment),
-                appointment.site_name,
-            ].filter(Boolean).join(' - ');
+            return lotDetailCurrentLot.name || '';
         }
 
         let globalPlusPollTimer;
@@ -2683,18 +2685,7 @@
             }
         }
 
-        function openPhysicalDetail(appointment) {
-            currentPhysicalLotAppointment = appointment;
-            const postVisitLink = document.getElementById('lot-physical-post-visit');
-            if (postVisitLink) {
-                postVisitLink.classList.toggle('hidden', !appointment.post_visit_url);
-                if (appointment.post_visit_url) postVisitLink.href = appointment.post_visit_url;
-                else postVisitLink.removeAttribute('href');
-            }
-            physicalTitle.textContent = customerLabel(appointment);
-            physicalSubtitle.textContent = appointment.is_placed
-                ? 'RDV physique placé'
-                : 'Dossier non encore placé physiquement';
+        function renderPhysicalInformation(appointment) {
             physicalInfos.innerHTML = infoGrid([
                 ['Statut', appointment.status_label],
                 ...(appointment.post_visit_status ? [['Traitement du dossier', appointment.post_visit_status]] : []),
@@ -2710,6 +2701,36 @@
                 ['Référence', appointment.external_reference],
                 ['Satisfaction physique', appointment.physical_satisfaction === null || appointment.physical_satisfaction === undefined ? '-' : (appointment.physical_satisfaction ? 'Satisfaisant' : 'Non satisfaisant')],
             ]);
+        }
+
+        function renderContactInformation(appointment) {
+            contactInfos.innerHTML = infoGrid([
+                ['Statut', appointment.status_label],
+                ['Traité le', formatDateTime(appointment.contact_processed_at)],
+                ['Traité par', appointment.contact_processed_by_name],
+                ['Raison sociale bénéficiaire', appointment.company_name],
+                ['Nom du site', appointment.site_name],
+                ['Installateur', appointment.installer_name],
+                ['Téléphone', appointment.customer_phone],
+                ['Adresse', fullAddress(appointment)],
+                ['Référence', appointment.external_reference],
+            ]);
+        }
+
+        function openPhysicalDetail(appointment) {
+            window.TechCalendarLot?.open(document.getElementById('lot-physical-follow-up'), appointment);
+            currentPhysicalLotAppointment = appointment;
+            const postVisitLink = document.getElementById('lot-physical-post-visit');
+            if (postVisitLink) {
+                postVisitLink.classList.toggle('hidden', !appointment.post_visit_url);
+                if (appointment.post_visit_url) postVisitLink.href = appointment.post_visit_url;
+                else postVisitLink.removeAttribute('href');
+            }
+            physicalTitle.textContent = customerLabel(appointment);
+            physicalSubtitle.textContent = appointment.is_placed
+                ? 'RDV physique placé'
+                : 'Dossier non encore placé physiquement';
+            renderPhysicalInformation(appointment);
 
             physicalVisitsInput.value = appointment.unsuccessful_visits_count ?? 0;
             physicalVisitsInput.disabled = !appointment.can_update_visits;
@@ -2738,22 +2759,13 @@
         }
 
         function openContactDetail(appointment) {
+            window.TechCalendarLot?.open(document.getElementById('lot-contact-follow-up'), appointment);
             currentContactLotAppointment = appointment;
             contactTitle.textContent = customerLabel(appointment);
             contactSubtitle.textContent = appointment.contact_satisfaction === null || appointment.contact_satisfaction === undefined
                 ? 'Contact non qualifié'
                 : (appointment.contact_satisfaction ? 'Contact satisfaisant' : 'Contact non satisfaisant');
-            contactInfos.innerHTML = infoGrid([
-                ['Statut', appointment.status_label],
-                ['Traité le', formatDateTime(appointment.contact_processed_at)],
-                ['Traité par', appointment.contact_processed_by_name],
-                ['Raison sociale bénéficiaire', appointment.company_name],
-                ['Nom du site', appointment.site_name],
-                ['Installateur', appointment.installer_name],
-                ['Téléphone', appointment.customer_phone],
-                ['Adresse', fullAddress(appointment)],
-                ['Référence', appointment.external_reference],
-            ]);
+            renderContactInformation(appointment);
             contactComment.classList.add('gc-comment-body');
             const comment = appointment.contact_comment || appointment.comment || 'Aucun commentaire renseigné.';
             if (window.TechCalendarComments) contactComment.innerHTML = window.TechCalendarComments.html(comment);
@@ -2805,6 +2817,19 @@
         document.addEventListener('techcalendar:filters-before-update', hideLotAppointmentTooltip);
         document.addEventListener('techcalendar:filters-updated', bindLotRows);
 
+        document.getElementById('lot-physical-detail-edit')?.addEventListener('click', () => {
+            if (currentPhysicalLotAppointment) window.TechCalendarLot?.edit(currentPhysicalLotAppointment);
+        });
+        document.getElementById('lot-contact-detail-edit')?.addEventListener('click', () => {
+            if (currentContactLotAppointment) window.TechCalendarLot?.edit(currentContactLotAppointment);
+        });
+        document.addEventListener('techcalendar:lot-row-updated', event => {
+            const row = event.detail;
+            if (!row?.id) return;
+            lotAppointmentDetails.set(String(row.id), row);
+            if (currentContactLotAppointment?.id === row.id) { currentContactLotAppointment = row; contactTitle.textContent = customerLabel(row); renderContactInformation(row); }
+            if (currentPhysicalLotAppointment?.id === row.id) { currentPhysicalLotAppointment = row; physicalTitle.textContent = customerLabel(row); renderPhysicalInformation(row); }
+        });
         physicalClose?.addEventListener('click', () => closeModal(physicalModal));
         contactClose?.addEventListener('click', () => closeModal(contactModal));
         physicalStatsExclusionToggle?.addEventListener('click', () => {

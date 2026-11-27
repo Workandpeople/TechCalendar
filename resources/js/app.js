@@ -42,6 +42,7 @@ import { initMymarReschedule } from './mymar-reschedule';
 import { readApiJson } from './api-response';
 import { createBookingPlacementForm } from './booking-placement-form';
 import { filterBookingCompanies, renderCompanyOptions } from './booking-company-filter';
+import { createLotWorkspace } from './lot-workspace';
 
 window.TechCalendarHttp = { readJson: readApiJson };
 window.TechCalendarLabels = { cofrac: cofracLabel };
@@ -52,6 +53,7 @@ window.TechCalendarAppointments = { request: requestAppointmentPlacement, confir
 window.TechCalendarAppointmentTooltip = { create: createAppointmentTooltip };
 window.TechCalendarDateTime = appointmentDateTime;
 window.TechCalendarBookingCompanies = { filter: filterBookingCompanies, renderOptions: renderCompanyOptions };
+window.TechCalendarLot = createLotWorkspace();
 initAppointmentAssignments();
 initAppointmentReschedule();
 initCommentMarkup();

@@ -75,6 +75,11 @@ class DossierOperation extends Model
         return $this->hasMany(Appointment::class);
     }
 
+    public function lotAppointments(): HasMany
+    {
+        return $this->hasMany(LotAppointment::class);
+    }
+
     public function capceeReports(): HasMany
     {
         return $this->hasMany(CapceeReport::class);

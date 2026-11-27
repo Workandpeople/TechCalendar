@@ -41,9 +41,9 @@ Le POST de création transmet le nom du lot (`lot_name`, enregistré dans `numer
 
 ## Global+
 
-Le propriétaire du lieu d'inspection (`lieuInspection.nom` et `raisonSociale`) provient de la colonne I. Le prénom de ce bloc n'est pas renseigné : les colonnes B/C restent réservées à l'identité personnelle du bloc bénéficiaire. Si I est vide, elle n'est pas remplacée par B ni par le nom du site. Le bâtiment reste dans `batiment` et l'adresse d'inspection dans D/E/F. Ce changement concerne les nouveaux envois, sans modifier les dossiers déjà créés dans Global+.
+Depuis la directive du 27 novembre 2026, les destinations Global+ des colonnes B et I sont échangées : `lieuInspection.nom` et `raisonSociale` reçoivent B, et `beneficiaire.nom` et `raisonSociale` reçoivent I. Le prénom C reste dans le bloc bénéficiaire ; le bâtiment et les deux adresses ne changent pas. Une valeur absente n'est jamais remplacée par le nom du site ou par l'autre colonne. Ce changement concerne les nouveaux envois, sans modifier les dossiers déjà créés dans Global+ ni les colonnes conservées dans TechCalendar.
 
-La civilité transmise est `M.` (avec le point), valeur exacte du bouton radio dans l'interface Global+ test consultée le 17 septembre 2026 (`/js/7235.091bf3b2.js`, composant client). Le défaut `Mr` indiqué dans Swagger ne correspond pas à ce bouton. Le sous-titre porte la référence interne complète, y compris après association au dossier Coffrac.
+La civilité transmise est `M.` (avec le point), valeur exacte du bouton radio dans l'interface Global+ test consultée le 17 septembre 2026 (`/js/7235.091bf3b2.js`, composant client). Le défaut `Mr` indiqué dans Swagger ne correspond pas à ce bouton. Le **titre** porte la référence interne de l'opération et le **sous-titre** le nom du lot, conformément à l'écran Global+ confirmé le 27 novembre. Les suggestions de prestations utilisent les codes des fiches et refusent les correspondances ambiguës ou une autre fiche. Le client est prérempli seulement si le délégataire correspond de manière unique.
 
 Le DTO de création `POST /api/Demande` ne contient pas de champ `idControleur`. L'affectation du technicien s'effectue donc dans la même action utilisateur, par les appels suivants :
 
@@ -80,6 +80,16 @@ tail -n 100 -f storage/logs/global-plus-$(date +%F).log
 ```
 
 Si aucun fichier n'est créé après l'essai, vérifier le redémarrage effectif du worker, les permissions de `storage/logs` pour son utilisateur et son journal système. Le `LOG_CHANNEL` du worker peut différer du processus web tant qu'il n'a pas été redémarré.
+
+## Lots et base CRM V2
+
+Les lots 100 % contrôle sur site créent une fiche CRM locale par ligne confirmée, même avant planification. Les lots échantillonnés ou hybrides n'y projettent que leurs lignes physiquement planifiées ; les contacts non planifiés restent dans le lot. Un lien indexé vers la prestation CRM et les références source uniques évitent une seconde création lors du placement. Les lignes 100 % non encore placées restent dans la file « RDV lots », sans doublon dans la file Cofrac. Un rappel arrivé à échéance sur une ligne déjà planifiée redevient disponible dans la file de prise de RDV.
+
+Le bouton **Modifier / renommer le lot** met à jour son nom et la référence de ses fiches liées sans recréer les lignes. Les détails physiques et contact proposent **Modifier** à côté de **Fermer**, avec relecture des valeurs actuelles et contrôle de concurrence. Les horaires, techniciens et preuves des visites ne sont pas écrasés par cette modification ; les déplacements utilisent le replacement rapide ou le planning existants.
+
+Le suivi des lignes conserve les commentaires internes avec auteur, date et rappel dans `lot_appointment_activities`, y compris pour les contacts sans fiche CRM. Le détail présente les 100 derniers commentaires. Quand une fiche CRM est liée, les notes y sont également conservées. Les changements d'état réutilisent le workflow CRM ; **Problème rendez-vous** avec date et heure arme le rappel automatique existant. Une simple note avec date est une consigne de suivi, pas un changement implicite de statut. Les lots archivés et dossiers supprimés restent en lecture seule. Aucun email, SMS ou envoi Global+ n'est déclenché par la reprise des liens historiques.
+
+La migration du 27 novembre ajoute le journal et son lien indexé vers la prestation. Après déploiement, `lots:sync-dossiers` audite les anciens liens par défaut ; `--apply` complète uniquement les liens/fiches manquants. Le lanceur serveur `tools/deploy/sync-production-lot-dossiers.sh --audit|--apply REVISION` parcourt les lots par lots techniques de 500 lignes, sous les verrous de déploiement et avec un diagnostic privé. Il ne réactive pas les dossiers supprimés, ne change pas les horaires et ne réécrit aucun dossier Global+ existant.
 
 ## Déploiement
 

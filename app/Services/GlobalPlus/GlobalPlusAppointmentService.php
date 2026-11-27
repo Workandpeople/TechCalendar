@@ -207,7 +207,7 @@ class GlobalPlusAppointmentService
             'configured' => true,
             'installers' => $this->publicReferences($installers),
             'clients' => $this->publicReferences($clients),
-            'delegataire' => $lotAppointment->lot?->delegataire,
+            'delegataire' => $lotAppointment->lot?->delegataire ?: $lotAppointment->lot?->client?->name,
             'matching_client_address_ids' => $matchingClientIds,
             'suggested_client_address_id' => count($matchingClientIds) === 1 ? $matchingClientIds[0] : null,
             'existing_client_address_id' => data_get($lotAppointment->global_plus_payload, 'last_request.client.id'),
@@ -637,10 +637,10 @@ class GlobalPlusAppointmentService
     private function inspectionAddress(LotAppointment $lotAppointment, array $payload): array
     {
         return $this->addressDto(2, $lotAppointment, [
-            // The inspection owner is column I, not the contact's surname/first name (B/C).
-            'nom' => $this->nullableString($lotAppointment->company_name),
+            // Column B belongs to the inspection owner; column I belongs to the beneficiary.
+            'nom' => $this->nullableString($lotAppointment->customer_last_name),
             'prenom' => null,
-            'raisonSociale' => $this->nullableString($lotAppointment->company_name),
+            'raisonSociale' => $this->nullableString($lotAppointment->customer_last_name),
             'precariousness' => $payload['precariousness'] ?? null,
         ]);
     }
@@ -651,7 +651,8 @@ class GlobalPlusAppointmentService
     private function beneficiaryAddress(LotAppointment $lotAppointment): array
     {
         return $this->addressDto(3, $lotAppointment, [
-            'raisonSociale' => $this->customerCompanyName($lotAppointment),
+            'nom' => $this->nullableString($lotAppointment->company_name),
+            'raisonSociale' => $this->nullableString($lotAppointment->company_name),
             'adresse' => $lotAppointment->beneficiary_address ?: $lotAppointment->address,
             'codePostal' => $lotAppointment->beneficiary_address ? $lotAppointment->beneficiary_postal_code : $lotAppointment->postal_code,
             'ville' => $lotAppointment->beneficiary_address ? $lotAppointment->beneficiary_city : $lotAppointment->city,
@@ -930,14 +931,14 @@ class GlobalPlusAppointmentService
     private function matchingClientAddressIds(LotAppointment $lotAppointment, array $clients): array
     {
         $delegataire = trim((string) $lotAppointment->lot?->delegataire);
-        if ($delegataire === '') {
+        if ($delegataire === '' && ! $lotAppointment->lot?->delegataire_id) {
             return [];
         }
         $names = ExternalDelegataire::query()->assignable()
             ->when($lotAppointment->lot?->delegataire_id,
                 fn ($query, $id) => $query->whereKey($id),
                 fn ($query) => $query->where('name', $delegataire))
-            ->pluck('company_name')
+            ->get(['name', 'company_name'])->flatMap(fn ($owner) => [$owner->name, $owner->company_name])
             ->push($delegataire)->map(fn ($name) => $this->normalizeMatchValue($name))->filter()->unique();
 
         return collect($clients)
@@ -1028,7 +1029,16 @@ class GlobalPlusAppointmentService
             return null;
         }
 
-        $best = collect($versions)
+        $code = static function (string $value): ?string {
+            return preg_match('/([A-Z]{3})[\s-]*([A-Z]{2})[\s-]*([0-9]{3})/', Str::upper(Str::ascii($value)), $parts)
+                ? $parts[1].$parts[2].$parts[3] : null;
+        };
+        $codes = $candidates->map($code)->filter()->unique()->values();
+        if ($codes->count() > 1) {
+            return null;
+        }
+        $ranked = collect($versions)
+            ->filter(fn ($version) => $codes->isEmpty() || $codes->contains($code(($version['label'] ?? '').' '.($version['code'] ?? ''))))
             ->map(function (array $version) use ($candidates): array {
                 $score = $candidates
                     ->map(fn (string $candidate): int => $this->versionMatchScore($candidate, $version))
@@ -1036,8 +1046,12 @@ class GlobalPlusAppointmentService
 
                 return ['score' => $score, 'version' => $version];
             })
-            ->sortByDesc('score')
-            ->first();
+            ->sortByDesc('score')->values();
+        $best = $ranked->first();
+
+        if ($ranked->count() > 1 && ($best['score'] ?? 0) === $ranked[1]['score']) {
+            return null;
+        }
 
         return ($best['score'] ?? 0) >= 45 ? (int) $best['version']['version_formulaire_id'] : null;
     }
@@ -1136,21 +1150,12 @@ class GlobalPlusAppointmentService
 
     private function defaultTitle(LotAppointment $lotAppointment): string
     {
-        return Str::limit('Lot '.$lotAppointment->lot?->name, self::TITLE_MAX_LENGTH, '');
+        return Str::limit($lotAppointment->internalReference() ?: 'Ligne '.$lotAppointment->id, self::TITLE_MAX_LENGTH, '');
     }
 
     private function defaultSubTitle(LotAppointment $lotAppointment): string
     {
-        if (filled($lotAppointment->internalReference())) {
-            return $this->limit($lotAppointment->internalReference(), self::SUB_TITLE_MAX_LENGTH);
-        }
-
-        return Str::limit(trim(implode(' - ', array_filter([
-            $lotAppointment->lot?->name,
-            $lotAppointment->row_number ? 'Ligne '.$lotAppointment->row_number : null,
-            $this->customerCompanyName($lotAppointment),
-            $lotAppointment->site_name,
-        ]))), self::SUB_TITLE_MAX_LENGTH, '');
+        return Str::limit($lotAppointment->lot?->name ?? '', self::SUB_TITLE_MAX_LENGTH, '');
     }
 
     /**

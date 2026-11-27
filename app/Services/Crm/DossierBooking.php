@@ -176,6 +176,7 @@ class DossierBooking
         $appointment->forceFill(['dossier_operation_id' => $operation->id])->save();
         $previousStatus = $operation->legacy_status;
         $operation->forceFill(['service_id' => $appointment->service_id, 'legacy_status' => 'RDV ATTENTE VISITE'])->save();
+        app(LotDossiers::class)->attachPlacement($operation, $appointment);
         $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'appointment_linked',
             'body' => 'RDV #'.$appointment->id.' placé le '.$appointment->starts_at->format('d/m/Y H:i').' : RDV en attente de visite.',
             'changed_fields' => ['operation_id' => $operation->id, 'appointment_id' => $appointment->id,
@@ -190,6 +191,7 @@ class DossierBooking
     {
         return DossierOperation::query()->when(! $rescheduling, fn ($query) => $query->when($onlyUnscheduled,
             fn ($query) => $query->awaitingBooking(), fn ($query) => $query->pendingStatus()))
+            ->when(! $rescheduling, fn ($query) => $query->where(fn ($query) => $query->whereNull('source')->orWhere('source', '!=', 'lot')->orWhereHas('appointments')))
             ->whereHas('dossier', fn ($query) => $query->whereNull('deleted_at'))->with([
                 'service', 'dossier.client', 'dossier.delegataire', 'dossier.documents',
                 'appointments' => fn ($query) => $query->where('status', Appointment::STATUS_SCHEDULED)

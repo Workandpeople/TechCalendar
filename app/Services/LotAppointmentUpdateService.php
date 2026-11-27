@@ -2,8 +2,15 @@
 
 namespace App\Services;
 
+use App\Models\Dossier;
 use App\Models\LotAppointment;
+use App\Models\User;
+use App\Services\Crm\DossierLocation;
+use App\Services\Crm\LotDossiers;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class LotAppointmentUpdateService
 {
@@ -15,10 +22,15 @@ class LotAppointmentUpdateService
     /**
      * @param  array<string, mixed>  $attributes
      */
-    public function update(LotAppointment $appointment, array $attributes): LotAppointment
+    public function update(LotAppointment $appointment, array $attributes, ?User $actor = null): LotAppointment
     {
+        $snapshot = $appointment->getRawOriginal();
+        if (isset($attributes['edit_version']) && ! hash_equals(hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR)), $attributes['edit_version'])) {
+            throw ValidationException::withMessages(['edit_version' => 'Cette ligne a changé. Rouvrez le formulaire avant de modifier ses informations.']);
+        }
+        $attributes = array_replace($appointment->getAttributes(), $attributes);
         $cleanAddress = $this->addressCleaner->clean($this->nullableString($attributes['address'] ?? null));
-        $postalCode = $this->nullableString($attributes['postal_code'] ?? null);
+        $postalCode = (new LotTemplateMapper)->normalizePostalCode($this->nullableString($attributes['postal_code'] ?? null));
         $city = $this->nullableString($attributes['city'] ?? null);
         $departmentCode = $this->departmentFromPostalCode($postalCode)
             ?: $this->nullableString($attributes['department_code'] ?? null);
@@ -26,7 +38,8 @@ class LotAppointmentUpdateService
         $forceGeocode = (bool) ($attributes['force_geocode'] ?? false);
         $addressChanged = $this->fullAddress($appointment->address, $appointment->postal_code, $appointment->city)
             !== $this->fullAddress($cleanAddress, $postalCode, $city);
-        $geocoding = $forceGeocode || $addressChanged || $appointment->latitude === null || $appointment->longitude === null
+        $hasAcceptedLocation = LotImportLocation::acceptedMode(LotImportLocation::appointmentRow($appointment)) !== null;
+        $geocoding = $forceGeocode || $addressChanged || (! $hasAcceptedLocation && ($appointment->latitude === null || $appointment->longitude === null))
             ? $this->geocoder->geocode($this->fullAddress($cleanAddress, $postalCode, $city))
             : null;
 
@@ -74,11 +87,37 @@ class LotAppointmentUpdateService
 
         foreach (['internal_reference', 'customer_email', 'installer_siren', 'beneficiary_address', 'beneficiary_postal_code', 'beneficiary_city'] as $field) {
             if (array_key_exists($field, $attributes)) {
-                $updatePayload[$field] = $this->nullableString($attributes[$field]);
+                $updatePayload[$field] = $field === 'beneficiary_postal_code'
+                    ? (new LotTemplateMapper)->normalizePostalCode($this->nullableString($attributes[$field]))
+                    : $this->nullableString($attributes[$field]);
             }
         }
 
-        $appointment->update($updatePayload);
+        DB::transaction(function () use ($appointment, $updatePayload, $snapshot, $actor, $attributes): void {
+            $locked = LotAppointment::query()->lockForUpdate()->findOrFail($appointment->id);
+            if (json_encode($locked->getRawOriginal()) !== json_encode($snapshot)) {
+                throw ValidationException::withMessages(['version' => 'Cette ligne a été modifiée. Rouvrez son détail avant de réessayer.']);
+            }
+            $locked->update($updatePayload);
+            if (config('crm.v2_enabled') && $actor) {
+                $operation = $locked->appointment?->dossierOperation ?? $locked->crmOperation;
+                if ($operation) {
+                    $dossier = Dossier::query()->lockForUpdate()->findOrFail($operation->dossier_id);
+                    Gate::forUser($actor)->authorize('update', $dossier);
+                    if (isset($attributes['dossier_version']) && (int) $attributes['dossier_version'] !== $dossier->version) {
+                        throw ValidationException::withMessages(['dossier_version' => 'Le dossier CRM a changé. Rouvrez le formulaire avant de réessayer.']);
+                    }
+                    $dossier->fill(app(LotDossiers::class)->attributes($locked));
+                    $dossier->forceFill(['inspection_geocode' => DossierLocation::metadata($dossier, [
+                        'latitude' => $locked->latitude, 'longitude' => $locked->longitude,
+                        'precision' => LotImportLocation::planningMetadata($locked)['location_precision']])])->save();
+                    $dossier->increment('version');
+                    $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'lot_details_updated',
+                        'body' => 'Informations mises à jour depuis le lot. Horaires et preuves des rendez-vous conservés.',
+                        'client_visible' => false, 'delegataire_visible' => false]);
+                }
+            }
+        }, 3);
 
         return $appointment->refresh();
     }

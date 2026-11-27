@@ -42,6 +42,11 @@ class NativeAppointmentPlacement
             throw ValidationException::withMessages(['replace_appointment_id' => 'Rattache ce rendez-vous historique à sa fiche dossier avant de le replacer. Aucun doublon créé.']);
         }
         if (! $operation) {
+            if ($row) {
+                $operation = app(LotDossiers::class)->ensure($row, planning: true);
+            }
+        }
+        if (! $operation) {
             $source = $row ? 'lot' : 'appointment';
             $sourceId = (string) ($row?->id ?? $appointment->id);
             $dossier = Dossier::withTrashed()->where('source', $source)->where('source_reference', $sourceId)->lockForUpdate()->first();
@@ -68,8 +73,9 @@ class NativeAppointmentPlacement
         $previousStatus = $operation->legacy_status;
         $operation->forceFill(['service_id' => $appointment->service_id, 'legacy_status' => 'RDV ATTENTE VISITE'])->save();
         if ($row) {
-            $row->update(['appointment_id' => $appointment->id, 'service_id' => $appointment->service_id,
-                'status' => LotAppointment::STATUS_PLACED, 'processing_mode' => LotAppointment::PROCESSING_MODE_PHYSICAL]);
+            $row->forceFill(['appointment_id' => $appointment->id, 'service_id' => $appointment->service_id,
+                'dossier_operation_id' => $operation->id,
+                'status' => LotAppointment::STATUS_PLACED, 'processing_mode' => LotAppointment::PROCESSING_MODE_PHYSICAL])->save();
         }
         $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'appointment_linked',
             'body' => 'RDV #'.$appointment->id.' '.(! empty($request['is_replacement']) ? 'replacé' : 'placé').' le '.$appointment->starts_at->format('d/m/Y H:i').' : RDV en attente de visite.',

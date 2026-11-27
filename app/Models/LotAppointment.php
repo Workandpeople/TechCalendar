@@ -134,9 +134,20 @@ class LotAppointment extends Model
         return $this->hasMany(LotAppointmentDocument::class);
     }
 
+    public function activities(): HasMany
+    {
+        return $this->hasMany(LotAppointmentActivity::class);
+    }
+
+    public function crmOperation(): BelongsTo
+    {
+        return $this->belongsTo(DossierOperation::class, 'dossier_operation_id');
+    }
+
     protected function casts(): array
     {
         return [
+            'dossier_operation_id' => 'integer',
             'row_number' => 'integer',
             'latitude' => 'float',
             'longitude' => 'float',

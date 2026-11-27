@@ -6,6 +6,7 @@ use App\Models\Lot;
 use App\Models\LotAppointment;
 use App\Models\LotImportPreview;
 use App\Models\Service;
+use App\Services\Crm\LotDossiers;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -68,6 +69,14 @@ class LotImportConfirmationService
         }
 
         return DB::transaction(function () use ($preview, $payload, $appointments): Lot {
+            $locked = LotImportPreview::query()->lockForUpdate()->findOrFail($preview->id);
+            if ($locked->status === LotImportPreview::STATUS_CONFIRMED && $locked->confirmedLot) {
+                return $locked->confirmedLot->load(['appointments', 'service']);
+            }
+            if ($locked->status !== LotImportPreview::STATUS_COMPLETED || $this->canonicalPayload($locked->payload) !== $this->canonicalPayload($payload)) {
+                throw new \RuntimeException('L’aperçu a changé. Rechargez ses lignes avant de confirmer le lot.');
+            }
+            $preview = $locked;
             $service = $preview->service_id
                 ? Service::query()->find((int) $preview->service_id)
                 : null;
@@ -151,8 +160,24 @@ class LotImportConfirmationService
                 'confirmed_at' => now(),
             ]);
 
+            app(LotDossiers::class)->syncLot($lot);
+
             return $lot->load(['appointments', 'service']);
-        });
+        }, 3);
+    }
+
+    private function canonicalPayload(array $payload): array
+    {
+        if (! array_is_list($payload)) {
+            ksort($payload);
+        }
+        foreach ($payload as &$value) {
+            if (is_array($value)) {
+                $value = $this->canonicalPayload($value);
+            }
+        }
+
+        return $payload;
     }
 
     /**

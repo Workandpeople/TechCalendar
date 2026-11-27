@@ -121,7 +121,8 @@ final class DossierAppointmentRescheduler
                 $dossier->increment('version');
             }
             foreach ($rows as $row) {
-                $row->update(['appointment_id' => $appointment->id, 'status' => LotAppointment::STATUS_PLACED]);
+                $row->forceFill(['appointment_id' => $appointment->id, 'dossier_operation_id' => $operation->id,
+                    'status' => LotAppointment::STATUS_PLACED, 'processing_mode' => LotAppointment::PROCESSING_MODE_PHYSICAL])->save();
             }
             if (filled($data['comment'] ?? null)) {
                 $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'comment',
@@ -169,6 +170,7 @@ final class DossierAppointmentRescheduler
     {
         $rows = LotAppointment::query()->where(function ($query) use ($operation, $appointment): void {
             $query->whereRaw('1 = 0');
+            $query->orWhere('dossier_operation_id', $operation->id);
             if ($appointment) {
                 $query->orWhere('appointment_id', $appointment->id);
             }
