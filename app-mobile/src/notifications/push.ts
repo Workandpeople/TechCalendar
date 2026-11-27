@@ -42,7 +42,7 @@ export async function registerForPushNotifications(): Promise<boolean> {
     }
 
     await setPushOnboardingDecision('accepted');
-    return registerCurrentDeviceToken(messaging);
+    return await registerCurrentDeviceToken(messaging);
   } catch {
     return false;
   }
@@ -69,7 +69,7 @@ export async function registerPushTokenIfAuthorized(): Promise<boolean> {
       return false;
     }
 
-    return registerCurrentDeviceToken(messaging);
+    return await registerCurrentDeviceToken(messaging);
   } catch {
     return false;
   }
