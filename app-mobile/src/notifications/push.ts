@@ -1,4 +1,6 @@
 import { PermissionsAndroid, Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { STORAGE_NAMESPACE } from '../config';
 import { getApp } from '@react-native-firebase/app';
 import {
   AuthorizationStatus,
@@ -133,6 +135,12 @@ function isPermissionAuthorized(permission: number): boolean {
 }
 
 async function registerCurrentDeviceToken(messaging: NonNullable<ReturnType<typeof getMessagingInstance>>): Promise<boolean> {
+  const migrationKey = `${STORAGE_NAMESPACE}.firebase-origin-migrated`;
+  if (await AsyncStorage.getItem(migrationKey) !== 'true') {
+    // Revoke the installation token that may still be registered on the retired CRM.
+    await deleteToken(messaging);
+    await AsyncStorage.setItem(migrationKey, 'true');
+  }
   await setAutoInitEnabled(messaging, true);
   await registerDeviceForRemoteMessages(messaging);
   const token = await getToken(messaging);
