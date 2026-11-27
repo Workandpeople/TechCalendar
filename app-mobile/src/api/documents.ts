@@ -1,4 +1,5 @@
 import Share from 'react-native-share';
+import { Platform } from 'react-native';
 import { API_BASE_URL } from '../config';
 import { getToken } from '../storage/secure';
 import { ApiError, NetworkError } from './client';
@@ -38,14 +39,14 @@ export async function openSecureDocument(document: PlanningAppointmentDocument):
     if (blob.size > 30 * 1024 * 1024) {
       throw new Error('Ce document dépasse 30 Mo. Consulte-le depuis le CRM.');
     }
-    type = blob.type || 'application/octet-stream';
+    type = response.headers.get('content-type')?.split(';')[0].trim() || blob.type || 'application/octet-stream';
     const disposition = response.headers.get('content-disposition') || '';
     const encodedName = disposition.match(/filename\*=utf-8''([^;]+)/i)?.[1];
     const plainName = disposition.match(/filename="([^"]+)"/i)?.[1];
     try { downloadName = encodedName ? decodeURIComponent(encodedName) : plainName || document.name; } catch { /* Keep the displayed name if the header is malformed. */ }
     data = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
+      reader.onload = () => resolve(String(reader.result).replace(/^data:[^;,]*;/, `data:${type};`));
       reader.onerror = () => reject(new Error('Lecture du document impossible.'));
       reader.readAsDataURL(blob);
     });
@@ -61,5 +62,6 @@ export async function openSecureDocument(document: PlanningAppointmentDocument):
     throw new ApiError('La session a changé. Rouvre le document après connexion.', 401);
   }
   const filename = [...downloadName].map(character => character.charCodeAt(0) < 32 || ['/', '\\'].includes(character) ? '-' : character).join('');
-  await Share.open({ url: data, type, filename, failOnCancel: false });
+  await Share.open({ url: data, type, filename: Platform.OS === 'android' ? filename.replace(/\.[^.]+$/, '') : filename,
+    useInternalStorage: true, failOnCancel: false });
 }

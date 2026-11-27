@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Keychain from 'react-native-keychain';
+import Share from 'react-native-share';
+import { Platform } from 'react-native';
 import { API_BASE_URL, STORAGE_NAMESPACE } from '../src/config';
 import { apiFetch, ApiError, NetworkError } from '../src/api/client';
 import { openSecureDocument } from '../src/api/documents';
@@ -20,12 +22,18 @@ jest.mock('@react-native-async-storage/async-storage', () => {
 jest.mock('../src/storage/secure', () => ({ getToken: jest.fn().mockResolvedValue('session-token') }));
 jest.mock('react-native-keychain', () => ({ resetGenericPassword: jest.fn().mockResolvedValue(true) }));
 jest.mock('react-native-share', () => ({ open: jest.fn().mockResolvedValue({ success: true }) }));
+const originalFileReader = globalThis.FileReader;
 
 beforeEach(async () => {
   jest.clearAllMocks();
   await AsyncStorage.clear();
   (getToken as jest.Mock).mockResolvedValue('session-token');
   globalThis.fetch = jest.fn();
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  globalThis.FileReader = originalFileReader;
 });
 
 it('uses only the current HTTPS CRM endpoint', () => {
@@ -59,6 +67,51 @@ it.each([
 ])('never sends a bearer token to an untrusted document URL: %s', async url => {
   await expect(openSecureDocument({ url, name: 'test.pdf' } as PlanningAppointmentDocument)).rejects.toThrow();
   expect(globalThis.fetch).not.toHaveBeenCalled();
+});
+
+function mockPdfDownload() {
+  const url = `${API_BASE_URL}/mobile/review/documents/1`;
+  (globalThis.fetch as jest.Mock).mockResolvedValue({
+    ok: true,
+    url,
+    headers: { get: (name: string) => ({
+      'content-type': 'application/pdf; charset=binary',
+      'content-disposition': 'inline; filename="demonstration.pdf"',
+    }[name] ?? null) },
+    blob: async () => ({ size: 4, type: 'application/octet-stream' }),
+  });
+  const reader = {
+    result: 'data:application/octet-stream;base64,JVBERg==',
+    onload: null as null | (() => void),
+    readAsDataURL() { this.onload?.(); },
+  };
+  globalThis.FileReader = jest.fn(() => reader) as unknown as typeof FileReader;
+  return { url, name: 'demonstration.pdf' } as PlanningAppointmentDocument;
+}
+
+it('opens Android PDFs from the private cache with the server MIME type and one extension', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  await openSecureDocument(mockPdfDownload());
+  expect(Share.open).toHaveBeenCalledWith(expect.objectContaining({
+    url: 'data:application/pdf;base64,JVBERg==',
+    type: 'application/pdf',
+    filename: 'demonstration',
+    useInternalStorage: true,
+    failOnCancel: false,
+  }));
+});
+
+it('keeps the PDF extension for the iOS document viewer', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  await openSecureDocument(mockPdfDownload());
+  expect(Share.open).toHaveBeenCalledWith(expect.objectContaining({ filename: 'demonstration.pdf' }));
+});
+
+it('does not open a downloaded document after the session has changed', async () => {
+  const document = mockPdfDownload();
+  (getToken as jest.Mock).mockResolvedValueOnce('old-token').mockResolvedValueOnce('new-token');
+  await expect(openSecureDocument(document)).rejects.toMatchObject({ status: 401 });
+  expect(Share.open).not.toHaveBeenCalled();
 });
 
 it('removes legacy credentials and data once without deleting the new CRM namespace', async () => {

@@ -464,12 +464,14 @@ function LoginScreen({ onLogin }: { onLogin: (email: string, password: string) =
           <View style={styles.loginCard}>
             <InputLabel label="Adresse e-mail" />
             <TextInput
+              accessibilityLabel="Adresse e-mail"
               value={email}
               onChangeText={value => {
                 setEmail(value);
                 setResetSentMessage(null);
               }}
               autoCapitalize="none"
+              autoCorrect={false}
               autoComplete="email"
               keyboardType="email-address"
               placeholder="tech@exemple.fr"
@@ -988,9 +990,9 @@ function PlanningScreen({
         refreshControl={refreshControl}
       >
         <View style={styles.topBar}>
-          <View>
+          <View style={styles.greeting}>
             <Text style={styles.helloText}>Bonjour</Text>
-            <Text style={styles.userName}>{user.full_name}</Text>
+            <Text style={styles.userName} numberOfLines={2}>{user.full_name}</Text>
           </View>
           <View style={styles.profileMenuWrapper}>
             <Pressable
@@ -1407,7 +1409,7 @@ function AppointmentDetailsModal({
       <View style={styles.modalOverlay}>
         <View style={styles.appointmentModal}>
           <View style={styles.modalHandle} />
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView showsVerticalScrollIndicator={false} stickyHeaderIndices={[0]}>
             <View style={styles.modalHeader}>
               <View style={styles.modalTitleBlock}>
                 <Text style={styles.modalEyebrow}>{formatDayAndTime(appointment.starts_at)}</Text>
@@ -1573,7 +1575,7 @@ function ProfileModal({
       <View style={styles.modalOverlay}>
         <View style={styles.appointmentModal}>
           <View style={styles.modalHandle} />
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView showsVerticalScrollIndicator={false} stickyHeaderIndices={[0]}>
             <View style={styles.modalHeader}>
               <View style={styles.modalTitleBlock}>
                 <Text style={styles.modalEyebrow}>Profil technicien</Text>
@@ -1656,9 +1658,11 @@ function PasswordInput({
   return (
     <View style={styles.passwordRow}>
       <TextInput
+        accessibilityLabel="Mot de passe"
         value={value}
         onChangeText={onChangeText}
         autoCapitalize="none"
+        autoCorrect={false}
         autoComplete="password"
         secureTextEntry={!showPassword}
         placeholder={placeholder}
@@ -2514,6 +2518,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
+  greeting: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: 12,
+  },
   userName: {
     marginTop: 2,
     color: colors.ink,
@@ -3018,6 +3027,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   modalHeader: {
+    backgroundColor: colors.card,
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
