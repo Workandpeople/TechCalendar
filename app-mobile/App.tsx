@@ -565,6 +565,7 @@ function LoginScreen({ onLogin }: { onLogin: (email: string, password: string) =
               </>
             )}
           </View>
+          <PrivacyLink />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -1623,11 +1624,20 @@ function ProfileModal({
 
             {saving ? <Text style={styles.preferenceSaving}>Mise à jour des préférences...</Text> : null}
             {error ? <Text style={styles.formError}>{error}</Text> : null}
+            <PrivacyLink />
           </ScrollView>
         </View>
       </View>
     </Modal>
   );
+}
+
+function PrivacyLink(): React.JSX.Element {
+  return <Pressable accessibilityRole="link" style={styles.centerLinkButton}
+    onPress={() => { Linking.openURL('https://cofrac.geniuscontrole.com/mobile/privacy')
+      .catch(() => Alert.alert('Confidentialité', 'Consulte https://cofrac.geniuscontrole.com/mobile/privacy depuis ton navigateur.')); }}>
+    <Text style={styles.centerLinkText}>Politique de confidentialité</Text>
+  </Pressable>;
 }
 
 function PasswordInput({

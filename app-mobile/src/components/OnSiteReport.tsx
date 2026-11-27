@@ -90,7 +90,9 @@ export function OnSiteReport({ appointment, details, onSent }: {
     }
   };
 
-  if (sent) { return <Text style={styles.saved}>Signalement enregistré. Le planning a été informé.</Text>; }
+  if (sent) { return <Text style={styles.saved}>{appointment.external_source === 'demo'
+    ? 'Démonstration terminée. Aucun signalement réel envoyé.'
+    : 'Signalement enregistré. Le planning a été informé.'}</Text>; }
   return (
     <View style={styles.section}>
       <Pressable accessibilityRole="button" onPress={begin} disabled={sending || open} style={styles.trigger}>
