@@ -62,7 +62,8 @@ test('the booking handler sends edited input rather than the original suggestion
     let sent, confirmation, error;
     const selectedCalendarEvent = { start: new Date('2026-07-15T08:00:00+02:00'), extendedProps: { is_suggestion: true, technician_name: 'Tech' } };
     const context = {
-        document: { getElementById: id => nodes[id] || hidden },
+        document: { getElementById: id => nodes[id] || hidden, dispatchEvent() {} },
+        CustomEvent: class { constructor(type) { this.type = type; } },
         window: { TechCalendarDateTime: dateTime, TechCalendarHttp: { readJson: response => response.json() } },
         currentAppointmentRequest: {},
         selectedCalendarEvent, currentAnalysisPayload: { replace_appointment_id: 12 },

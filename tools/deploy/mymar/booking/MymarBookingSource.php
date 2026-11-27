@@ -93,6 +93,24 @@ final class MymarBookingSource
         }
     }
 
+    public function pendingCount(): array
+    {
+        if (! $this->readOnlyCredentials) {
+            throw new MymarBookingFailure('booking_disabled', 503);
+        }
+        $this->begin(readOnly: true);
+        try {
+            $count = (int) $this->statement('SELECT /*+ MAX_EXECUTION_TIME(1500) */ COUNT(*) FROM MYMAR.dossiers d'
+                .' JOIN MYMAR.clients c ON c.id=d.client_id WHERE d.status_id=14', [])->fetchColumn();
+
+            return ['format' => 'cofrac.mymar-pending-booking-count', 'version' => 1, 'count' => $count];
+        } catch (Throwable $error) {
+            throw $this->failure($error);
+        } finally {
+            $this->rollback();
+        }
+    }
+
     public function calendarLabels(MymarReadWindow $window, DateTimeImmutable $now): array
     {
         if (! $this->readOnlyCredentials) {

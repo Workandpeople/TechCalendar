@@ -17,6 +17,13 @@ use Illuminate\Validation\ValidationException;
 
 class DossierBooking
 {
+    public function pendingQuery(bool $onlyUnscheduled = false): Builder
+    {
+        return DossierOperation::query()->when($onlyUnscheduled,
+            fn ($query) => $query->awaitingBooking(), fn ($query) => $query->pendingStatus())
+            ->where(fn ($query) => $query->whereNull('source')->orWhere('source', '!=', 'lot')->orWhereHas('appointments'));
+    }
+
     public function pending(User $actor, ?int $limit = null): Collection
     {
         Gate::forUser($actor)->authorize('viewAny', Dossier::class);
@@ -189,9 +196,7 @@ class DossierBooking
 
     private function query(bool $onlyUnscheduled = false, bool $rescheduling = false): Builder
     {
-        return DossierOperation::query()->when(! $rescheduling, fn ($query) => $query->when($onlyUnscheduled,
-            fn ($query) => $query->awaitingBooking(), fn ($query) => $query->pendingStatus()))
-            ->when(! $rescheduling, fn ($query) => $query->where(fn ($query) => $query->whereNull('source')->orWhere('source', '!=', 'lot')->orWhereHas('appointments')))
+        return ($rescheduling ? DossierOperation::query() : $this->pendingQuery($onlyUnscheduled))
             ->whereHas('dossier', fn ($query) => $query->whereNull('deleted_at'))->with([
                 'service', 'dossier.client', 'dossier.delegataire', 'dossier.documents',
                 'appointments' => fn ($query) => $query->where('status', Appointment::STATUS_SCHEDULED)

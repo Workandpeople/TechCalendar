@@ -328,7 +328,7 @@ it('lists each pending operation once with only its latest live scheduled appoin
     Http::assertNothingSent();
 });
 
-it('uses the same pending dossier count in categories the sidebar and the booking queue', function () {
+it('counts appointments in the sidebar while dossier categories still count distinct dossiers', function () {
     extract(nativeBookingFixture());
     $this->mock(MapboxAddressGeocoder::class)->shouldReceive('geocode')->andReturn(['latitude' => 48.85, 'longitude' => 2.35, 'mapbox_id' => 'address.fixture']);
     $this->actingAs($actor);
@@ -350,7 +350,7 @@ it('uses the same pending dossier count in categories the sidebar and the bookin
     $additional->forceFill(['legacy_status' => 'PRISE DE RDV'])->save();
     $categories = app(DossierRegistry::class)->categories($actor, []);
     expect($categories['pending']['count'])->toBe(8)
-        ->and(app(SidebarNotifications::class)->forUser($actor)['pending'])->toBe(8);
+        ->and(app(SidebarNotifications::class)->forUser($actor)['pending'])->toBe(9);
     $this->getJson(route('planner.book.crm-appointments.index'))->assertOk()->assertJsonCount(9, 'appointments');
     $this->get(route('planner.book'))->assertOk()->assertSee('8 dossier(s) · 9 prestation(s)');
     Http::assertNothingSent();

@@ -1,3 +1,5 @@
+import { refreshPlanningSectionCounts } from './booking-pending-count.js';
+
 export function validIncidentCounts(data) {
     return data && (data.appointment_changes == null || (['pending', 'revision'].every(key => Number.isSafeInteger(data.appointment_changes[key]) && data.appointment_changes[key] >= 0)
         && (data.appointment_changes.fingerprint == null || (typeof data.appointment_changes.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(data.appointment_changes.fingerprint)))))
@@ -35,13 +37,17 @@ export function initTechnicianIncidentNotifications(root = document, browser = w
             if (counts.latest_id > latest) root.querySelector('[data-incident-alert]')?.classList.remove('hidden');
             if (counts.appointment_changes) {
                 const changes = counts.appointment_changes;
-                root.querySelectorAll('[data-appointment-change-count]').forEach(node => { node.textContent = String(changes.pending); });
+                root.querySelectorAll('[data-appointment-change-count]').forEach(node => {
+                    node.textContent = String(changes.pending);
+                    if (node.closest?.('.sidebar-link')) node.classList.toggle('hidden', changes.pending === 0);
+                });
                 const changed = changes.fingerprint ? changes.fingerprint !== changeFingerprint : changes.revision !== changeRevision;
                 if (changes.pending > 0 && changed) root.querySelector('[data-appointment-change-alert]')?.classList.remove('hidden');
                 if (changes.pending === 0) root.querySelector('[data-appointment-change-alert]')?.classList.add('hidden');
                 changeRevision = changes.revision;
                 changeFingerprint = changes.fingerprint || '';
             }
+            refreshPlanningSectionCounts(root);
             latest = Math.max(latest, counts.latest_id);
             delay = 45000;
         } catch {

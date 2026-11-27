@@ -32,6 +32,8 @@
             /** @var \App\Models\User $user */
             $user = auth()->user();
             $notifications = app(\App\Services\SidebarNotifications::class)->forUser($user) + ['incidents' => null];
+            $bookingCounts = $notifications['booking_counts'] ?? ['sources' => ['cofrac' => $notifications['pending'], 'lots' => 0, 'mar' => 0], 'complete' => true];
+            $bookingCountTitle = 'Cofrac : '.$bookingCounts['sources']['cofrac'].' · Lots : '.$bookingCounts['sources']['lots'].' · MAR : '.($bookingCounts['sources']['mar'] ?? 'indisponible');
 
             $sections = [];
             $dossierItems = $user->can('viewAny', \App\Models\Dossier::class)
@@ -92,7 +94,7 @@
                     'items' => [
                         ['route' => 'planner.dashboard', 'label' => $user->admin || $user->role === 0 ? 'Vue planning' : 'Tableau de bord', 'icon' => 'dashboard'],
                         ...($user->role === 0 && ! $user->admin ? [] : $dossierItems),
-                        ['route' => 'planner.book', 'active' => 'planner.book*', 'label' => 'Prendre un RDV', 'icon' => 'book', 'badge' => $notifications['pending'], 'badge_label' => config('crm.v2_enabled') ? 'dossier(s) en prise de RDV' : 'RDV à placer'],
+                        ['route' => 'planner.book', 'active' => 'planner.book*', 'label' => 'Prendre un RDV', 'icon' => 'book', 'badge' => $notifications['pending'], 'badge_label' => 'RDV à prendre', 'badge_partial' => ! $bookingCounts['complete'], 'badge_title' => $bookingCountTitle],
                         ['route' => 'planner.tracking', 'active' => ['planner.tracking*', 'planner.appointments.modify'], 'label' => 'Les RDV', 'icon' => 'tracking'],
                         ...($user->can('viewAny', \App\Models\Dossier::class) ? [['route' => 'planner.appointment-changes', 'active' => 'planner.appointment-changes*', 'label' => 'RDV modifiés', 'icon' => 'tracking', 'badge' => $notifications['appointment_changes'] ?? 0, 'badge_label' => 'RDV à reporter sur Global+']] : []),
                         ...($notifications['incidents'] !== null ? [['route' => 'planner.incidents', 'active' => 'planner.incidents*', 'label' => 'Signalements techniciens', 'icon' => 'alert']] : []),
@@ -111,7 +113,8 @@
             $isTechPlanningPage = request()->routeIs('tech.*');
         @endphp
 
-        <div class="flex h-screen overflow-hidden" data-sidebar-storage-key="techcalendar.sidebar.sections.v2.{{ $user->id }}">
+        <div class="flex h-screen overflow-hidden" data-sidebar-storage-key="techcalendar.sidebar.sections.v2.{{ $user->id }}"
+            @if (config('crm.v2_enabled') && $user->can('viewAny', \App\Models\Dossier::class)) data-booking-counts-url="{{ route('planner.book.counts', [], false) }}" @endif>
             @if ($showSidebar)
                 <aside id="app-sidebar" class="app-sidebar hidden h-screen shrink-0 overflow-y-auto border-r border-[color:var(--gc-border)] bg-white lg:block">
                     <div class="sidebar-header flex h-16 items-center border-b border-[color:var(--gc-border)] px-4">

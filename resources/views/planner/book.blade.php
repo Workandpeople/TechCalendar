@@ -2202,12 +2202,7 @@
             const count = new Set(bookingCrmAppointments.map(row => row.dossier_id)).size;
             const summary = document.getElementById('booking-pending-summary');
             if (summary) summary.textContent = `${count} dossier(s) · ${bookingCrmAppointments.length} prestation(s)`;
-            document.querySelectorAll('[data-booking-pending-count]').forEach(badge => {
-                badge.textContent = String(count);
-                badge.classList.toggle('hidden', count === 0);
-                badge.setAttribute('aria-label', `${count} dossier(s) en prise de RDV`);
-                badge.title = `${count} dossier(s) en prise de RDV`;
-            });
+            document.dispatchEvent(new CustomEvent('techcalendar:booking-pending-changed'));
         };
 
         let nativeBookingQueueRefresh = null;
@@ -7217,6 +7212,8 @@
                 if (manual) manual.close(); else closeBookingAppointmentModal();
                 if (!bookingConnectorsEnabled && payload.crm_appointment_id) {
                     renderBookingCrmAppointments(bookingCrmAppointments.filter((row) => row.id !== payload.crm_appointment_id), null);
+                } else {
+                    document.dispatchEvent(new CustomEvent('techcalendar:booking-pending-changed'));
                 }
                 showPlacementConfirmation(data, payload, confirmedEvent);
             } catch (error) {

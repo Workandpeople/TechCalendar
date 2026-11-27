@@ -8,25 +8,28 @@ const counts = source.slice(source.indexOf('const updateNativeBookingCount ='), 
 const refresh = source.slice(source.indexOf('let nativeBookingQueueRefresh ='), source.indexOf('const refreshBookingCrmAppointments ='));
 const selection = source.slice(source.indexOf('const analyzeCrmAppointment ='), source.indexOf('const lotProcessingSelectFor ='));
 
-test('counts unique dossiers rather than prestations and updates desktop/mobile badges', () => {
+test('updates the Cofrac dossier summary without replacing the global source counts', () => {
     const summary = {};
-    const badges = [0, 1].map(() => ({ classList: { toggle: (name, value) => { summary[name] = value; } }, setAttribute() {} }));
+    const badges = [0, 1].map(() => ({ textContent: '434', title: 'Global source count' }));
+    const events = [];
     const ui = {
         bookingConnectorsEnabled: false, bookingIsReplacementMode: false,
         bookingCrmAppointments: [{ dossier_id: 1 }, { dossier_id: 1, replace_appointment_id: 42 }, { dossier_id: 2 }],
-        document: { getElementById: () => summary, querySelectorAll: () => badges },
+        CustomEvent: class { constructor(type) { this.type = type; } },
+        document: { getElementById: () => summary, querySelectorAll: () => badges, dispatchEvent: event => events.push(event.type) },
     };
     const update = runInNewContext(`${counts}\nupdateNativeBookingCount;`, ui);
     update();
     assert.equal(summary.textContent, '2 dossier(s) · 3 prestation(s)');
     for (const badge of badges) {
-        assert.equal(badge.textContent, '2');
-        assert.equal(badge.title, '2 dossier(s) en prise de RDV');
+        assert.equal(badge.textContent, '434');
+        assert.equal(badge.title, 'Global source count');
     }
     ui.bookingCrmAppointments = [];
     update();
     assert.equal(summary.textContent, '0 dossier(s) · 0 prestation(s)');
-    assert.equal(summary.hidden, true);
+    assert.equal(badges[0].textContent, '434');
+    assert.deepEqual(events, ['techcalendar:booking-pending-changed', 'techcalendar:booking-pending-changed']);
 });
 
 test('does not overwrite native sidebar counts in legacy or replacement mode', () => {

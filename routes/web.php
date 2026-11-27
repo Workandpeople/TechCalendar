@@ -17,6 +17,7 @@ use App\Http\Controllers\Manager\ManagerMailTemplateController;
 use App\Http\Controllers\Manager\ManagerServiceController;
 use App\Http\Controllers\Manager\ManagerUserController;
 use App\Http\Controllers\Planner\AppointmentChangeReviewController;
+use App\Http\Controllers\Planner\BookingPendingCountController;
 use App\Http\Controllers\Planner\MymarBookingActionController;
 use App\Http\Controllers\Planner\MymarPendingBookingController;
 use App\Http\Controllers\Planner\PlannerAbsenceController;
@@ -196,6 +197,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/planner/absences', [PlannerAbsenceController::class, 'store'])
         ->middleware(EnsureCrmV2Enabled::class)->name('planner.absences.store');
     Route::get('/planner/book', [PlannerBookingController::class, 'index'])->name('planner.book');
+    Route::get('/planner/book/counts', BookingPendingCountController::class)->middleware('throttle:60,1')->name('planner.book.counts');
     Route::get('/planner/book/mar', MymarPendingBookingController::class)->middleware('throttle:60,1')->name('planner.book.mar.index');
     Route::post('/planner/book/mar/place', [MymarBookingActionController::class, 'place'])->middleware('throttle:15,1')->name('planner.book.mar.place');
     Route::post('/planner/book/mar/problem', [MymarBookingActionController::class, 'problem'])->middleware('throttle:15,1')->name('planner.book.mar.problem');

@@ -7,6 +7,7 @@ import { initAppointmentChangeReviews } from './appointment-change-reviews';
 import { cofracLabel } from './cofrac-label';
 import { initSidebar } from './sidebar';
 import { initSidebarSections } from './sidebar-sections';
+import { initBookingPendingCounts } from './booking-pending-count';
 import { initDossierComments } from './dossier-comments';
 import { initDossierMapPreview } from './dossier-map-preview';
 import { initDossierList } from './dossier-list';
@@ -62,6 +63,7 @@ initCommentEditors();
 
 initSidebar();
 initSidebarSections();
+initBookingPendingCounts();
 initDossierComments();
 initDossierMapPreview();
 initMultiSelects();

@@ -144,8 +144,9 @@ it('renders matching link and folded section notification totals on desktop and 
             $badge = $xpath->query($button.'/*[contains(@class,"sidebar-section-notification")]');
             expect($badge->length)->toBe(1)->and(trim($badge->item(0)->textContent))->toBe((string) $count);
         }
-        $pending = $xpath->query('//*[@id="sidebar-'.$scope.'-planner-items"]//a[@href="'.route('planner.book').'"]//span[@data-booking-pending-count and @aria-label="12 dossier(s) en prise de RDV"]');
+        $pending = $xpath->query('//*[@id="sidebar-'.$scope.'-planner-items"]//a[@href="'.route('planner.book').'"]//span[@data-booking-pending-count and @aria-label="12 RDV à prendre"]');
         expect($pending->length)->toBe(1);
+        expect($xpath->query('//*[@aria-controls="sidebar-'.$scope.'-planner-items"]//span[@data-booking-pending-count]')->length)->toBe(0);
     }
     expect($xpath->query('//button[@data-sidebar-section-toggle="manager"]/*[contains(@class,"sidebar-section-notification")]')->length)->toBe(0);
 });

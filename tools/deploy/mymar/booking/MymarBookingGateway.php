@@ -23,6 +23,7 @@ final readonly class MymarBookingGateway
         private ?Closure $calendarLabels = null,
         private ?Closure $scheduled = null,
         private ?Closure $incidentContext = null,
+        private ?Closure $pendingCount = null,
     ) {
         if (! preg_match('/^[a-f0-9]{64}$/D', $token) || count(array_unique(str_split($token))) < 8) {
             throw new InvalidArgumentException('mymar.invalid_booking_credential');
@@ -77,6 +78,14 @@ final readonly class MymarBookingGateway
                     return self::error(422, 'invalid_booking_calendar_scope');
                 }
                 $payload = ($this->calendarLabels)($window, $now);
+            } elseif ($path === '/v1/pending-bookings/count' && $this->pendingCount !== null) {
+                if ($method !== 'GET') {
+                    return self::error(405, 'booking_method_not_allowed');
+                }
+                if ($query !== '') {
+                    return self::error(422, 'invalid_booking_request');
+                }
+                $payload = ($this->pendingCount)();
             } elseif ($path === '/v1/pending-bookings') {
                 if ($method !== 'GET') {
                     return self::error(405, 'booking_method_not_allowed');

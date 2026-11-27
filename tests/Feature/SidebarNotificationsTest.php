@@ -37,7 +37,7 @@ beforeEach(function () {
     };
 });
 
-it('counts distinct native pending dossiers including replacements without adding lot or legacy copies', function () {
+it('counts pending native appointments and physical lot targets without legacy copies', function () {
     ($this->operation)();
     ($this->operation)();
     foreach (['RDV ATTENTE VISITE', 'DOSSIERS FACTURER', 'PROBLÈME RENDEZ-VOUS', 'DOSSIER ANNULE'] as $status) {
@@ -47,7 +47,7 @@ it('counts distinct native pending dossiers including replacements without addin
     LotAppointment::create(['lot_id' => $this->lot->id, 'customer_name' => 'Dossier du lot', 'status' => LotAppointment::STATUS_PENDING]);
     ExternalAppointmentRequest::create(['source' => 'coffrac', 'external_reference' => 'legacy-copy', 'status' => ExternalAppointmentRequest::STATUS_PENDING]);
 
-    expect(app(SidebarNotifications::class)->forUser($this->planner)['pending'])->toBe(1);
+    expect(app(SidebarNotifications::class)->forUser($this->planner)['pending'])->toBe(4);
     Http::assertNothingSent();
 });
 

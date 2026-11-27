@@ -281,6 +281,11 @@ try {
     }
     $labels = ['items' => []];
     if (! $writer) {
+        $pendingCount = upgradeFetch('/v1/pending-bookings/count', $config['token']);
+        if (count($pendingCount) !== 3 || ($pendingCount['format'] ?? null) !== 'cofrac.mymar-pending-booking-count'
+            || ($pendingCount['version'] ?? null) !== 1 || ! is_int($pendingCount['count'] ?? null) || $pendingCount['count'] < 0) {
+            throw new RuntimeException('mymar.reader_pending_count_check_failed');
+        }
         $labels = upgradeFetch('/v1/calendar-labels?'.http_build_query($window->query()), $config['token']);
         MymarCalendarLabels::validate($labels, $window, new DateTimeImmutable);
         $missing = upgradeFetch('/v1/scheduled-bookings/999999999999999999', $config['token'], 404);
@@ -296,6 +301,7 @@ try {
         'configuration_unchanged' => true, 'sql_writes' => false, 'mymar_application_unchanged' => true,
         'on_site_rebooking_ready' => true,
         'incident_status_review_ready' => true,
+        'pending_count_ready' => ! $writer,
         'reader_company_select_columns_added' => $permissionsChanged,
         'backup_directory' => $backup], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n");
     echo "Passerelle MAR ($target) mise a jour et GET verifies. Aucun dossier, placement, message ou code MYMAR modifie.\n";

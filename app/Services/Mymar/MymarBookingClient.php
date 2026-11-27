@@ -63,6 +63,19 @@ final readonly class MymarBookingClient
         }
     }
 
+    public function pendingCount(): int
+    {
+        $this->assertEnabled();
+        [$status, $data] = $this->exchange('GET', '/v1/pending-bookings/count', [], 4096);
+        if ($status !== 200 || count($data) !== 3 || ($data['format'] ?? null) !== 'cofrac.mymar-pending-booking-count'
+            || ($data['version'] ?? null) !== 1 || ! is_int($data['count'] ?? null) || $data['count'] < 0
+            || $data['count'] > 9_007_199_254_740_991) {
+            throw new RuntimeException('mymar.invalid_pending_booking_count');
+        }
+
+        return $data['count'];
+    }
+
     public function supportsOnSiteRebooking(): bool
     {
         $this->assertEnabled();

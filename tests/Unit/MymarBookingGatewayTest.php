@@ -128,7 +128,7 @@ it('does not connect to SQL or issue statements when the adapter remains disable
         }
     };
     $source = new MymarBookingSource($database, 99, [5]);
-    foreach ([fn () => $source->pending(), fn () => $source->execute(MymarBookingGateway::command(mymarBookingBody()), new DateTimeImmutable),
+    foreach ([fn () => $source->pending(), fn () => $source->pendingCount(), fn () => $source->execute(MymarBookingGateway::command(mymarBookingBody()), new DateTimeImmutable),
         fn () => $source->result('11111111-1111-4111-8111-111111111111')] as $call) {
         try {
             $call();
@@ -137,6 +137,26 @@ it('does not connect to SQL or issue statements when the adapter remains disable
             expect($error->reason)->toBe('booking_disabled');
         }
     }
+});
+
+it('exposes a count without dossier details only on the authenticated reader GET route', function () {
+    $token = hash('sha256', 'synthetic-count-token');
+    $calls = 0;
+    $forbidden = fn () => throw new LogicException('Must not read pages or write');
+    $count = function () use (&$calls) {
+        $calls++;
+
+        return ['format' => 'cofrac.mymar-pending-booking-count', 'version' => 1, 'count' => 427];
+    };
+    $reader = new MymarBookingGateway(true, $token, $forbidden, $forbidden, $forbidden, pendingCount: $count);
+    $call = fn ($method, $query = '', $auth = null, $peer = '127.0.0.1') => $reader->handle($method,
+        '/v1/pending-bookings/count', $query, '', '', $auth ?? 'Bearer '.$token, $peer, new DateTimeImmutable);
+    expect($call('GET'))->toBe(['status' => 200, 'body' => ['format' => 'cofrac.mymar-pending-booking-count', 'version' => 1, 'count' => 427]])
+        ->and($call('POST')['status'])->toBe(405)->and($call('GET', 'phase=initial')['status'])->toBe(422)
+        ->and($call('GET', '', '')['status'])->toBe(403)->and($call('GET', '', null, '192.0.2.1')['status'])->toBe(403)
+        ->and($calls)->toBe(1);
+    $writer = new MymarBookingGateway(true, $token, $forbidden, $forbidden, $forbidden);
+    expect($writer->handle('GET', '/v1/pending-bookings/count', '', '', '', 'Bearer '.$token, '127.0.0.1', new DateTimeImmutable)['status'])->toBe(404);
 });
 
 it('creates only a separately locked account with column grants, never alters the observation account', function () {
