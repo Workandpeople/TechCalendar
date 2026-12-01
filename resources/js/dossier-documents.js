@@ -72,11 +72,24 @@ export function initDossierDocuments(root = document, browser = window) {
     root.querySelectorAll('[data-document-upload]').forEach((form) => {
         const operation = form.querySelector('[data-report-operation]');
         const update = () => syncDossierDocumentUpload(form);
+        const audiences = new Map();
+        let currentType = form.querySelector('[name="document_type"]:checked')?.value || 'free';
         form.addEventListener('change', (event) => {
+            if (event.target.name === 'document_type') {
+                const nextType = event.target.value;
+                audiences.set(currentType, form.querySelector('[name="audience"]:checked')?.value);
+                const next = audiences.get(nextType) || (nextType === 'report' ? 'shared' : 'client');
+                form.querySelectorAll('[name="audience"]').forEach(option => { option.checked = option.value === next; });
+                currentType = nextType;
+            }
             if (['document_type', 'audience'].includes(event.target.name) || event.target === operation) update();
         });
         form.addEventListener('submit', event => { if (!update()) event.preventDefault(); });
-        form.addEventListener('reset', () => browser.setTimeout(update, 0));
+        form.addEventListener('reset', () => browser.setTimeout(() => {
+            audiences.clear();
+            currentType = form.querySelector('[name="document_type"]:checked')?.value || 'free';
+            update();
+        }, 0));
         update();
     });
 

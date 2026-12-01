@@ -172,7 +172,8 @@ it('loads one appointment per dossier in a single bounded eager query without la
     $queries = DB::getQueryLog();
     DB::disableQueryLog();
     expect($page->total())->toBe(27)->and($page->count())->toBe(25)->and(count($queries))->toBe($oneDossierQueries);
-    $appointmentQueries = array_values(array_filter($queries, fn ($query) => str_contains($query['query'], 'from "appointments"')));
+    $appointmentQueries = array_values(array_filter($queries, fn ($query) => str_contains($query['query'], 'from "appointments"')
+        && str_starts_with($query['query'], 'select * from (select')));
     expect($appointmentQueries)->toHaveCount(1)->and($appointmentQueries[0]['query'])->toContain('row_number() over', 'laravel_row');
     foreach ($page as $dossier) {
         expect($dossier->relationLoaded('appointments'))->toBeTrue()->and($dossier->appointments)->toHaveCount(1);

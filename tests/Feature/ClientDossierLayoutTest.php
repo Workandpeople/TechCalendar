@@ -3,6 +3,7 @@
 use App\Models\Appointment;
 use App\Models\Dossier;
 use App\Models\ExternalDelegataire;
+use App\Models\Lot;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\Crm\ClientAccess;
@@ -59,6 +60,28 @@ it('does not render forbidden sections counts or upload prompts', function () {
         ->assertDontSee('id="client-documents"', false)->assertDontSee('href="#client-comments"', false)
         ->assertDontSee('data-document-preview', false)->assertDontSee('Ajouter un document')
         ->assertDontSee('Ajoutez les justificatifs demandés')->assertSee('Un espace adapté à vos accès');
+});
+
+it('distinguishes homonyms by a searchable business reference without exposing technical references', function () {
+    $this->dossier->forceFill(['legacy_reference' => 'CLIENT-REF-125'])->save();
+    $homonym = Dossier::create(['reference' => 'TECHNICAL-HOMONYM-HIDDEN', 'company_name' => $this->dossier->company_name,
+        'client_id' => $this->dossier->client_id, 'address' => 'Rue Test', 'city' => 'Lyon']);
+    $homonym->forceFill(['legacy_reference' => 'CLIENT-REF-126'])->save();
+    $homonym->operations()->create()->forceFill(['legacy_status' => 'PRISE DE RDV'])->save();
+    $this->actingAs($this->external)->get(route('client.dossiers'))->assertOk()
+        ->assertSee('Référence interne')->assertSee('CLIENT-REF-125')->assertSee('CLIENT-REF-126')
+        ->assertDontSee('TECHNICAL-HOMONYM-HIDDEN');
+    $this->get(route('client.dossiers', ['q' => 'CLIENT-REF-126']))->assertOk()
+        ->assertSee('CLIENT-REF-126')->assertDontSee('CLIENT-REF-125');
+    $this->get($this->url)->assertOk()->assertSee('CLIENT-REF-125')->assertDontSee('TECHNICAL-REFERENCE-HIDDEN');
+});
+
+it('shows a linked lot reference when no collected business reference exists', function () {
+    $lot = Lot::create(['name' => 'Lot Référence']);
+    $row = $lot->appointments()->create(['customer_name' => 'Bénéficiaire fictif', 'internal_reference' => 'LOT-INTERNE-42']);
+    $row->forceFill(['dossier_operation_id' => $this->operation->id])->save();
+    $this->actingAs($this->external)->get($this->url)->assertOk()->assertSee('LOT-INTERNE-42');
+    $this->get(route('client.dossiers', ['q' => 'LOT-INTERNE-42']))->assertOk()->assertSee('LOT-INTERNE-42');
 });
 
 it('reopens only the failed dialog and keeps entered values', function (string $form, string $field, string $dialog) {

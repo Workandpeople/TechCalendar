@@ -216,6 +216,10 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/planner/book/technicians/search', [PlannerBookingController::class, 'searchTechnicians'])->name('planner.book.technicians.search');
     Route::post('/planner/book/calendar-window', [PlannerBookingController::class, 'calendarWindow'])->name('planner.book.calendar-window');
     Route::post('/planner/book/lots/appointments/{lotAppointment}/contact', [PlannerBookingController::class, 'processLotContactAppointment'])->name('planner.book.lots.appointments.contact');
+    Route::get('/planner/book/lots/appointments/{lotAppointment}/dossier', [PlannerBookingController::class, 'lotDossier'])->name('planner.book.lots.appointments.dossier');
+    Route::get('/planner/book/lots/appointments/{lotAppointment}/notes', [LotFollowUpController::class, 'planningNotes'])->name('planner.book.lots.appointments.notes');
+    Route::post('/planner/book/lots/appointments/{lotAppointment}/notes', [LotFollowUpController::class, 'storePlanningNote'])->middleware('throttle:30,1');
+    Route::get('/planner/book/lots/{lot}', [PlannerBookingController::class, 'lotOverview'])->name('planner.book.lots.show');
     Route::get('/planner/book/lots/appointments/{lotAppointment}/global-plus', [PlannerBookingController::class, 'globalPlusStatus'])->name('planner.book.lots.appointments.global-plus.status');
     Route::get('/planner/book/lots/appointments/{lotAppointment}/global-plus/references', [PlannerBookingController::class, 'globalPlusReferences'])->name('planner.book.lots.appointments.global-plus.references');
     Route::post('/planner/book/lots/appointments/{lotAppointment}/global-plus', [PlannerBookingController::class, 'storeLotAppointmentGlobalPlus'])->name('planner.book.lots.appointments.global-plus.store');

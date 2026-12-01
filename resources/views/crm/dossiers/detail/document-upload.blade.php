@@ -52,7 +52,7 @@
         <label class="gc-file-drop" for="document"><x-nav-icon name="upload" /><span><strong>Choisir ou déposer un fichier</strong><small>{{ \App\Services\DocumentUpload::LIMIT_LABEL }} maximum par fichier · PDF pour les rapports, images ou documents Office pour les pièces libres.</small></span>
             <input id="document" name="document" type="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx" class="block w-full min-w-0 text-sm" data-document-max-bytes="{{ \App\Services\DocumentUpload::MAX_BYTES }}">
         </label>
-        <x-content-audience :value="old('audience', 'client')" />
+        <x-content-audience :value="old('audience', old('document_type') === 'report' ? 'shared' : 'client')" />
         <footer class="gc-dialog-actions"><button type="button" class="gc-btn-secondary" data-dialog-close>Annuler</button><button type="submit" class="gc-btn-primary"><x-nav-icon name="upload" />Enregistrer le document</button></footer>
     </form>
 </x-dossier-dialog>

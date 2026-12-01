@@ -9,16 +9,17 @@ use Illuminate\Support\Facades\DB;
 
 class LotClientAssignment
 {
-    public function update(User $actor, Lot $lot, array $attributes): void
+    public function update(User $actor, Lot $lot, array $attributes, array $tracking = []): void
     {
         abort_unless(! $actor->isExternal() && ! $actor->trashed() && ! $actor->must_change_password
             && ($actor->admin || $actor->role === 0), 403);
-        DB::transaction(function () use ($actor, $lot, $attributes): void {
+        DB::transaction(function () use ($actor, $lot, $attributes, $tracking): void {
             $locked = Lot::query()->lockForUpdate()->findOrFail($lot->id);
             $previous = $locked->delegataire_id;
             $previousName = $locked->name;
             $previousKind = $locked->client?->kind;
             $locked->fill($attributes)->save();
+            app(LotClientTracking::class)->save($locked, $tracking);
             $locked->unsetRelation('client');
             if (config('crm.v2_enabled') && $previousName !== $locked->name) {
                 Dossier::query()->where(fn ($query) => $query
@@ -54,6 +55,6 @@ class LotClientAssignment
                     });
             }
             $lot->refresh();
-        });
+        }, 3);
     }
 }

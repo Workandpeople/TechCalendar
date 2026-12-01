@@ -155,7 +155,8 @@ final class AppointmentChangeReviews
     public function search(User $actor, array $filters): LengthAwarePaginator
     {
         Gate::forUser($actor)->authorize('viewAny', Dossier::class);
-        $query = $this->filtered($filters)->with(['dossierOperation.dossier', 'service', 'technician' => fn ($query) => $query->withTrashed()]);
+        $query = $this->filtered($filters)->with(['dossierOperation.dossier', 'service', 'technician' => fn ($query) => $query->withTrashed(),
+            'lotAppointments:id,appointment_id,lot_id', 'dossierOperation.lotAppointments:id,dossier_operation_id,lot_id']);
 
         return $query->orderByDesc('global_plus_review->changed_at')->orderByDesc('id')->paginate(20)->withQueryString();
     }

@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'source',
     'delegataire',
     'delegataire_id',
+    'client_tracking_enabled',
     'received_at',
     'comment',
     'original_filename',
@@ -45,19 +46,27 @@ class Lot extends Model
     }
 
     public const TYPE_FULL_CONTACT_CONTROL = '100% controle contact';
+
     public const TYPE_SAMPLE_CONTACT_CONTROL = 'echantillonage controle contact';
+
     public const TYPE_FULL_CONTROL = '100% controle';
+
     public const TYPE_SAMPLE_CONTROL = 'echantillonage controle';
+
     public const TYPE_HYBRID_LOCATION_CONTACT = 'hybride sur lieu/contact';
 
     public const STATUS_IN_PROGRESS = 'en_cours';
+
     public const STATUS_TO_INVOICE = 'a_facturer';
+
     public const STATUS_ARCHIVED = 'complet_archive';
 
     public const LEGACY_STATUS_NOT_STARTED = 'a_commencer';
+
     public const LEGACY_STATUS_COMPLETED = 'complet';
 
     public const STATUS_NOT_STARTED = self::STATUS_IN_PROGRESS;
+
     public const STATUS_COMPLETED = self::STATUS_ARCHIVED;
 
     /**
@@ -224,6 +233,7 @@ class Lot extends Model
             'physical_sampling_percentage' => 'float',
             'contact_sampling_percentage' => 'float',
             'physical_appointment_target_count' => 'integer',
+            'client_tracking_enabled' => 'boolean',
             'contact_appointment_target_count' => 'integer',
             'original_file_size' => 'integer',
             'import_summary' => 'array',

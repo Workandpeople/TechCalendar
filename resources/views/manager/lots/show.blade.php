@@ -70,6 +70,9 @@
                             </select>
                         </div>
 
+                        @if (config('crm.v2_enabled'))
+                            <div class="md:col-span-2">@include('manager.lots.client-tracking')</div>
+                        @endif
                         <div class="md:col-span-2">
                             <label class="gc-label" for="lot_detail_edit_comment">Commentaires du lot</label>
                             <textarea id="lot_detail_edit_comment" name="comment" class="gc-input min-h-28" maxlength="5000" placeholder="Note interne, consignes de traitement, contexte client...">{{ $lot['comment'] }}</textarea>
@@ -219,7 +222,7 @@
         </div>
 
         <div id="lot-documents-modal" class="gc-modal hidden">
-            <div class="gc-modal-panel gc-documents-modal-panel">
+            <div class="gc-modal-panel gc-documents-modal-panel gc-lot-documents-wide">
                 <div class="flex flex-col gap-4 border-b px-6 py-5 lg:flex-row lg:items-center lg:justify-between" style="border-color:var(--gc-border);">
                     <div class="max-w-3xl">
                         <p class="text-xs font-semibold uppercase tracking-[0.12em]" style="color:var(--gc-text-soft);">Documents du lot</p>
@@ -301,7 +304,16 @@
 
                                     <section class="p-5" style="background:var(--gc-panel-muted);">
                                         <h4 class="text-lg font-semibold" style="color:var(--gc-text);">Ajouter des documents</h4>
-                                        <p class="mt-1 text-sm" style="color:var(--gc-text-soft);">Renomme chaque fichier et coche privé si besoin.</p>
+                                        <p class="mt-1 text-sm" style="color:var(--gc-text-soft);">Choisis le nom à appliquer aux fichiers de cet ajout.</p>
+                                        <label class="mt-3 block"><span class="gc-label">Type de document</span>
+                                            <select id="lot-documents-kind" class="gc-input" data-searchable>
+                                                <option value="">Choisir un type</option>
+                                                @foreach (['Devis', 'Facture', 'AH', 'CDC', 'Calepinage', 'Audit', 'Autre'] as $name)
+                                                    <option>{{ $name }}</option>
+                                                @endforeach
+                                            </select>
+                                        </label>
+                                        <label id="lot-documents-custom-wrap" class="mt-2 block" hidden><span class="gc-label">Nom du document</span><input id="lot-documents-custom-name" class="gc-input" maxlength="255"></label>
                                         <div id="lot-documents-dropzone" class="gc-document-dropzone mt-4 flex min-h-[170px] cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed p-6 text-center transition">
                                             <div class="flex h-12 w-12 items-center justify-center rounded-2xl" style="background:var(--gc-accent-soft);color:var(--gc-text);">
                                                 <span class="text-xl" aria-hidden="true">+</span>
@@ -595,6 +607,14 @@
                     </a>
                 </div>
                 <p class="mt-3 text-xs" style="color:var(--gc-text-soft);">Les filtres se mettent à jour automatiquement.</p>
+                <details class="mt-3 text-sm">
+                    <summary class="cursor-pointer font-semibold">Colonnes du fichier</summary>
+                    <div class="mt-2 flex flex-wrap gap-3">
+                        @foreach (['D', 'E', 'F', 'H', 'J', 'K', 'L', 'M'] as $column)
+                            <label class="inline-flex items-center gap-1"><input type="checkbox" data-lot-toggle-column="{{ $column }}" checked>{{ $column }}</label>
+                        @endforeach
+                    </div>
+                </details>
             </form>
 
             <div data-ajax-results="rows">
@@ -613,6 +633,7 @@
                 <table id="lot-dossiers-table" aria-describedby="lot-dossiers-table-help" class="min-w-full divide-y text-sm" style="border-color:var(--gc-border);">
                     <thead style="background:var(--gc-panel-muted);color:var(--gc-text-soft);">
                         <tr>
+                            <th scope="col" class="sticky left-0 z-10 px-4 py-3 text-left font-semibold" style="background:var(--gc-panel-muted);">Action</th>
                             <th scope="col" class="px-4 py-3 text-left font-semibold">Ligne</th>
                             @foreach ($lotFileColumnFields as $columnIndex => $field)
                                 <th scope="col" data-lot-file-column="{{ chr(65 + $columnIndex) }}" class="min-w-[180px] max-w-[260px] px-4 py-3 text-left align-top font-semibold">
@@ -621,15 +642,15 @@
                                 </th>
                             @endforeach
                             <th scope="col" class="min-w-[200px] px-4 py-3 text-left font-semibold">Traitement</th>
+                            <th scope="col" class="min-w-[175px] px-4 py-3 text-left font-semibold">Statut du dossier</th>
                             <th scope="col" class="px-4 py-3 text-left font-semibold">Résultat</th>
                             <th scope="col" class="px-4 py-3 text-center font-semibold">Global +</th>
-                            <th scope="col" class="sticky right-0 z-10 px-4 py-3 text-left font-semibold" style="background:var(--gc-panel-muted);">Action</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y" style="border-color:var(--gc-border);">
                         @if ($lot['appointments']->isEmpty())
                             <tr>
-                                <td colspan="{{ count($lotFileColumnFields) + 5 }}" class="px-4 py-10 text-center" style="color:var(--gc-text-soft);">
+                                <td colspan="{{ count($lotFileColumnFields) + 6 }}" class="px-4 py-10 text-center" style="color:var(--gc-text-soft);">
                                     Aucun dossier ne correspond aux filtres.
                                 </td>
                             </tr>
@@ -647,6 +668,8 @@
                                     default => 'En attente',
                                 };
                                 $rowTone = match (true) {
+                                    ($appointment['dossier_status']['key'] ?? null) === 'problem' => 'problem',
+                                    $appointment['is_placed'] => 'placed',
                                     $appointment['contact_satisfaction'] === false || $appointment['physical_satisfaction'] === false => 'unsatisfied',
                                     $appointment['contact_satisfaction'] === true || $appointment['physical_satisfaction'] === true => 'satisfied',
                                     default => null,
@@ -665,14 +688,31 @@
                                     'lot-appointment-row transition hover:bg-[color:var(--gc-accent-soft)]' => true,
                                     'bg-emerald-50/70' => $rowTone === 'satisfied',
                                     'bg-rose-50/80' => $rowTone === 'unsatisfied',
+                                    'bg-orange-100' => $rowTone === 'problem',
+                                    'bg-yellow-50' => $rowTone === 'placed',
                                     'opacity-60' => $appointment['excluded_from_lot_stats'],
                                 ])
                                 data-lot-appointment-row
                                 data-lot-appointment-id="{{ $appointment['id'] }}"
                             >
+                                <td class="sticky left-0 z-10 whitespace-nowrap bg-inherit px-4 py-3" style="background:{{ $rowTone === 'satisfied' ? '#ecfdf5' : ($rowTone === 'unsatisfied' ? '#fff1f2' : '#ffffff') }};">
+                                    <button
+                                        type="button"
+                                        class="lot-appointment-detail-trigger inline-flex h-9 w-9 items-center justify-center rounded-xl border transition hover:shadow-sm"
+                                        style="border-color:var(--gc-border);background:#ffffff;color:var(--gc-text);"
+                                        data-lot-appointment-id="{{ $appointment['id'] }}"
+                                        title="Voir le détail"
+                                        aria-label="Voir le détail du dossier"
+                                    >
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                            <path d="M2.75 12s3.25-6.25 9.25-6.25S21.25 12 21.25 12 18 18.25 12 18.25 2.75 12 2.75 12Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                                            <path d="M12 14.75A2.75 2.75 0 1 0 12 9.25a2.75 2.75 0 0 0 0 5.5Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                                        </svg>
+                                    </button>
+                                </td>
                                 <td class="whitespace-nowrap px-4 py-3" style="color:var(--gc-text-soft);">{{ $appointment['row_number'] ?: '-' }}</td>
-                                @foreach ($lotFileColumnFields as $field)
-                                    <td data-lot-file-field="{{ $field }}" class="min-w-[180px] max-w-[260px] break-words px-4 py-3" style="color:var(--gc-text);">{{ filled($appointment[$field] ?? null) ? $appointment[$field] : '-' }}</td>
+                                @foreach ($lotFileColumnFields as $columnIndex => $field)
+                                    <td data-lot-file-column="{{ chr(65 + $columnIndex) }}" data-lot-file-field="{{ $field }}" class="min-w-[180px] max-w-[260px] break-words px-4 py-3" style="color:var(--gc-text);">{{ filled($appointment[$field] ?? null) ? $appointment[$field] : '-' }}</td>
                                 @endforeach
                                 <td class="min-w-[200px] px-4 py-3">
                                     <span class="inline-flex whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold" style="background:var(--gc-accent-soft);color:var(--gc-text);">
@@ -686,7 +726,9 @@
                                     @if ($appointment['placed_technician_name'])
                                         <p class="mt-2 text-xs" style="color:var(--gc-text-soft);">{{ $appointment['placed_technician_name'] }}</p>
                                     @endif
+                                    @if ($appointment['placed_at'])<p class="mt-1 whitespace-nowrap text-xs">{{ $appointment['placed_at']->format('d/m/Y à H:i') }}</p>@endif
                                 </td>
+                                <td class="px-4 py-3 font-semibold">{{ $appointment['dossier_status']['label'] ?? '—' }}</td>
                                 <td class="min-w-[180px] px-4 py-3" style="color:var(--gc-text);">
                                     {{ $resultLabel }}
                                     @if ($appointment['can_update_visits'])
@@ -714,21 +756,6 @@
                                     @if ($appointment['global_plus_demand_id'])
                                         <p class="mt-1 text-xs" style="color:var(--gc-text-soft);">Réf. {{ $appointment['global_plus_demand_id'] }}</p>
                                     @endif
-                                </td>
-                                <td class="sticky right-0 whitespace-nowrap px-4 py-3" style="background:{{ $rowTone === 'satisfied' ? '#ecfdf5' : ($rowTone === 'unsatisfied' ? '#fff1f2' : '#ffffff') }};">
-                                    <button
-                                        type="button"
-                                        class="lot-appointment-detail-trigger inline-flex h-9 w-9 items-center justify-center rounded-xl border transition hover:shadow-sm"
-                                        style="border-color:var(--gc-border);background:#ffffff;color:var(--gc-text);"
-                                        data-lot-appointment-id="{{ $appointment['id'] }}"
-                                        title="Voir le détail"
-                                        aria-label="Voir le détail du dossier"
-                                    >
-                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                            <path d="M2.75 12s3.25-6.25 9.25-6.25S21.25 12 21.25 12 18 18.25 12 18.25 2.75 12 2.75 12Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                                            <path d="M12 14.75A2.75 2.75 0 1 0 12 9.25a2.75 2.75 0 0 0 0 5.5Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                                        </svg>
-                                    </button>
                                 </td>
                             </tr>
                             @endforeach
@@ -768,6 +795,7 @@
                     <button id="lot-physical-detail-close" type="button" class="gc-link">Fermer</button>
                 </div>
             </div>
+            <dl class="gc-appointment-info-grid border-b border-slate-200 px-5 py-3" data-lot-imported-fields></dl>
 
             <div class="gc-appointment-modal-body">
                 <section class="gc-appointment-modal-map-pane space-y-4">
@@ -841,6 +869,7 @@
                                 Synchroniser les documents
                             </button>
                         </div>
+                        <button id="lot-physical-global-plus-manual" type="button" class="gc-btn-secondary mt-2 hidden">Marquer comme ajouté à la main</button>
                         <form id="lot-physical-global-plus-form" class="mt-4 hidden space-y-3 rounded-2xl border bg-white p-3" style="border-color:var(--gc-border);">
                             <p id="lot-physical-global-plus-form-status" class="hidden text-sm"></p>
                             <div>
@@ -965,6 +994,7 @@
                 </div>
             </div>
 
+            <dl class="gc-appointment-info-grid border-b border-slate-200 px-5 py-3" data-lot-imported-fields></dl>
             <div class="gc-appointment-modal-body gc-appointment-modal-body-compact">
                 <section class="gc-appointment-modal-map-pane space-y-4">
                     <section class="gc-appointment-section">
@@ -1075,6 +1105,11 @@
         const lotDocumentsUploadList = document.getElementById('lot-documents-upload-list');
         const lotDocumentsUploadSubmit = document.getElementById('lot-documents-upload-submit');
         const lotDocumentsUploadStatus = document.getElementById('lot-documents-upload-status');
+        const lotDocumentKind = document.getElementById('lot-documents-kind');
+        const lotDocumentCustomName = document.getElementById('lot-documents-custom-name');
+        lotDocumentKind?.addEventListener('change', () => {
+            document.getElementById('lot-documents-custom-wrap').hidden = lotDocumentKind.value !== 'Autre';
+        });
         const lotDetailEditType = document.getElementById('lot_detail_edit_type');
         const lotDetailEditServiceId = document.getElementById('lot_detail_edit_service_id');
         const lotDetailEditCoffracAliasId = document.getElementById('lot_detail_edit_coffrac_service_alias_id');
@@ -1186,6 +1221,23 @@
             openModal(lotDetailEditModal);
         });
         lotDetailEditClose?.addEventListener('click', () => closeModal(lotDetailEditModal));
+        if (new URLSearchParams(location.search).get('edit') === '1' || @json($errors->has('tracking'))) lotDetailEditOpen?.click();
+        const clientTracking = document.querySelector('[data-lot-client-tracking]');
+        clientTracking?.querySelectorAll('[data-tracking-professional]').forEach((group) => {
+            group.addEventListener('toggle', () => {
+                const fields = group.querySelector('[data-tracking-fields]');
+                if (!group.open || fields.childElementCount) return;
+                fields.append(clientTracking.querySelector('[data-tracking-template]').content.cloneNode(true));
+                const client = fields.querySelector('[data-tracking-client]');
+                const enabled = fields.querySelector('[data-tracking-enabled]');
+                client.name = `tracking[${group.dataset.key}][client_id]`;
+                enabled.name = `tracking[${group.dataset.key}][enabled]`;
+                client.value = group.dataset.client;
+                if (!client.value && group.dataset.client) client.add(new Option('Client inactif · retirer ou remplacer', group.dataset.client, true, true));
+                enabled.checked = group.dataset.enabled === '1';
+                client.addEventListener('change', () => { if (!client.value) enabled.checked = false; });
+            });
+        });
         lotDetailEditCancel?.addEventListener('click', () => closeModal(lotDetailEditModal));
         lotDetailEditModal?.addEventListener('click', (event) => {
             if (event.target === lotDetailEditModal) {
@@ -1725,7 +1777,7 @@
             }).join('');
         }
 
-        function renderStagedDocumentFiles(files, listElement) {
+        function renderStagedDocumentFiles(files, listElement, fixedName = false) {
             if (!listElement) {
                 return;
             }
@@ -1738,8 +1790,7 @@
                         <div class="flex items-start gap-3">
                             <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-semibold" style="background:var(--gc-accent-soft);color:var(--gc-text);">${index + 1}</div>
                             <div class="min-w-0 flex-1">
-                                <label class="gc-label">Nom du document</label>
-                                <input type="text" class="gc-input h-10 text-sm" value="${escapeHtml(defaultName)}" data-staged-document-name="${index}">
+                                ${fixedName ? `<p class="text-sm font-semibold">${escapeHtml(file.name)}</p>` : `<label class="gc-label">Nom du document</label><input type="text" class="gc-input h-10 text-sm" value="${escapeHtml(defaultName)}" data-staged-document-name="${index}">`}
                             </div>
                         </div>
                         <div class="mt-3 flex flex-wrap items-center justify-between gap-3 pl-0 md:pl-[52px]">
@@ -1776,7 +1827,7 @@
             const tooLarge = context.stagedFiles.some(file => file.size > {{ \App\Services\DocumentUpload::MAX_BYTES }});
             if (tooLarge) context.stagedFiles = [];
             context.form?.classList.toggle('hidden', context.stagedFiles.length === 0);
-            renderStagedDocumentFiles(context.stagedFiles, context.uploadList);
+            renderStagedDocumentFiles(context.stagedFiles, context.uploadList, Boolean(context.documentName));
             clearDocumentUploadStatus(context.status);
             if (tooLarge) setDocumentUploadStatus(context.status, @json(\App\Services\DocumentUpload::TOO_LARGE), '#b91c1c');
             if (context.stagedFiles.length === 0 && context.fileInput) {
@@ -1788,6 +1839,11 @@
             const appointment = context.getAppointment();
 
             if (!appointment?.documents_upload_url || context.stagedFiles.length === 0 || context.submit?.disabled) {
+                return;
+            }
+            const fixedName = context.documentName?.().trim();
+            if (context.documentName && !fixedName) {
+                setDocumentUploadStatus(context.status, 'Choisis un type de document et renseigne son nom si nécessaire.', '#be123c');
                 return;
             }
 
@@ -1805,7 +1861,7 @@
                     const formData = new FormData();
 
                     formData.append('document', file);
-                    formData.append('name', nameInput?.value || file.name);
+                    formData.append('name', fixedName || nameInput?.value || file.name);
                     formData.append('is_private', privateInput?.checked ? '1' : '0');
 
                     const response = await fetch(appointment.documents_upload_url, {
@@ -1979,6 +2035,7 @@
         }
 
         const lotDocumentsUploadContext = {
+            documentName: () => lotDocumentKind.value === 'Autre' ? lotDocumentCustomName.value : lotDocumentKind.value,
             dropzone: lotDocumentsDropzone,
             fileInput: lotDocumentsFileInput,
             form: lotDocumentsUploadForm,
@@ -2313,6 +2370,7 @@
         }
 
         function configureGlobalPlusStatus(appointment) {
+            document.getElementById('lot-physical-global-plus-manual')?.classList.toggle('hidden', !appointment.can_mark_global_plus_manual);
             watchGlobalPlusStatus(appointment);
             const meta = globalPlusStatusMeta(appointment);
             const hasDemand = Boolean(appointment.global_plus_demand_id);
@@ -2360,6 +2418,31 @@
                 physicalGlobalPlusForm?.classList.add('hidden');
             }
         }
+
+        document.getElementById('lot-physical-global-plus-manual')?.addEventListener('click', async (event) => {
+            const appointment = currentPhysicalLotAppointment;
+            if (!appointment?.can_mark_global_plus_manual || !window.confirm('Confirmer que le dossier a déjà été ajouté à la main dans Global+ ?')) return;
+            const button = event.currentTarget;
+            button.disabled = true;
+            try {
+                const response = await fetch(appointment.global_plus_update_url, {
+                    method: 'PATCH', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': lotDetailCsrfToken },
+                    body: JSON.stringify({ mark_added_manually: true }),
+                });
+                const payload = await response.json();
+                if (!response.ok || !payload.appointment) throw new Error(payload.message || 'Impossible de confirmer.');
+                updateLotAppointmentState(payload.appointment);
+                if (currentPhysicalLotAppointment?.id === appointment.id) {
+                    currentPhysicalLotAppointment = payload.appointment;
+                    configureGlobalPlusStatus(payload.appointment);
+                }
+            } catch (error) {
+                if (currentPhysicalLotAppointment?.id === appointment.id && physicalGlobalPlusError) {
+                    physicalGlobalPlusError.classList.remove('hidden');
+                    physicalGlobalPlusError.textContent = error.message || 'Impossible de confirmer.';
+                }
+            } finally { button.disabled = false; }
+        });
 
         function option(label, value = '', selected = false, disabled = false) {
             return `<option value="${escapeHtml(value)}" ${selected ? 'selected' : ''} ${disabled ? 'disabled' : ''}>${escapeHtml(label)}</option>`;
@@ -2685,6 +2768,21 @@
             }
         }
 
+        const importedHeaderFields = [
+            ['Adresse de visite', 'address'], ['Code postal', 'postal_code'], ['Ville', 'city'], ['Email', 'customer_email'],
+            ['Adresse du siège', 'beneficiary_address'], ['Code postal du siège', 'beneficiary_postal_code'],
+            ['Ville du siège', 'beneficiary_city'], ['SIREN du professionnel', 'installer_siren'],
+        ];
+        function renderImportedHeader(modal, appointment) {
+            modal.querySelector('[data-lot-imported-fields]').innerHTML = infoGrid(importedHeaderFields.map(([label, key]) => [label, appointment[key]]));
+        }
+        const columnToggles = [...document.querySelectorAll('[data-lot-toggle-column]')];
+        const updateVisibleColumns = () => columnToggles.forEach(input => {
+            document.querySelectorAll(`#lot-dossiers-table [data-lot-file-column="${input.dataset.lotToggleColumn}"]`).forEach(cell => { cell.hidden = !input.checked; });
+        });
+        columnToggles.forEach(input => input.addEventListener('change', updateVisibleColumns));
+        document.addEventListener('techcalendar:filters-updated', updateVisibleColumns);
+
         function renderPhysicalInformation(appointment) {
             physicalInfos.innerHTML = infoGrid([
                 ['Statut', appointment.status_label],
@@ -2718,6 +2816,7 @@
         }
 
         function openPhysicalDetail(appointment) {
+            renderImportedHeader(physicalModal, appointment);
             window.TechCalendarLot?.open(document.getElementById('lot-physical-follow-up'), appointment);
             currentPhysicalLotAppointment = appointment;
             const postVisitLink = document.getElementById('lot-physical-post-visit');
@@ -2759,6 +2858,7 @@
         }
 
         function openContactDetail(appointment) {
+            renderImportedHeader(contactModal, appointment);
             window.TechCalendarLot?.open(document.getElementById('lot-contact-follow-up'), appointment);
             currentContactLotAppointment = appointment;
             contactTitle.textContent = customerLabel(appointment);
@@ -2780,6 +2880,12 @@
             window.setTimeout(() => {
                 renderLotDetailMap('lot-contact-detail-map', 'lot-contact-detail-map-status', appointment);
             }, 80);
+        }
+
+        const focusedAppointment = @json($focusedAppointment);
+        if (focusedAppointment) {
+            if (focusedAppointment.is_contact_processed || focusedAppointment.processing_mode === 'contact') openContactDetail(focusedAppointment);
+            else openPhysicalDetail(focusedAppointment);
         }
 
         document.addEventListener('click', event => {

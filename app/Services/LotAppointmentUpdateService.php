@@ -98,7 +98,11 @@ class LotAppointmentUpdateService
             if (json_encode($locked->getRawOriginal()) !== json_encode($snapshot)) {
                 throw ValidationException::withMessages(['version' => 'Cette ligne a été modifiée. Rouvrez son détail avant de réessayer.']);
             }
-            $locked->update($updatePayload);
+            $locked->fill($updatePayload);
+            if ($locked->isDirty(['installer_name', 'installer_siren'])) {
+                $locked->forceFill(['tracking_client_id' => null, 'tracking_access_enabled' => false]);
+            }
+            $locked->save();
             if (config('crm.v2_enabled') && $actor) {
                 $operation = $locked->appointment?->dossierOperation ?? $locked->crmOperation;
                 if ($operation) {

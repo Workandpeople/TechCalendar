@@ -9,6 +9,7 @@ use App\Http\Controllers\Crm\DossierArchivingController;
 use App\Http\Controllers\Crm\DossierBillingController;
 use App\Http\Controllers\Crm\DossierController;
 use App\Http\Controllers\Crm\DossierExportController;
+use App\Http\Controllers\Crm\DossierGlobalPlusController;
 use App\Http\Controllers\Crm\DossierMailController;
 use App\Http\Controllers\Crm\DossierPlanningAssignmentController;
 use App\Http\Controllers\Crm\DossierPlanningController;
@@ -17,6 +18,7 @@ use App\Http\Controllers\Crm\DossierSmsController;
 use App\Http\Controllers\Crm\DossierWorkflowController;
 use App\Http\Middleware\EnsureCrmV2Enabled;
 use App\Models\Dossier;
+use App\Services\Crm\DossierMailLimit;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v2')->name('v2.')->middleware(['auth', EnsureCrmV2Enabled::class, 'can:viewAny,'.Dossier::class])->group(function (): void {
@@ -35,8 +37,8 @@ Route::prefix('v2')->name('v2.')->middleware(['auth', EnsureCrmV2Enabled::class,
     Route::get('/dossiers/{dossier}/modifier', [DossierController::class, 'edit'])->name('dossiers.edit');
     Route::get('/dossiers/{dossier}/adresse/suggestions', [DossierAddressController::class, 'suggestions'])->middleware('throttle:60,1')->name('dossiers.address.suggestions');
     Route::patch('/dossiers/{dossier}/adresse', [DossierAddressController::class, 'update'])->middleware('throttle:10,1')->name('dossiers.address.update');
-    Route::post('/dossiers/{dossier}/email/apercu', [DossierMailController::class, 'preview'])->middleware('throttle:30,1')->name('dossiers.mail.preview');
-    Route::post('/dossiers/{dossier}/email', [DossierMailController::class, 'store'])->middleware('throttle:10,1')->name('dossiers.mail.store');
+    Route::post('/dossiers/{dossier}/email/apercu', [DossierMailController::class, 'preview'])->middleware('throttle:30,1,dossier-mail-preview')->name('dossiers.mail.preview');
+    Route::post('/dossiers/{dossier}/email', [DossierMailController::class, 'store'])->middleware('throttle:'.DossierMailLimit::NAME)->name('dossiers.mail.store');
     Route::get('/dossiers/{dossier}/email/suivi', [DossierMailController::class, 'status'])->middleware('throttle:30,1,dossier-mail-status')->name('dossiers.mail.status');
     Route::get('/dossiers/{dossier}/carte', [DossierController::class, 'mapPreview'])->middleware('throttle:60,1')->name('dossiers.map');
     Route::get('/dossiers/{dossier}/capcee/suivi', [CapceeReportController::class, 'status'])->middleware('throttle:60,1')->name('capcee.status');
@@ -48,6 +50,13 @@ Route::prefix('v2')->name('v2.')->middleware(['auth', EnsureCrmV2Enabled::class,
     Route::patch('/dossiers/{dossier}/documents-collectes/{document}/partage', [DossierController::class, 'shareCollectedDocument'])->whereNumber('document')->name('dossiers.collected-documents.sharing');
     Route::patch('/dossiers/{dossier}/documents-lots/{document}/partage', [DossierController::class, 'shareLotDocument'])->whereNumber('document')->name('dossiers.lot-documents.sharing');
     Route::get('/dossiers/{dossier}/prestations/{operation}/rendez-vous', [DossierPlanningController::class, 'index'])->name('dossiers.appointments.index');
+    Route::prefix('/dossiers/{dossier}/prestations/{operation}/global-plus')->name('dossiers.global-plus.')->group(function (): void {
+        Route::get('/', [DossierGlobalPlusController::class, 'show'])->middleware('throttle:60,1')->name('show');
+        Route::get('/references', [DossierGlobalPlusController::class, 'references'])->middleware('throttle:15,1')->name('references');
+        Route::post('/', [DossierGlobalPlusController::class, 'store'])->middleware('throttle:10,1')->name('store');
+        Route::put('/documents', [DossierGlobalPlusController::class, 'documents'])->middleware('throttle:6,1')->name('documents');
+        Route::post('/numero', [DossierGlobalPlusController::class, 'reference'])->middleware('throttle:10,1')->name('reference');
+    });
     Route::get('/dossiers/{dossier}/prestations/{operation}/replacement-rapide', [DossierAppointmentRescheduleController::class, 'show'])
         ->middleware('throttle:60,1')->name('dossiers.appointments.reschedule');
     Route::middleware('throttle:30,1')->group(function (): void {

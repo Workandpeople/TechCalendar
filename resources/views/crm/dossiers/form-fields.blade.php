@@ -17,6 +17,17 @@
                 @include('crm.dossiers.contact-fields', ['role' => 'client'])
                 @include('crm.dossiers.contact-fields', ['role' => 'delegataire'])
             </div>
+            @else
+            <section class="gc-card p-5">
+                <label for="portal-delegataire" class="gc-label">Délégataire (facultatif)</label>
+                <select id="portal-delegataire" name="portal_delegataire_id" class="gc-input" data-searchable>
+                    <option value="">Aucun délégataire</option>
+                    @foreach ($portalDelegataires as $entry)
+                        <option value="{{ $entry->id }}" @selected(old('portal_delegataire_id') == $entry->id)>{{ $entry->name }}{{ $entry->company_name && $entry->company_name !== $entry->name ? ' · '.$entry->company_name : '' }}</option>
+                    @endforeach
+                </select>
+                <p class="mt-2 text-sm text-slate-600">Le délégataire sélectionné pourra suivre le dossier selon ses droits d’accès.</p>
+            </section>
             @endunless
             @php
                 $groups = [

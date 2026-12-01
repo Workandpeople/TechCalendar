@@ -119,7 +119,8 @@ class ClientAccess
         return $this->categories->restrict(Dossier::query(), $this->categoryKeys($user))->where(function ($query) use ($user): void {
             if ($user->externalClient->kind === 'client') {
                 $query->where('client_id', $user->external_client_id)
-                    ->orWhere(fn ($legacy) => $legacy->whereNull('client_id')->where('delegataire_id', $user->external_client_id));
+                    ->orWhere(fn ($legacy) => $legacy->whereNull('client_id')->where('delegataire_id', $user->external_client_id))
+                    ->orWhereHas('operations.lotAppointments', fn (Builder $rows) => app(LotClientTracking::class)->visibleRows($rows, $user->external_client_id));
             } else {
                 $query->where('delegataire_id', $user->external_client_id);
             }
@@ -129,9 +130,7 @@ class ClientAccess
     public function viewDossier(User $user, Dossier $dossier): bool
     {
         return ! $dossier->trashed() && $this->active($user) && ! $user->must_change_password
-            && (int) ($user->externalClient->kind === 'client'
-                ? ($dossier->client_id ?? $dossier->delegataire_id) : $dossier->delegataire_id) === $user->external_client_id
-            && $this->categories->restrict(Dossier::query()->whereKey($dossier->id), $this->categoryKeys($user))->exists();
+            && $this->dossiers($user)->whereKey($dossier->id)->exists();
     }
 
     public function dossierServices(User $user): Builder
@@ -153,6 +152,11 @@ class ClientAccess
 
     public function lotRows(Builder $rows, User $user): Builder
     {
+        if ($user->externalClient->kind === 'client') {
+            $rows->where(fn ($query) => $query
+                ->whereHas('lot', fn ($lot) => $lot->where('delegataire_id', $user->external_client_id))
+                ->orWhere(fn (Builder $tracked) => app(LotClientTracking::class)->visibleRows($tracked, $user->external_client_id)));
+        }
         $allowed = $this->categoryKeys($user);
         if ($allowed === []) {
             return $rows->whereRaw('1 = 0');
@@ -175,7 +179,9 @@ class ClientAccess
     {
         abort_unless($this->allows($user, 'lots'), 403);
 
-        return Lot::query()->where('delegataire_id', $user->external_client_id);
+        return Lot::query()->where(fn ($query) => $query->where('delegataire_id', $user->external_client_id)
+            ->when($user->externalClient->kind === 'client', fn ($query) => $query
+                ->orWhereHas('appointments', fn (Builder $rows) => $this->lotRows($rows, $user))));
     }
 
     public function comments(User $user, Dossier $dossier): Builder

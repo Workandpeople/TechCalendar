@@ -2,12 +2,15 @@
 
 use App\Jobs\AssignGlobalPlusTechnicianJob;
 use App\Jobs\CreateGlobalPlusDemandJob;
+use App\Jobs\ExportDossierToGlobalPlus;
 use App\Models\Appointment;
+use App\Models\Dossier;
 use App\Models\ExternalDelegataire;
 use App\Models\Lot;
 use App\Models\LotAppointment;
 use App\Models\Service;
 use App\Models\User;
+use App\Services\GlobalPlus\DossierGlobalPlus;
 use App\Services\GlobalPlus\GlobalPlusAppointmentService;
 use App\Services\GlobalPlus\GlobalPlusAssignmentPendingException;
 use Illuminate\Contracts\Queue\Job;
@@ -111,6 +114,52 @@ beforeEach(function () {
 afterEach(function () {
     Http::assertNotSent(fn ($request) => $request->method() === 'GET'
         && (str_contains($request->url(), 'ListInterventions') || preg_match('#/api/(?:Demande|Intervention)/\d+(?:$|\?)#', $request->url())));
+});
+
+it('queues a native CRM export without creating a lot and records the actual Global Plus reference privately', function () {
+    config(['crm.v2_enabled' => true]);
+    Bus::fake([ExportDossierToGlobalPlus::class]);
+    $appointment = $this->row->appointment;
+    $dossier = Dossier::create(['reference' => 'TEST-GLOBAL-NATIVE', 'first_name' => 'Camille', 'last_name' => 'Martin',
+        'address' => '12 Rue Inspection', 'postal_code' => '60110', 'city' => 'Esches']);
+    $operation = $dossier->operations()->create(['service_id' => $appointment->service_id]);
+    $appointment->forceFill(['dossier_operation_id' => $operation->id, 'status' => Appointment::STATUS_SCHEDULED])->save();
+    $this->row->update(['appointment_id' => null]);
+    $this->remote['numeroIntervention'] = '1035-00017';
+    $route = fn (string $action) => route('v2.dossiers.global-plus.'.$action, [$dossier, $operation]);
+    $this->get(route('v2.dossiers.show', $dossier))->assertOk()->assertSee('data-dossier-global-plus', false);
+    $this->getJson($route('references'))->assertOk()->assertJsonPath('suggested_controller_id', 2198);
+    $this->postJson($route('store'), $this->payload)->assertAccepted()->assertJsonPath('status', 'creation_pending');
+    $this->postJson($route('store'), $this->payload)->assertUnprocessable();
+    $job = Bus::dispatched(ExportDossierToGlobalPlus::class)->sole();
+    $job->handle(app(DossierGlobalPlus::class));
+    $job->handle(app(DossierGlobalPlus::class));
+    $this->getJson($route('show'))->assertOk()->assertJsonPath('status', 'created')->assertJsonPath('reference', '1035-00017');
+    $comment = $dossier->comments()->sole();
+    expect($comment->body)->toContain('1035-00017')->and($comment->client_visible)->toBeFalse()
+        ->and($comment->delegataire_visible)->toBeFalse()->and(Lot::count())->toBe(1)->and(LotAppointment::count())->toBe(1);
+    expect(Http::recorded(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')))->toHaveCount(1);
+});
+
+it('confirms a failed lot export as manually added without any new source writes', function () {
+    $this->row->update(['global_plus_status' => 'creation_uncertain', 'global_plus_error_message' => 'Réponse incertaine']);
+    $this->patchJson(route('manager.lots.appointments.global-plus.update', $this->row), ['mark_added_manually' => true])
+        ->assertOk()->assertJsonPath('appointment.global_plus_status', 'added_manually')->assertJsonPath('appointment.global_plus_error_message', null);
+    $this->postJson(route('manager.lots.appointments.global-plus.store', $this->row), $this->payload)->assertUnprocessable();
+    Http::assertNothingSent();
+});
+
+it('allows completing a real Global Plus number when the API only returned a technical demand id', function () {
+    config(['crm.v2_enabled' => true]);
+    $dossier = Dossier::create(['reference' => 'TEST-GLOBAL-NUMERO', 'last_name' => 'Exemple', 'address' => 'Rue Test', 'city' => 'Paris']);
+    $operation = $dossier->operations()->create(['service_id' => $this->row->service_id]);
+    $operation->forceFill(['global_plus_export' => ['demand_id' => '5637', 'status' => 'created']])->save();
+    $route = route('v2.dossiers.global-plus.reference', [$dossier, $operation]);
+    $this->postJson($route, ['number' => '5637'])->assertUnprocessable()->assertJsonValidationErrors('number');
+    $this->postJson($route, ['number' => '#1035-00017'])->assertOk()->assertJsonPath('reference', '1035-00017');
+    $this->postJson($route, ['number' => '1035-00018'])->assertUnprocessable();
+    expect($dossier->comments()->sole()->client_visible)->toBeFalse();
+    Http::assertNothingSent();
 });
 
 it('matches by SIREN and sends beneficiary, inspection, client and reference to their distinct destinations', function () {

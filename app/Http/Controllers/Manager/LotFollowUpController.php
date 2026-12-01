@@ -3,15 +3,32 @@
 namespace App\Http\Controllers\Manager;
 
 use App\Http\Controllers\Controller;
+use App\Models\Dossier;
 use App\Models\LotAppointment;
 use App\Services\Crm\DossierStatusCatalog;
 use App\Services\Crm\LotFollowUp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
 final class LotFollowUpController extends Controller
 {
+    public function planningNotes(Request $request, LotAppointment $lotAppointment, LotFollowUp $followUp): JsonResponse
+    {
+        return response()->json($followUp->context($request->user(), $lotAppointment, notesOnly: true))->header('Cache-Control', 'no-store');
+    }
+
+    public function storePlanningNote(Request $request, LotAppointment $lotAppointment, LotFollowUp $followUp): JsonResponse
+    {
+        Gate::authorize('viewAny', Dossier::class);
+        $data = $request->validate(['row_version' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D'],
+            'comment' => ['required', 'string', 'min:3', 'max:2000'], 'status' => ['prohibited'],
+            'recall_date' => ['prohibited'], 'recall_time' => ['prohibited']]);
+
+        return response()->json($followUp->save($request->user(), $lotAppointment, $data, notesOnly: true));
+    }
+
     public function show(Request $request, LotAppointment $lotAppointment, LotFollowUp $followUp): JsonResponse
     {
         return response()->json($followUp->context($request->user(), $lotAppointment))->header('Cache-Control', 'no-store');

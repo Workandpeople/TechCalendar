@@ -296,11 +296,16 @@ it('keeps legacy reconciliation idempotent and never enables or creates login ac
     expect($service->run(true)['dossiers_a_rattacher'])->toBe(0)->and(ExternalDelegataire::count())->toBe(4);
 });
 
-it('persists a native client selected in the import modal without changing source filtering in V1', function () {
+it('requires a delegataire rather than a classic client when importing a lot in V2', function () {
     $service = Service::create(['name' => 'Import Test', 'type' => 'COFFRAC', 'average_duration_minutes' => 60]);
-    $this->actingAs($this->staff)->postJson(route('manager.lots.imports.store'), [
-        'type' => Lot::TYPE_FULL_CONTROL, 'service_id' => $service->id, 'delegataire_id' => $this->client->id,
+    $payload = [
+        'type' => Lot::TYPE_FULL_CONTROL, 'service_id' => $service->id,
         'received_at' => '2026-10-15', 'file' => UploadedFile::fake()->createWithContent('lot.csv', "REFERENCE;BENEFICIAIRE\n1;Exemple\n"),
-    ])->assertSuccessful();
-    expect(LotImportPreview::firstOrFail()->delegataire_id)->toBe($this->client->id);
+    ];
+    $this->actingAs($this->staff)->postJson(route('manager.lots.imports.store'), $payload + ['delegataire_id' => $this->client->id])
+        ->assertUnprocessable()->assertJsonValidationErrors('delegataire_id');
+    $this->postJson(route('manager.lots.imports.store'), $payload + ['delegataire' => $this->client->name])
+        ->assertUnprocessable()->assertJsonValidationErrors('delegataire_id');
+    $this->postJson(route('manager.lots.imports.store'), $payload + ['delegataire_id' => $this->other->id])->assertSuccessful();
+    expect(LotImportPreview::firstOrFail()->delegataire_id)->toBe($this->other->id);
 });

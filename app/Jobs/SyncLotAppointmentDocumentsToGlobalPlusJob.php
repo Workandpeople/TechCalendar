@@ -39,7 +39,8 @@ class SyncLotAppointmentDocumentsToGlobalPlusJob implements ShouldQueue
             ->with(['documents', 'lot'])
             ->find($this->lotAppointmentId);
 
-        if (! $lotAppointment || ! filled($lotAppointment->global_plus_demand_id)) {
+        if (! $lotAppointment || ! filled($lotAppointment->global_plus_demand_id)
+            || $lotAppointment->global_plus_status === GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY) {
             return;
         }
 
@@ -50,7 +51,8 @@ class SyncLotAppointmentDocumentsToGlobalPlusJob implements ShouldQueue
     {
         LotAppointment::query()
             ->whereKey($this->lotAppointmentId)
-            ->whereNotIn('global_plus_status', [GlobalPlusAppointmentService::STATUS_APPOINTMENT_PENDING, GlobalPlusAppointmentService::STATUS_APPOINTMENT_FAILED, GlobalPlusAppointmentService::STATUS_APPOINTMENT_SENT])
+            ->whereNotIn('global_plus_status', [GlobalPlusAppointmentService::STATUS_APPOINTMENT_PENDING, GlobalPlusAppointmentService::STATUS_APPOINTMENT_FAILED,
+                GlobalPlusAppointmentService::STATUS_APPOINTMENT_SENT, GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY])
             ->update([
                 'global_plus_status' => GlobalPlusAppointmentService::STATUS_DOCUMENTS_FAILED,
                 'global_plus_error_message' => $exception->getMessage(),
@@ -58,6 +60,7 @@ class SyncLotAppointmentDocumentsToGlobalPlusJob implements ShouldQueue
 
         LotAppointmentDocument::query()
             ->where('lot_appointment_id', $this->lotAppointmentId)
+            ->whereHas('lotAppointment', fn ($query) => $query->where('global_plus_status', '!=', GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY))
             ->update([
                 'global_plus_error_message' => $exception->getMessage(),
             ]);

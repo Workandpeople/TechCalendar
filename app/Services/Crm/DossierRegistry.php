@@ -213,7 +213,7 @@ class DossierRegistry
             'reference' => 'DOS-CLIENT-'.$actor->external_client_id.'-'.Str::upper($data['submission_id']),
             'client_id' => $actor->external_client_id,
             'client_contact' => DossierContacts::details($actor->externalClient),
-            'delegataire_id' => null, 'delegataire_contact' => [],
+            'delegataire_id' => $data['portal_delegataire_id'] ?? null,
         ]);
     }
 

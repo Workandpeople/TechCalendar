@@ -35,6 +35,7 @@
                 <a href="#{{ $id }}"><x-nav-icon :name="$icon" />{{ $label }}</a>
             @endforeach
             @can('update', $dossier)<a href="#email-dossier"><x-nav-icon name="mail" />Emails</a>@endcan
+            @can('update', $dossier)<a href="#global-plus"><x-nav-icon name="services" />Global+</a>@endcan
         </nav>
         <div class="gc-dossier-columns">
             <div class="gc-dossier-main" aria-label="Documents, commentaires et informations du dossier">
@@ -43,6 +44,7 @@
                 @include('crm.dossiers.detail.mail')
                 @if ($smsUnavailable === null)@include('crm.dossiers.detail.sms')@endif
                 @include('crm.dossiers.detail.information')
+                @can('update', $dossier) @include('crm.dossiers.detail.global-plus') @endcan
                 @include('crm.dossiers.detail.capcee')
             </div>
             <aside class="gc-dossier-side" aria-label="Suivi du dossier">

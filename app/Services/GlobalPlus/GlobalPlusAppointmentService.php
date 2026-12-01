@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Throwable;
 
@@ -40,6 +41,8 @@ class GlobalPlusAppointmentService
     public const STATUS_DOCUMENTS_SYNCED = 'documents_synced';
 
     public const STATUS_DOCUMENTS_FAILED = 'documents_failed';
+
+    public const STATUS_ADDED_MANUALLY = 'added_manually';
 
     private const ADDRESS_NAME_MAX_LENGTH = 50;
 
@@ -70,6 +73,34 @@ class GlobalPlusAppointmentService
     public static function isProcessing(LotAppointment $appointment): bool
     {
         return in_array($appointment->global_plus_status, [self::STATUS_CREATION_PENDING, self::STATUS_APPOINTMENT_PENDING], true);
+    }
+
+    public static function canMarkManual(LotAppointment $row): bool
+    {
+        return in_array($row->global_plus_status, [self::STATUS_FAILED, self::STATUS_CREATION_UNCERTAIN,
+            self::STATUS_APPOINTMENT_FAILED, self::STATUS_DOCUMENTS_FAILED], true);
+    }
+
+    public function markManual(LotAppointment $row, User $actor): void
+    {
+        $lock = Cache::lock('global_plus:lot_appointment:'.$row->id, 300);
+        if (! $lock->get()) {
+            throw ValidationException::withMessages(['global_plus' => 'Un traitement Global+ est en cours.']);
+        }
+        try {
+            DB::transaction(function () use ($row, $actor): void {
+                $locked = LotAppointment::query()->lockForUpdate()->findOrFail($row->id);
+                if (! self::canMarkManual($locked)) {
+                    throw ValidationException::withMessages(['global_plus' => 'Ce dossier ne peut pas être marqué comme ajouté à la main.']);
+                }
+                $locked->update(['added_to_global_plus' => true, 'global_plus_status' => self::STATUS_ADDED_MANUALLY,
+                    'global_plus_error_message' => null, 'global_plus_payload' => [...($locked->global_plus_payload ?? []),
+                        'manual_confirmation' => ['actor_id' => $actor->id, 'at' => now()->toIso8601String(), 'previous_status' => $locked->global_plus_status]]]);
+            }, 3);
+            $row->refresh();
+        } finally {
+            $lock->release();
+        }
     }
 
     public function queueDemand(LotAppointment $appointment, array $payload, ?User $actor = null): LotAppointment
@@ -273,7 +304,8 @@ class GlobalPlusAppointmentService
         ]);
 
         try {
-            $demandId = $this->client->createDemand($demandPayload);
+            $receipt = $this->client->createDemandReceipt($demandPayload);
+            $demandId = $receipt['id'];
         } catch (Throwable $exception) {
             $lotAppointment->update([
                 'global_plus_status' => $exception instanceof GlobalPlusApiException && in_array($exception->statusCode(), [400, 401, 403, 404, 422], true)
@@ -314,6 +346,10 @@ class GlobalPlusAppointmentService
             'global_plus_synced_at' => $now,
             'global_plus_error_message' => null,
         ]);
+        if (config('crm.v2_enabled') && $receipt['reference']) {
+            GlobalPlusDossierReference::record($lotAppointment->appointment?->dossierOperation ?? $lotAppointment->crmOperation,
+                $receipt['reference'], $demandId, $actor?->id);
+        }
         Log::channel('global_plus')->info('Global+ : dossier créé, affectation en attente.', [
             'workflow_id' => data_get($lotAppointment->global_plus_payload, 'workflow.id'),
             'lot_appointment_id' => $lotAppointment->id, 'demand_id' => $demandId,
@@ -346,6 +382,10 @@ class GlobalPlusAppointmentService
         Log::channel('global_plus')->info('Global+ : tentative d’affectation démarrée.', $diagnostic);
         try {
             $remote = $this->resolveIntervention($lotAppointment, $diagnostic);
+            if (config('crm.v2_enabled') && ($number = GlobalPlusDossierReference::extract($remote))) {
+                GlobalPlusDossierReference::record($lotAppointment->appointment?->dossierOperation ?? $lotAppointment->crmOperation,
+                    $number, (string) $lotAppointment->global_plus_demand_id, data_get($lotAppointment->global_plus_payload, 'actor_id'));
+            }
             $interventionId = (string) $remote['id'];
             // ByDemande scopes the intervention to this demand, including when only its ID is returned.
             $lotAppointment->update(['global_plus_intervention_id' => $interventionId]);
@@ -426,7 +466,7 @@ class GlobalPlusAppointmentService
         }
     }
 
-    private function resolveIntervention(LotAppointment $appointment, array &$diagnostic, string $source = 'list'): array
+    public function resolveIntervention(LotAppointment $appointment, array &$diagnostic, string $source = 'list'): array
     {
         $storedId = trim((string) $appointment->global_plus_intervention_id);
         $demandId = (string) $appointment->global_plus_demand_id;
@@ -451,6 +491,34 @@ class GlobalPlusAppointmentService
         return collect($listed)->first(fn ($item) => is_array($item)
             && (string) ($item['id'] ?? '') === $candidates[0]
             && (blank($item['idDemande'] ?? null) || (string) $item['idDemande'] === $demandId));
+    }
+
+    public function patchAndVerify(LotAppointment $projection, string $interventionId, int $controllerId): bool
+    {
+        $startsAt = $projection->appointment?->starts_at?->format('Y-m-d\TH:i:s');
+        $endsAt = $projection->appointment?->ends_at?->format('Y-m-d\TH:i:s');
+        if (! $startsAt || ! $endsAt) {
+            throw new RuntimeException('Le rendez-vous local doit avoir un début et une fin.');
+        }
+        $this->controllerId(['controller_id' => $controllerId]);
+        $this->client->patchIntervention($interventionId, [
+            ['op' => 'replace', 'path' => '/idControleur', 'value' => $controllerId],
+            ['op' => 'replace', 'path' => '/dateIntervention', 'value' => $startsAt],
+            ['op' => 'replace', 'path' => '/dateInterventionEnd', 'value' => $endsAt],
+        ]);
+        $diagnostic = [];
+        $projection->global_plus_intervention_id = $interventionId;
+        $remote = $this->resolveIntervention($projection, $diagnostic, 'verification');
+        $matches = [
+            array_key_exists('idControleur', $remote) ? (string) $remote['idControleur'] === (string) $controllerId : null,
+            array_key_exists('dateIntervention', $remote) ? $this->sameAppointmentTime($remote['dateIntervention'], $startsAt) : null,
+            array_key_exists('dateInterventionEnd', $remote) ? $this->sameAppointmentTime($remote['dateInterventionEnd'], $endsAt) : null,
+        ];
+        if (in_array(false, $matches, true)) {
+            throw new GlobalPlusAssignmentPendingException('Global+ n’a pas confirmé le technicien et les horaires sélectionnés.');
+        }
+
+        return ! in_array(null, $matches, true);
     }
 
     private function interventionCandidates(array $items, string $demandId, array &$diagnostic, string $source): array
@@ -510,6 +578,9 @@ class GlobalPlusAppointmentService
 
     public function syncDocuments(LotAppointment $lotAppointment): LotAppointment
     {
+        if ($lotAppointment->global_plus_status === self::STATUS_ADDED_MANUALLY) {
+            throw new RuntimeException('Ce dossier est géré à la main dans Global+.');
+        }
         $lotAppointment->loadMissing(['documents', 'lot']);
         $demandId = trim((string) $lotAppointment->global_plus_demand_id);
 
@@ -520,10 +591,17 @@ class GlobalPlusAppointmentService
         $files = $this->documentsPayload($lotAppointment);
 
         return $this->withDemandFilesLock($demandId, function () use ($lotAppointment, $demandId, $files): LotAppointment {
+            $lotAppointment->refresh();
+            if ($lotAppointment->global_plus_status === self::STATUS_ADDED_MANUALLY) {
+                throw new RuntimeException('Ce dossier est géré à la main dans Global+.');
+            }
             try {
                 $response = $this->client->replaceDemandFiles($demandId, $files);
             } catch (Throwable $exception) {
                 $lotAppointment->refresh();
+                if ($lotAppointment->global_plus_status === self::STATUS_ADDED_MANUALLY) {
+                    throw $exception;
+                }
                 $assignmentPending = in_array($lotAppointment->global_plus_status, [self::STATUS_APPOINTMENT_FAILED, self::STATUS_APPOINTMENT_PENDING, self::STATUS_APPOINTMENT_SENT], true);
                 $lotAppointment->update([
                     'global_plus_status' => $assignmentPending ? $lotAppointment->global_plus_status : self::STATUS_DOCUMENTS_FAILED,
@@ -538,6 +616,9 @@ class GlobalPlusAppointmentService
             }
 
             $lotAppointment->refresh();
+            if ($lotAppointment->global_plus_status === self::STATUS_ADDED_MANUALLY) {
+                return $lotAppointment;
+            }
             $assignmentPending = in_array($lotAppointment->global_plus_status, [self::STATUS_APPOINTMENT_FAILED, self::STATUS_APPOINTMENT_PENDING, self::STATUS_APPOINTMENT_SENT], true);
             $lotAppointment->update([
                 'global_plus_status' => $assignmentPending ? $lotAppointment->global_plus_status : self::STATUS_DOCUMENTS_SYNCED,
@@ -563,7 +644,7 @@ class GlobalPlusAppointmentService
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
-    private function demandPayload(LotAppointment $lotAppointment, array $payload): array
+    public function demandPayload(LotAppointment $lotAppointment, array $payload): array
     {
         $appointment = $lotAppointment->appointment;
 
@@ -805,7 +886,7 @@ class GlobalPlusAppointmentService
     /**
      * @return array<int, array{fileName:string,fileContent:string,category:string}>
      */
-    private function documentsPayload(LotAppointment $lotAppointment): array
+    public function documentsPayload(LotAppointment $lotAppointment): array
     {
         $lotAppointment->loadMissing('documents');
 
@@ -911,8 +992,15 @@ class GlobalPlusAppointmentService
         }
 
         $lotAppointment->loadMissing('appointment');
+        if (config('crm.v2_enabled')) {
+            $operation = $lotAppointment->appointment?->dossierOperation ?? $lotAppointment->crmOperation;
+            $state = $operation?->global_plus_export ?? [];
+            if (filled($state['demand_id'] ?? null) || in_array($state['status'] ?? null, [self::STATUS_CREATION_PENDING, self::STATUS_CREATION_UNCERTAIN], true)) {
+                throw new RuntimeException('Un envoi hors lot existe déjà pour cette fiche. Vérifiez le dossier dans Global+.');
+            }
+        }
 
-        if (filled($lotAppointment->global_plus_demand_id)) {
+        if (filled($lotAppointment->global_plus_demand_id) || $lotAppointment->global_plus_status === self::STATUS_ADDED_MANUALLY) {
             throw new RuntimeException('Ce dossier existe déjà dans Global+.');
         }
 

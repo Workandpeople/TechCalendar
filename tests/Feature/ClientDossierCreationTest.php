@@ -87,6 +87,21 @@ it('creates a dossier with one fiche in prise de RDV for its own client', functi
         ->assertViewHas('dossiers', fn ($rows) => $rows->total() === 1 && $rows->first()->id === $dossier->id);
 });
 
+it('lets a client select an active delegataire without exposing the client directory', function () {
+    $delegataire = ExternalDelegataire::create(['source' => 'native', 'external_id' => 'DEL-TEST', 'kind' => 'delegataire',
+        'name' => 'Délégataire sélectionnable', 'is_active' => true, 'email' => 'delegataire-secret@example.test']);
+    $inactive = ExternalDelegataire::create(['source' => 'native', 'external_id' => 'DEL-INACTIVE', 'kind' => 'delegataire',
+        'name' => 'Délégataire désactivé test', 'is_active' => false]);
+    $this->actingAs($this->client)->get(route('client.dossiers.create'))->assertOk()
+        ->assertSee($delegataire->name)->assertDontSee($delegataire->email)->assertDontSee($inactive->name);
+    foreach ([$inactive->id, $this->organisation->id] as $notAllowed) {
+        $this->postJson(route('client.dossiers.store'), [...$this->data, 'portal_delegataire_id' => $notAllowed])
+            ->assertUnprocessable()->assertJsonValidationErrors('portal_delegataire_id');
+    }
+    $this->post(route('client.dossiers.store'), [...$this->data, 'portal_delegataire_id' => $delegataire->id])->assertSessionHasNoErrors();
+    expect(Dossier::sole()->delegataire_id)->toBe($delegataire->id);
+});
+
 it('cannot override assignment state authorship billing or private metadata with extra fields', function () {
     $manager = User::factory()->create(['role' => 0]);
     $dossier = app(DossierRegistry::class)->createForClient($this->client, [

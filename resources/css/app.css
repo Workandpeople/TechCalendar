@@ -88,6 +88,8 @@ html.sidebar-hidden .app-sidebar {
     .gc-booking-request-service-name { display: block; font-size: .75rem; font-weight: 600; }
     .gc-booking-request-gps { display: block; margin-top: .25rem; font-size: .6875rem; color: #b45309; }
     .gc-booking-request-actions { grid-area: actions; display: flex; align-items: center; justify-content: flex-end; justify-self: end; flex-wrap: wrap; gap: .4rem; width: 100%; max-width: 18rem; overflow-wrap: anywhere; }
+    .gc-booking-lot-row { grid-template-areas: 'client' 'location' 'phone' 'service' 'state' 'actions'; }
+    .gc-booking-lot-state { grid-area: state; display: flex; align-items: flex-start; flex-wrap: wrap; gap: .4rem; }
     .gc-booking-request-action { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 34px; padding: .4rem .65rem; border: 1px solid #d5e1ed; border-radius: .5rem; background: white; color: #36536c; font-size: .75rem; font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; }
     .gc-booking-request-action-primary { border-color: #b4ded8; background: #e7f6f3; color: #086c62; }
     .gc-booking-request-action-warning { border-color: #f1d7a4; background: #fff8e9; color: #8a570d; }
@@ -100,12 +102,15 @@ html.sidebar-hidden .app-sidebar {
     @media (pointer: coarse) { .gc-booking-request-action { min-height: 44px; } .gc-booking-request-action-icon { width: 44px; } }
     @container (min-width: 30rem) {
         .gc-booking-request-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'client phone' 'location location' 'service actions'; }
+        .gc-booking-lot-row { grid-template-areas: 'client phone' 'location location' 'service actions' 'state actions'; }
     }
     @container (min-width: 48rem) {
         .gc-booking-request-row { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.3fr) auto; grid-template-areas: 'client location phone' 'service service actions'; }
+        .gc-booking-lot-row { grid-template-areas: 'client location phone' 'service state actions'; }
     }
     @container (min-width: 56rem) {
         .gc-booking-request-row { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(7rem, .8fr) minmax(0, 1.1fr) auto; grid-template-areas: 'client location phone service actions'; }
+        .gc-booking-lot-row { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(6rem, .7fr) minmax(0, 1fr) minmax(6rem, .8fr) auto; grid-template-areas: 'client location phone service state actions'; }
     }
     .gc-booking-summary { padding: 0; overflow: hidden; border-top: 3px solid #2459a8; }
     .gc-booking-summary[hidden] { display: none; }
@@ -990,6 +995,15 @@ html.sidebar-hidden .app-sidebar {
         overflow: hidden;
         padding: 0;
         border-radius: 1.5rem;
+    }
+
+    .gc-embedded-workspace #app-sidebar, .gc-embedded-workspace .gc-workspace-topbar {
+        display: none;
+    }
+
+    .gc-documents-modal-panel.gc-lot-documents-wide {
+        width: min(112rem, calc(100vw - 1rem));
+        max-width: min(112rem, calc(100vw - 1rem));
     }
 
     .gc-document-dropzone {

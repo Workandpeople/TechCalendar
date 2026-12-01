@@ -39,6 +39,10 @@ function uploadHarness(states = ['report'], canReview = true) {
             if (selector === '[name="audience"]:checked') return { value: this.audience };
             return nodes[selector];
         },
+        querySelectorAll(selector) {
+            if (selector !== '[name="audience"]') return [];
+            return ['internal', 'client', 'shared'].map(value => ({ value, set checked(checked) { if (checked) form.audience = value; } }));
+        },
         addEventListener(name, handler) { handlers[name] = handler; },
     };
     return { form, nodes, operation, appointment, handlers, name, reportInput };
@@ -115,11 +119,15 @@ test('blocks an impossible keyboard submission and allows a valid report after s
     ui.handlers.submit({ preventDefault() { prevented = true; } });
     assert.equal(prevented, true);
     ui.form.type = 'report';
-    ui.handlers.change({ target: { name: 'document_type' } });
+    ui.handlers.change({ target: { name: 'document_type', value: 'report' } });
+    assert.equal(ui.form.audience, 'shared');
     prevented = false;
     ui.handlers.submit({ preventDefault() { prevented = true; } });
     assert.equal(prevented, false);
     assert.equal(ui.nodes['[type="submit"]'].disabled, false);
+    ui.form.type = 'visit';
+    ui.handlers.change({ target: { name: 'document_type', value: 'visit' } });
+    assert.equal(ui.form.audience, 'client');
 });
 
 function response(mime = 'application/pdf', disposition = 'inline; filename="report.pdf"', extra = {}) {

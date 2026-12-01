@@ -31,6 +31,13 @@ export function renderBookingCounts(root, counts) {
         badge.setAttribute('aria-label', label);
         badge.title = title;
     });
+    root.querySelectorAll('[data-booking-source-count]').forEach(badge => {
+        const count = counts.sources[badge.dataset.bookingSourceCount];
+        badge.textContent = count === null ? '?' : String(count);
+        badge.title = count === null ? 'Décompte indisponible' : `${count} RDV à prendre`;
+        badge.setAttribute('aria-label', badge.title);
+        badge.classList.remove('hidden');
+    });
     refreshPlanningSectionCounts(root);
     return true;
 }

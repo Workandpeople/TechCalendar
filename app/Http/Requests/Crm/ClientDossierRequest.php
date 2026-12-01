@@ -22,6 +22,8 @@ class ClientDossierRequest extends DossierRequest
             }
         }
         $rules['submission_id'] = ['required', 'uuid'];
+        $rules['portal_delegataire_id'] = ['nullable', 'integer', Rule::exists('external_delegataires', 'id')
+            ->where('kind', 'delegataire')->where('is_active', true)];
         $rules['service_ids.*'] = ['required', 'integer', 'distinct', Rule::exists('services', 'id')->whereNull('retired_at')];
 
         return $rules;

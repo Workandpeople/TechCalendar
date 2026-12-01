@@ -473,7 +473,7 @@ it('loads current presentations in a bounded number of queries for a whole page'
         foreach ($appointments as $appointment) {
             $service->presentation($appointment);
         }
-        expect(count(DB::getQueryLog()))->toBeLessThanOrEqual(7);
+        expect(count(DB::getQueryLog()))->toBeLessThanOrEqual(9);
     } finally {
         DB::disableQueryLog();
     }

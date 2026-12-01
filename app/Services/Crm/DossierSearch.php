@@ -12,7 +12,7 @@ final class DossierSearch
     ];
 
     public const EXTERNAL_FIELDS = [
-        'reference', 'company_name', 'last_name', 'first_name', 'legacy_label',
+        'reference', 'legacy_reference', 'company_name', 'last_name', 'first_name', 'legacy_label',
         'legacy_lot_name', 'address', 'postal_code', 'city',
     ];
 

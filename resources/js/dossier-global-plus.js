@@ -1,0 +1,116 @@
+const statuses = {
+    creation_pending: 'Création en cours', creation_uncertain: 'Création à vérifier dans Global+ avant tout nouvel envoi',
+    appointment_pending: 'Affectation en cours', appointment_failed: 'Dossier créé, affectation à reprendre',
+    appointment_sent: 'Affectation envoyée, non vérifiée', created: 'Créé dans Global+',
+    documents_pending: 'Synchronisation des documents en cours', documents_synced: 'Documents synchronisés',
+    documents_failed: 'Erreur de synchronisation des documents', failed: 'Création en erreur', added_manually: 'Ajouté à la main',
+};
+
+async function request(url, csrf, method = 'GET', body) {
+    const response = await fetch(url, { method, cache: 'no-store', credentials: 'same-origin', headers: {
+        Accept: 'application/json', 'X-CSRF-TOKEN': csrf, ...(body ? { 'Content-Type': 'application/json' } : {}),
+    }, body: body ? JSON.stringify(body) : undefined });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result) throw new Error(result?.message || 'Global+ indisponible.');
+    return result;
+}
+
+export function initDossierGlobalPlus(root = document) {
+    const csrf = root.querySelector('meta[name="csrf-token"]')?.content;
+    root.querySelectorAll('[data-dossier-global-plus]').forEach(panel => {
+        const status = panel.querySelector('[data-global-plus-status]');
+        const prepare = panel.querySelector('[data-global-plus-prepare]');
+        const documents = panel.querySelector('[data-global-plus-documents]');
+        const form = panel.querySelector('[data-global-plus-form]');
+        const referenceForm = panel.querySelector('[data-global-plus-reference-form]');
+        const creation = form.querySelector('[data-global-plus-creation]');
+        const submit = form.querySelector('[data-global-plus-submit]');
+        const fields = form.elements;
+        const installerDetails = form.querySelector('[data-global-plus-installer]');
+        let current, timer, checks = 0, loading = false;
+        const message = value => { status.textContent = value; };
+        const showError = error => message(error.message || 'Global+ indisponible.');
+        const fill = (name, data, selected, key = 'id') => {
+            const select = fields.namedItem(name);
+            select.replaceChildren(new Option('Sélectionner', ''));
+            (data || []).forEach(item => {
+                if (!item[key]) return;
+                const option = new Option(item.label || item.name || String(item[key]), item[key], false, String(item[key]) === String(selected));
+                option.disabled = Boolean(item.blocked || item.active === false);
+                select.add(option);
+            });
+        };
+        const render = value => {
+            window.clearTimeout(timer);
+            current = value;
+            message([statuses[value.status] || (value.can_send ? 'Prêt à envoyer' : 'Pas de rendez-vous physique à envoyer'), value.reference, value.error].filter(Boolean).join(' · '));
+            prepare.hidden = !value.can_send;
+            prepare.textContent = value.demand_id ? 'Reprendre l’affectation' : 'Préparer l’envoi';
+            documents.hidden = !value.can_sync;
+            referenceForm.hidden = !(value.demand_id && !value.reference && !value.pending);
+            if (!value.can_send) form.hidden = true;
+            if (panel.open && value.pending && checks < 48) timer = window.setTimeout(sync, 5000);
+        };
+        const sync = async () => {
+            if (!panel.open || loading) return;
+            loading = true;
+            try { checks++; render(await request(panel.dataset.statusUrl, csrf)); }
+            catch (error) { showError(error); }
+            finally { loading = false; }
+        };
+        panel.addEventListener('toggle', () => {
+            window.clearTimeout(timer);
+            if (panel.open) { checks = 0; void sync(); }
+        });
+        panel.querySelector('[data-global-plus-refresh]').addEventListener('click', () => { checks = 0; void sync(); });
+        fields.namedItem('installer_address_id').addEventListener('change', event => { installerDetails.hidden = Boolean(event.target.value); });
+        prepare.addEventListener('click', async () => {
+            prepare.disabled = true;
+            try {
+                const refs = await request(panel.dataset.referencesUrl, csrf);
+                if (!refs.configured) throw new Error(refs.message || 'Global+ non configuré.');
+                fill('controller_id', refs.controllers, refs.suggested_controller_id);
+                fill('version_formulaire_id', refs.intervention_versions, refs.suggested_version_formulaire_id, 'version_formulaire_id');
+                fill('client_address_id', refs.clients, refs.suggested_client_address_id, 'address_id');
+                fill('installer_address_id', refs.installers, refs.suggested_installer_address_id, 'address_id');
+                installerDetails.hidden = Boolean(fields.namedItem('installer_address_id').value);
+                for (const [field, value] of Object.entries({ installer_name: refs.installer_name, installer_siren: refs.installer_siren,
+                    title: refs.default_title, sub_title: refs.default_sub_title })) fields.namedItem(field).value = value ?? '';
+                creation.hidden = creation.disabled = Boolean(current?.demand_id);
+                form.hidden = false;
+            } catch (error) { showError(error); }
+            finally { prepare.disabled = false; }
+        });
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (submit.disabled || !window.confirm('Confirmer cet envoi dans Global+ ?')) return;
+            submit.disabled = true;
+            try {
+                const payload = Object.fromEntries([...new FormData(form)].filter(([, value]) => value !== ''));
+                checks = 0;
+                render(await request(panel.dataset.storeUrl, csrf, 'POST', payload));
+                form.hidden = true;
+            } catch (error) { showError(error); }
+            finally { submit.disabled = false; }
+        });
+        documents.addEventListener('click', async () => {
+            if (!window.confirm('Remplacer les documents du dossier dans Global+ par les pièces du CRM ?')) return;
+            documents.disabled = true;
+            try { checks = 0; render(await request(panel.dataset.documentsUrl, csrf, 'PUT')); }
+            catch (error) { showError(error); }
+            finally { documents.disabled = false; }
+        });
+        referenceForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            const button = referenceForm.querySelector('button');
+            if (button.disabled) return;
+            button.disabled = true;
+            try {
+                const number = referenceForm.elements.namedItem('number').value.trim();
+                render(await request(panel.dataset.referenceUrl, csrf, 'POST', { number }));
+                referenceForm.reset();
+            } catch (error) { showError(error); }
+            finally { button.disabled = false; }
+        });
+    });
+}

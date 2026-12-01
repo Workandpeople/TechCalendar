@@ -13,6 +13,8 @@ class DossierOperation extends Model
 {
     protected $fillable = ['service_id', 'source', 'source_reference'];
 
+    protected $hidden = ['global_plus_export'];
+
     protected static function booted(): void
     {
         static::updating(function (self $operation): void {
@@ -25,7 +27,7 @@ class DossierOperation extends Model
 
     protected function casts(): array
     {
-        return ['inspected_on' => 'date', 'control_submitted_at' => 'datetime', 'control_validated_at' => 'datetime'];
+        return ['inspected_on' => 'date', 'control_submitted_at' => 'datetime', 'control_validated_at' => 'datetime', 'global_plus_export' => 'array'];
     }
 
     public function reportDocument(): BelongsTo

@@ -163,6 +163,11 @@ class GlobalPlusClient
 
     public function createDemand(array $payload): string
     {
+        return $this->createDemandReceipt($payload)['id'];
+    }
+
+    public function createDemandReceipt(array $payload): array
+    {
         $responsePayload = $this->post('Demande', $payload);
         $demandId = $this->extractId($responsePayload);
 
@@ -170,7 +175,7 @@ class GlobalPlusClient
             throw new GlobalPlusApiException('Global+ a créé le dossier, mais la réponse ne contient pas d’identifiant exploitable.');
         }
 
-        return $demandId;
+        return ['id' => $demandId, 'reference' => GlobalPlusDossierReference::extract($responsePayload)];
     }
 
     /**

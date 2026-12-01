@@ -29,6 +29,7 @@ class TechnicianIncidentInbox
     {
         Gate::forUser($actor)->authorize('viewAny', TechnicianIncident::class);
         $query = TechnicianIncident::query()->with(['dossier.client:id,name', 'dossier.delegataire:id,name',
+            'appointment.lotAppointments:id,appointment_id,lot_id', 'appointment.dossierOperation.lotAppointments:id,dossier_operation_id,lot_id',
             'technician:id,first_name,last_name', 'document', 'handler:id,first_name,last_name',
             'billingReviewer:id,first_name,last_name']);
         if (filled($filters['source'] ?? null)) {

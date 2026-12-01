@@ -149,6 +149,7 @@ export function createLotWorkspace(root = document, browser = window) {
         for (const [name, label, type] of [['status', 'État du dossier', 'select'], ['comment', 'Commentaire de suivi / client NRP', 'textarea'],
             ['recall_date', 'Date de rappel', 'date'], ['recall_time', 'Heure de rappel (Paris)', 'time']]) {
             const wrapper = element('div');
+            wrapper.hidden = Boolean(row.notes_only && name !== 'comment');
             const caption = element('label', label, 'gc-label block');
             const input = element(type === 'select' || type === 'textarea' ? type : 'input', '', 'gc-input mt-1');
             input.id = `${container.id}-${name}`; caption.htmlFor = input.id;
@@ -156,7 +157,8 @@ export function createLotWorkspace(root = document, browser = window) {
             if (type === 'textarea') { input.maxLength = 2000; input.rows = 3; }
             wrapper.append(caption, input); fields.append(wrapper);
         }
-        fields.append(element('p', 'Pour un retour automatique en prise de RDV à l’échéance, choisissez « Problème rendez-vous » et renseignez le rappel. Les commentaires restent internes.', 'text-xs text-slate-600'));
+        fields.append(element('p', row.notes_only ? 'Le commentaire reste interne. Il sera repris dans la fiche CRM au placement.'
+            : 'Pour un retour automatique en prise de RDV à l’échéance, choisissez « Problème rendez-vous » et renseignez le rappel. Les commentaires restent internes.', 'text-xs text-slate-600'));
         const save = element('button', 'Enregistrer le suivi', 'gc-btn-primary w-full justify-center'); save.type = 'submit'; fields.append(save);
         const feedback = element('p', '', 'text-sm'); feedback.setAttribute('role', 'status');
         const history = element('div', '', 'mt-4 space-y-2');
@@ -169,11 +171,11 @@ export function createLotWorkspace(root = document, browser = window) {
             if (!payload.comment && !payload.status) { feedback.textContent = 'Renseignez un commentaire ou choisissez un nouvel état.'; return; }
             state.saving = true; fields.disabled = true; feedback.textContent = 'Enregistrement…';
             try {
-                const context = await request(row.follow_up_url, payload);
+                const context = await request(row.follow_up_url, row.notes_only ? { row_version: payload.row_version, comment: payload.comment } : payload);
                 if (panels.get(container) !== state) return;
                 state.context = context; form.reset(); renderContext(state); feedback.textContent = 'Suivi enregistré.';
             } catch (error) { if (panels.get(container) === state) feedback.textContent = error.message; }
-            finally { state.saving = false; fields.disabled = false; }
+            finally { state.saving = false; fields.disabled = Boolean(state.context?.read_only); }
         });
         load(state);
     }

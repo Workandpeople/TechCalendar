@@ -86,7 +86,7 @@ class LotAppointment extends Model
             self::STATUS_PENDING => 'A placer',
             self::STATUS_NEEDS_REVIEW => 'A verifier',
             self::STATUS_NOT_PLACED => 'Ne pas placer',
-            self::STATUS_PLACED => 'Place',
+            self::STATUS_PLACED => 'Placé',
             self::STATUS_CONTACT_PROCESSED => 'Traité par téléphone',
         ];
     }
@@ -148,6 +148,7 @@ class LotAppointment extends Model
     {
         return [
             'dossier_operation_id' => 'integer',
+            'tracking_access_enabled' => 'boolean',
             'row_number' => 'integer',
             'latitude' => 'float',
             'longitude' => 'float',

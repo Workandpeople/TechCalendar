@@ -402,6 +402,9 @@
                             @foreach (['crm' => 'RDV Cofrac', 'lot' => 'RDV lots', ... (config('crm.v2_enabled') ? ['mymar' => 'RDV MAR'] : [])] as $sourceMode => $sourceLabel)
                                 <button id="booking-source-tab-{{ $sourceMode }}" type="button" role="tab" data-booking-source="{{ $sourceMode }}" aria-selected="{{ $sourceMode === 'crm' ? 'true' : 'false' }}" aria-controls="booking-{{ $sourceMode }}-source" tabindex="{{ $sourceMode === 'crm' ? '0' : '-1' }}" class="rounded-lg px-3 py-2 text-sm font-semibold transition" style="background:{{ $sourceMode === 'crm' ? 'var(--gc-primary)' : 'transparent' }};color:{{ $sourceMode === 'crm' ? '#fff' : 'var(--gc-text)' }};">
                                     {{ $sourceLabel }}
+                                    @if (config('crm.v2_enabled'))
+                                        <span data-booking-source-count="{{ ['crm' => 'cofrac', 'lot' => 'lots', 'mymar' => 'mar'][$sourceMode] }}" class="ml-1 hidden rounded-full bg-red-700 px-2 py-0.5 text-xs font-bold text-white"></span>
+                                    @endif
                                 </button>
                             @endforeach
                         </div>
@@ -512,10 +515,14 @@
             </div>
 
             <div id="booking-lot-source" class="hidden space-y-3" role="tabpanel" aria-labelledby="booking-source-tab-lot" hidden>
+                <form action="{{ route('planner.book') }}" method="GET" class="flex flex-wrap items-end gap-2">
+                    <label class="min-w-0 flex-1"><span class="gc-label">Rechercher un lot à planifier</span><input type="search" class="gc-input" name="lot_q" maxlength="120" value="{{ request('lot_q') }}" placeholder="Nom du lot"></label>
+                    <button class="gc-btn-secondary">Rechercher</button>
+                    @if (filled(request('lot_q')))<a class="gc-link" href="{{ route('planner.book', ['lot_page' => 1]) }}">Effacer</a>@endif
+                </form>
                 @forelse ($lotRequests as $lot)
                     @php
                         $lotAutoCompletion = $lot['auto_completion'] ?? [];
-                        $lotGeneralCompletionPercentage = (int) max(0, min(100, round((float) ($lotAutoCompletion['percentage'] ?? 0))));
                         $lotProgressItems = [];
                         $lotProgressBuilder = function (string $channel, string $label, string $color, int $fallbackCompleted) use ($lot, $lotAutoCompletion): array {
                             $channelCompletion = $lotAutoCompletion[$channel] ?? [];
@@ -542,6 +549,9 @@
                         if ($lot['supports_contact']) {
                             $lotProgressItems[] = $lotProgressBuilder('contact', 'RDV téléphoniques', '#0369a1', (int) $lot['contact_processed_count']);
                         }
+                        $lotTargetCount = array_sum(array_column($lotProgressItems, 'target_count'));
+                        $lotCompletedCount = array_sum(array_map(fn ($item) => min($item['target_count'], $item['completed_count']), $lotProgressItems));
+                        $lotGeneralCompletionPercentage = $lotTargetCount > 0 ? (int) round($lotCompletedCount * 100 / $lotTargetCount) : 0;
 
                         $lotFilterDepartments = collect($lot['appointments'])
                             ->pluck('department_code')
@@ -565,7 +575,7 @@
                                 </p>
                                 <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style="color:var(--gc-text-soft);">
                                     <span>{{ $lot['appointments_count'] }} dossier(s)</span>
-                                    <span>{{ $lot['completed_target_count'] }} / {{ $lot['target_count'] }} objectif</span>
+                                    <span>{{ $lotCompletedCount }} / {{ $lotTargetCount }} objectif</span>
                                     <span>{{ $lot['placeable_count'] }} à traiter</span>
                                 </div>
                             </div>
@@ -611,6 +621,24 @@
                         </summary>
 
                         <div class="border-t" style="border-color:var(--gc-border);">
+                            @if ((auth()->user()->admin || auth()->user()->role === 0) && count($lotProgressItems))
+                                <details class="mx-4 mt-4 max-w-xl rounded-lg border border-slate-200 p-3">
+                                    <summary class="cursor-pointer text-sm font-semibold">Modifier les objectifs du lot</summary>
+                                    <form method="POST" action="{{ route('manager.lots.appointment-targets.update', $lot['id']) }}" class="mt-3 flex flex-wrap items-end gap-3">
+                                        @csrf @method('PATCH')
+                                        @foreach (['physical' => 'RDV physiques', 'contact' => 'Contacts'] as $channel => $label)
+                                            @php
+                                                $target = $lot['appointment_targets'][$channel];
+                                            @endphp
+                                            @if ($target['enabled'])
+                                                <label class="flex-1"><span class="gc-label">{{ $label }}</span><input type="number" class="gc-input" min="0" max="100000" name="{{ $channel }}_appointment_target_count"
+                                                    value="{{ $target['is_manual'] ? $target['target_count'] : '' }}" placeholder="{{ $target['default_target_count'] }}"></label>
+                                            @endif
+                                        @endforeach
+                                        <button class="gc-btn-secondary">Enregistrer</button>
+                                    </form>
+                                </details>
+                            @endif
                             <div class="border-b p-4" style="border-color:var(--gc-border);background:var(--gc-panel-muted);">
                                 <div class="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_160px_190px_190px_auto] xl:items-end">
                                     <label class="block">
@@ -647,6 +675,7 @@
                                         >
                                             <option value="pending">À placer</option>
                                             <option value="placed">RDV placé</option>
+                                            @if (config('crm.v2_enabled'))<option value="problem">Problème RDV</option>@endif
                                             <option value="contact_processed">Contact traité</option>
                                         </select>
                                     </label>
@@ -714,12 +743,13 @@
                                     ])));
                                 @endphp
                                 <article
-                                    class="lot-appointment-row gc-booking-request-row"
-                                    style="border-color:{{ $isPlaced ? '#bbf7d0' : ($isContactProcessed ? '#bae6fd' : 'var(--gc-border)') }};background:{{ $isPlaced ? '#f0fdf4' : ($isContactProcessed ? '#f0f9ff' : '#ffffff') }};"
+                                    class="lot-appointment-row gc-booking-request-row {{ config('crm.v2_enabled') ? 'gc-booking-lot-row' : '' }}"
+                                    style="border-color:{{ $isPlaced ? '#fde68a' : ($isContactProcessed ? '#bae6fd' : 'var(--gc-border)') }};background:{{ ($appointment['dossier_status']['key'] ?? null) === 'problem' ? '#ffedd5' : ($isPlaced ? '#fefce8' : ($isContactProcessed ? '#f0f9ff' : '#ffffff')) }};"
                                     data-lot-appointment-row="{{ $appointment['id'] }}"
                                     data-lot-filter-search="{{ str($lotAppointmentSearchText)->lower() }}"
                                     data-lot-filter-department="{{ $appointment['department_code'] }}"
                                     data-lot-filter-status="{{ $lotAppointmentFilterStatus }}"
+                                    data-lot-dossier-status="{{ $appointment['dossier_status']['key'] ?? '' }}"
                                     data-lot-filter-processing="{{ $lotAppointmentFilterProcessing }}"
                                     data-default-processing-mode="{{ $lot['supports_physical'] ? 'physical' : 'contact' }}"
                                 >
@@ -796,6 +826,11 @@
                                             @endif
                                         @endunless
                                     </div>
+                                    @if (config('crm.v2_enabled'))
+                                        <div class="gc-booking-lot-state"><span class="text-xs font-semibold">{{ $appointment['dossier_status']['label'] ?? $appointment['status_label'] }}</span>
+                                            <a class="gc-booking-request-action" data-booking-dossier-link href="{{ route('planner.book.lots.appointments.dossier', $appointment['id']) }}">Voir</a>
+                                        </div>
+                                    @endif
 
                                     @if ($isPlaced)
                                         <div class="gc-booking-request-actions">
@@ -844,9 +879,19 @@
                 @empty
                     <div class="rounded-2xl border border-dashed p-8 text-center" style="border-color:var(--gc-border);color:var(--gc-text-soft);">
                         Aucun RDV de lot à placer pour le moment.
+                        @foreach ($lotQueueExplanations as $lotExplanation)
+                            <p class="mt-2 text-sm"><strong>{{ $lotExplanation['name'] }}</strong> : {{ $lotExplanation['reason'] }}.</p>
+                        @endforeach
                     </div>
                 @endforelse
+                @if ($lotRequests instanceof \Illuminate\Pagination\LengthAwarePaginator){{ $lotRequests->links() }}@endif
             </div>
+            @if (config('crm.v2_enabled'))
+                <dialog id="lot-booking-dossier-dialog" class="gc-dossier-dialog" aria-label="Fiche du dossier du lot" style="width:min(96rem,95vw);max-width:95vw;">
+                    <header><h2 class="font-semibold">Dossier du lot</h2><button type="button" class="gc-btn-secondary" data-dialog-close>Fermer</button></header>
+                    <iframe title="Fiche du dossier" class="w-full border-0" style="height:75vh;"></iframe>
+                </dialog>
+            @endif
             @if (config('crm.v2_enabled'))
                 <div id="booking-mymar-source" class="hidden space-y-3" role="tabpanel" aria-labelledby="booking-source-tab-mymar" data-mymar-pending data-url="{{ route('planner.book.mar.index', [], false) }}"
                     data-place-url="{{ route('planner.book.mar.place', [], false) }}" data-problem-url="{{ route('planner.book.mar.problem', [], false) }}"
@@ -6261,6 +6306,7 @@
         const bookingLotFilterStoragePrefix = 'techcalendar.planner.book.lot_filters.';
         const bookingLotDefaultStatusFilter = 'pending';
         const bookingLotAllowedStatusFilters = new Set([
+            'problem',
             bookingLotDefaultStatusFilter,
             'placed',
             'contact_processed',
@@ -6334,7 +6380,7 @@
                 const rowProcessing = row.dataset.lotFilterProcessing || '';
                 const matches = (!filters.search || rowSearch.includes(filters.search))
                     && (!filters.department || rowDepartment === filters.department)
-                    && (!filters.status || rowStatus === filters.status)
+                    && (!filters.status || (filters.status === 'problem' ? row.dataset.lotDossierStatus === 'problem' : rowStatus === filters.status))
                     && (!filters.processing || rowProcessing.split(' ').includes(filters.processing));
 
                 row.classList.toggle('hidden', !matches);
@@ -6573,7 +6619,8 @@
         const initialMarRdv = @json($initialMymarRdvId ?? null);
         const initializeBookingSource = () => {
             window.TechCalendarBookingCompanies.renderOptions(bookingCrmCompany, bookingCrmAppointments);
-            setBookingSourceMode(initialMarRdv ? 'mymar' : bookingInitialCrmAppointmentId ? 'crm' : storedBookingSourceMode());
+            const params = new URLSearchParams(window.location?.search);
+            setBookingSourceMode(initialMarRdv ? 'mymar' : bookingInitialCrmAppointmentId ? 'crm' : (params.has('lot_q') || params.has('lot_page') ? 'lot' : storedBookingSourceMode()));
             if (Number.isSafeInteger(initialMarRdv) && initialMarRdv > 0) {
                 void analyzeAppointment({ mymar_rdv_id: Number(initialMarRdv) }, 'replacement MAR');
             }

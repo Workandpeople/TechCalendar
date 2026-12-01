@@ -5,6 +5,7 @@
                 <x-nav-icon name="upload" /> Importer un lot
             </button>
         </x-workspace-heading>
+        @if (config('crm.v2_enabled')) @include('manager.lots.view-switch', ['current' => 'cards']) @endif
 
         @if (session('status'))
             <div class="gc-alert">{{ session('status') }}</div>
@@ -90,6 +91,8 @@
                         'contact_processed_count' => $lot['contact_processed_count'],
                         'appointment_targets' => $lot['appointment_targets'],
                         'update_url' => $lot['update_url'],
+                        'show_url' => $lot['show_url'],
+                        'client_tracking_enabled' => $lot['client_tracking_enabled'],
                         'delete_url' => $lot['delete_url'],
                     ];
                     $physicalCompletion = is_array($lot['auto_completion']['physical'] ?? null)
@@ -156,6 +159,9 @@
                                     <span class="rounded-full px-3 py-1 text-xs font-semibold" style="background:{{ $lot['status_background'] }};color:{{ $lot['status_color'] }};">
                                         {{ $lot['status_label'] }}
                                     </span>
+                                    @if ($lot['problem_count'] > 0)
+                                        <span class="rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-900">{{ $lot['problem_count'] }} problème(s) RDV</span>
+                                    @endif
                                 </div>
                                 <h2 class="truncate text-xl font-semibold" style="color:var(--gc-text);">{{ $lot['title'] }}</h2>
                                 <p class="mt-1 text-sm" style="color:var(--gc-text-soft);">{{ $lot['type_label'] }}</p>
@@ -300,6 +306,7 @@
                     <div>
                         <p class="text-sm" style="color:var(--gc-text-soft);">Lot</p>
                         <h2 id="lot-action-title" class="text-xl font-semibold" style="color:var(--gc-text);">Modifier le lot</h2>
+                        @if (config('crm.v2_enabled'))<a id="lot-action-client-tracking" class="gc-link text-sm" href="{{ route('manager.lots') }}">Configurer le suivi client</a>@endif
                         <p class="mt-1 text-sm" style="color:var(--gc-text-soft);">Modifie les informations du lot. Les admins peuvent aussi supprimer localement un lot déjà démarré.</p>
                     </div>
                     <button id="lot-action-close" type="button" class="gc-link">Fermer</button>
@@ -309,6 +316,10 @@
                     <form id="lot-action-edit-form" method="POST" class="space-y-4">
                         @csrf
                         @method('PATCH')
+                        @if (config('crm.v2_enabled'))
+                            <input type="hidden" name="client_tracking_enabled" value="0">
+                            <label class="flex items-center gap-2 text-sm font-semibold"><input id="lot-action-tracking-enabled" name="client_tracking_enabled" type="checkbox" value="1"> Suivi client</label>
+                        @endif
                         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                             <div class="md:col-span-2">
                                 <label class="gc-label" for="lot_action_name">Nom du lot</label>
@@ -538,17 +549,17 @@
                             <input id="lot_received_at" name="received_at" type="date" value="{{ old('received_at') }}" class="gc-input" required />
                         </div>
                         <div>
-                            <label class="gc-label" for="lot_delegataire">Client (classique ou délégataire)</label>
-                            <select id="lot_delegataire" name="delegataire_id" class="gc-input" required>
+                            <label class="gc-label" for="lot_delegataire">Délégataire</label>
+                            <select id="lot_delegataire" name="delegataire_id" class="gc-input" data-searchable required>
                                 <option value="">Sélectionner</option>
-                                @foreach ($delegataires as $delegataire)
+                                @foreach ($importDelegataires as $delegataire)
                                     <option value="{{ $delegataire->id }}" @selected((string) old('delegataire_id') === (string) $delegataire->id)>
                                         {{ $delegataire->name }}{{ $delegataire->email ? ' · '.$delegataire->email : '' }}
                                     </option>
                                 @endforeach
                             </select>
-                            @if ($delegataires->isEmpty())
-                                <p class="mt-1 text-xs" style="color:#9f1239;">{{ config('crm.v2_enabled') ? 'Aucun client actif. Ajoutez un client dans Clients et délégataires avant de créer le lot.' : 'Aucun délégataire actif synchronisé. Va dans Gestion des délégataires puis récupère les données Cofrac.' }}</p>
+                            @if ($importDelegataires->isEmpty())
+                                <p class="mt-1 text-xs" style="color:#9f1239;">{{ config('crm.v2_enabled') ? 'Aucun délégataire actif. Ajoutez un délégataire avant de créer le lot.' : 'Aucun délégataire actif synchronisé. Va dans Gestion des délégataires puis récupère les données Cofrac.' }}</p>
                             @endif
                         </div>
                         <div>
@@ -994,6 +1005,10 @@
 
             currentLotAction = lot;
             lotActionTitle.textContent = `Modifier le lot ${lot.title || `#${lot.id}`}`;
+            const trackingLink = document.getElementById('lot-action-client-tracking');
+            if (trackingLink) trackingLink.href = lot.show_url + '?edit=1';
+            const trackingToggle = document.getElementById('lot-action-tracking-enabled');
+            if (trackingToggle) trackingToggle.checked = Boolean(lot.client_tracking_enabled);
             lotActionEditForm.action = lot.update_url;
             lotActionDeleteForm.action = lot.delete_url;
             lotActionName.value = lot.title || '';

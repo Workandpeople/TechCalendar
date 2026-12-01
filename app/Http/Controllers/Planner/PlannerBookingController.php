@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Planner;
 use App\Http\Controllers\Controller;
 use App\Jobs\SyncCoffracAppointmentsJob;
 use App\Models\Appointment;
+use App\Models\Dossier;
 use App\Models\ExternalServiceAlias;
 use App\Models\Lot;
 use App\Models\LotAppointment;
@@ -24,11 +25,13 @@ use App\Services\Crm\AppointmentSlotAvailability;
 use App\Services\Crm\DossierBooking;
 use App\Services\Crm\DossierLocation;
 use App\Services\Crm\DossierMapPreview;
+use App\Services\Crm\LotDossierStatus;
 use App\Services\Crm\NativeAppointmentPlacement;
 use App\Services\ExternalAppointmentSourceRegistry;
 use App\Services\GlobalPlus\GlobalPlusApiException;
 use App\Services\GlobalPlus\GlobalPlusAppointmentService;
 use App\Services\LotAutoCompletionCalculator;
+use App\Services\LotBookingQueue;
 use App\Services\LotImportLocation;
 use App\Services\LotStatusService;
 use App\Services\MapboxDrivingRouteService;
@@ -38,7 +41,9 @@ use App\Services\Mymar\MymarSlotGuard;
 use App\Services\PlanningAddressGeocoder;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -99,13 +104,17 @@ class PlannerBookingController extends Controller
             ? $this->externalAppointmentSources($coffracPending['status'])
             : [];
 
+        $lotRequests = $isReplacementMode ? collect() : $this->lotAppointmentRequests($request, $autoCompletion);
+
         return view('planner.book', [
             'crmAppointments' => $coffracPending['appointments'],
             'coffracApiStatus' => $coffracPending['status'],
             'externalAppointmentSources' => $externalAppointmentSources,
             'bookingConnectorsEnabled' => $bookingConnectorsEnabled,
             'initialMymarRdvId' => $request->integer('mymar_rdv_id') ?: null,
-            'lotRequests' => $isReplacementMode ? collect() : $this->lotAppointmentRequests($autoCompletion),
+            'lotRequests' => $lotRequests,
+            'lotQueueExplanations' => ! $isReplacementMode && $lotRequests->total() === 0
+                ? app(LotBookingQueue::class)->explainMissing(trim((string) $request->query('lot_q', ''))) : collect(),
             'initialCrmAppointmentId' => $request->query('crm_appointment_id'),
             'initialReplaceAppointmentId' => $request->query('replace_appointment_id') ?: $request->query('appointment_id'),
             'bookingMode' => $isReplacementMode ? 'replace' : 'create',
@@ -1379,21 +1388,45 @@ class PlannerBookingController extends Controller
     /**
      * @return Collection<int, array<string, mixed>>
      */
-    private function lotAppointmentRequests(LotAutoCompletionCalculator $autoCompletion): Collection
+    public function lotDossier(Request $request, LotAppointment $lotAppointment): View|RedirectResponse
     {
+        Gate::authorize('viewAny', Dossier::class);
+        $lotAppointment->load(['lot', 'appointment.dossierOperation', 'crmOperation']);
+        $operation = $lotAppointment->appointment?->dossierOperation ?? $lotAppointment->crmOperation;
+        if ($operation) {
+            return to_route('v2.dossiers.show', $operation->dossier_id);
+        }
+
+        return view('planner.lot-dossier-preview', ['row' => $lotAppointment]);
+    }
+
+    public function lotOverview(Lot $lot): View
+    {
+        Gate::authorize('viewAny', Dossier::class);
+        $rows = $lot->appointments()->with(['appointment.dossierOperation', 'crmOperation'])->orderBy('row_number')->orderBy('id')->paginate(30);
+
+        return view('planner.lot-overview', ['lot' => $lot, 'rows' => $rows]);
+    }
+
+    private function lotAppointmentRequests(Request $request, LotAutoCompletionCalculator $autoCompletion): LengthAwarePaginator
+    {
+        $filters = $request->validate(['lot_q' => ['nullable', 'string', 'max:120'], 'lot_page' => ['nullable', 'integer', 'min:1']]);
+        $search = trim($filters['lot_q'] ?? '');
+        $native = config('crm.v2_enabled');
         $placeableStatus = [
             LotAppointment::STATUS_PENDING,
             LotAppointment::STATUS_NEEDS_REVIEW,
         ];
 
-        return Lot::query()
+        $lots = app(LotBookingQueue::class)->eligible(Lot::query())
             ->with([
                 'service:id,type,name,average_duration_minutes',
                 'service.externalAliases:id,service_id,source,external_name',
                 'coffracServiceAlias:id,service_id,source,external_name',
                 'appointments' => fn ($query) => $query
                     ->with([
-                        'appointment:id,technician_id,service_id,starts_at,ends_at',
+                        'appointment:id,technician_id,service_id,starts_at,ends_at,dossier_operation_id,status',
+                        ...($native ? ['appointment.dossierOperation:id,dossier_id,legacy_status', 'crmOperation:id,dossier_id,legacy_status'] : []),
                         'appointment.service:id,type,name',
                         'appointment.technician:id,first_name,last_name,department_code,role',
                         'appointment.technician.departments:code',
@@ -1422,15 +1455,12 @@ class PlannerBookingController extends Controller
                     ->orderBy('row_number')
                     ->orderBy('customer_name'),
             ])
-            ->whereHas('appointments', fn ($query) => $query
-                ->whereNull('appointment_id')
-                ->whereIn('status', $placeableStatus)
-                ->where('excluded_from_lot_stats', false))
-            ->where('status', '!=', Lot::STATUS_COMPLETED)
-            ->latest()
-            ->limit(50)
-            ->get()
-            ->map(function (Lot $lot) use ($autoCompletion): array {
+            ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'))
+            ->latest()->latest('id')
+            ->paginate(25, ['*'], 'lot_page')->withQueryString();
+
+        return $lots->through(
+            function (Lot $lot) use ($autoCompletion, $native): array {
                 $statsAppointments = $lot->appointments->reject(fn (LotAppointment $appointment): bool => $this->isExcludedFromLotStats($appointment));
                 $physicalProcessedAppointments = $statsAppointments->filter(fn (LotAppointment $appointment): bool => $this->isPhysicalProcessedLotAppointment($appointment));
                 $placeableAppointments = $statsAppointments->filter(fn (LotAppointment $appointment): bool => $this->isPlaceableLotAppointment($appointment));
@@ -1522,6 +1552,7 @@ class PlannerBookingController extends Controller
                             : ($lot->service ? $lot->service->display_type.' - '.$lot->service->name : null),
                         'status' => $appointment->status,
                         'status_label' => $appointment->statusLabel(),
+                        'dossier_status' => $native ? LotDossierStatus::forRow($appointment) : null,
                         'appointment_id' => $appointment->appointment_id,
                         'is_placed' => $this->isPlacedLotAppointment($appointment),
                         'is_contact_processed' => $this->isContactProcessedLotAppointment($appointment),
@@ -1545,8 +1576,7 @@ class PlannerBookingController extends Controller
                             && LotImportLocation::canPlan($appointment),
                     ])->values(),
                 ];
-            })
-            ->values();
+            });
     }
 
     /**
@@ -1946,13 +1976,16 @@ class PlannerBookingController extends Controller
     {
         return filled($lotAppointment->appointment_id)
             && ! GlobalPlusAppointmentService::isProcessing($lotAppointment)
-            && $lotAppointment->global_plus_status !== GlobalPlusAppointmentService::STATUS_CREATION_UNCERTAIN
+            && ! in_array($lotAppointment->global_plus_status, [GlobalPlusAppointmentService::STATUS_CREATION_UNCERTAIN, GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY], true)
             && $lotAppointment->processing_mode === LotAppointment::PROCESSING_MODE_PHYSICAL
             && (! filled($lotAppointment->global_plus_demand_id) || $lotAppointment->global_plus_status === GlobalPlusAppointmentService::STATUS_APPOINTMENT_FAILED);
     }
 
     private function globalPlusStatusLabel(LotAppointment $lotAppointment): string
     {
+        if ($lotAppointment->global_plus_status === GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY) {
+            return 'Ajouté à la main';
+        }
         if (GlobalPlusAppointmentService::isProcessing($lotAppointment)) {
             return $lotAppointment->global_plus_status === GlobalPlusAppointmentService::STATUS_CREATION_PENDING
                 ? 'Création Global+ en attente / en cours' : 'Dossier créé, affectation en cours';

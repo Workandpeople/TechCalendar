@@ -20,16 +20,16 @@ final class LotFollowUp
             && ! $actor->must_change_password && ($actor->admin || $actor->role === 0), 403);
     }
 
-    public function context(User $actor, LotAppointment $row): array
+    public function context(User $actor, LotAppointment $row, bool $notesOnly = false): array
     {
-        $this->authorize($actor);
+        $notesOnly ? Gate::forUser($actor)->authorize('viewAny', Dossier::class) : $this->authorize($actor);
         $row->load(['lot', 'crmOperation.dossier', 'appointment.dossierOperation.dossier']);
         $operation = $row->appointment?->dossierOperation ?? $row->crmOperation;
         $dossier = $operation?->dossier;
         if ($dossier) {
             Gate::forUser($actor)->authorize('view', $dossier);
         }
-        $editable = $dossier && ! $dossier->trashed() && ! Lot::isArchivedStatus($row->lot->status);
+        $editable = ! $notesOnly && $dossier && ! $dossier->trashed() && ! Lot::isArchivedStatus($row->lot->status);
         $editValues = $row->only(['internal_reference', 'company_name', 'site_name', 'installer_name', 'installer_siren',
             'customer_first_name', 'customer_last_name', 'customer_phone', 'customer_email',
             'address', 'postal_code', 'city', 'beneficiary_address', 'beneficiary_postal_code', 'beneficiary_city']);
@@ -42,7 +42,7 @@ final class LotFollowUp
 
         return ['row_version' => $this->version($row), 'version' => $editable ? $dossier->version : null,
             'edit_version' => hash('sha256', json_encode($row->getRawOriginal(), JSON_THROW_ON_ERROR)), 'edit_values' => $editValues,
-            'read_only' => Lot::isArchivedStatus($row->lot->status) || ($dossier && $dossier->trashed()),
+            'read_only' => Lot::isArchivedStatus($row->lot->status) || ($dossier && ($notesOnly || $dossier->trashed())),
             'dossier_url' => $dossier ? route('v2.dossiers.show', $dossier) : null,
             'status' => $operation ? DossierStatusCatalog::describe($operation->legacy_status)['key'] : null,
             'status_options' => $editable ? collect(DossierStatusCatalog::manualStates())->map(fn ($value) => $value['label'])->all() : [],
@@ -56,10 +56,13 @@ final class LotFollowUp
             ])->all()];
     }
 
-    public function save(User $actor, LotAppointment $row, array $data): array
+    public function save(User $actor, LotAppointment $row, array $data, bool $notesOnly = false): array
     {
-        $this->authorize($actor);
-        DB::transaction(function () use ($actor, $row, $data): void {
+        $notesOnly ? Gate::forUser($actor)->authorize('viewAny', Dossier::class) : $this->authorize($actor);
+        if ($notesOnly) {
+            $data = ['row_version' => $data['row_version'], 'comment' => $data['comment']];
+        }
+        DB::transaction(function () use ($actor, $row, $data, $notesOnly): void {
             $row = LotAppointment::query()->lockForUpdate()->findOrFail($row->id);
             $lot = Lot::query()->lockForUpdate()->findOrFail($row->lot_id);
             if (Lot::isArchivedStatus($lot->status)) {
@@ -71,6 +74,9 @@ final class LotFollowUp
             $operation = $row->appointment?->dossierOperation ?? $row->crmOperation;
             $dossier = $operation ? Dossier::query()->lockForUpdate()->findOrFail($operation->dossier_id) : null;
             if ($dossier) {
+                if ($notesOnly) {
+                    throw ValidationException::withMessages(['comment' => 'Une fiche CRM existe désormais. Rouvrez ce dossier pour écrire le commentaire.']);
+                }
                 Gate::forUser($actor)->authorize('update', $dossier);
                 if ($dossier->version !== (int) ($data['version'] ?? 0)) {
                     throw ValidationException::withMessages(['version' => 'Le dossier a changé. Fermez puis rouvrez son détail.']);
@@ -114,7 +120,7 @@ final class LotFollowUp
             $row->touch();
         }, 3);
 
-        return $this->context($actor, $row->fresh());
+        return $this->context($actor, $row->fresh(), $notesOnly);
     }
 
     private function version(LotAppointment $row): string

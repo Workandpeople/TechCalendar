@@ -25,9 +25,10 @@
         <p class="mt-2 text-xs text-slate-500" role="status" aria-live="polite" data-mail-status-feedback></p>
     </div>
 </section>
-<x-dossier-dialog id="envoyer-email" title="Envoyer un mail" :reopen="$errors->any() && old('_form') === 'mail'">
+<x-dossier-dialog id="envoyer-email" title="Envoyer un mail" :reopen="($errors->any() || session()->has('dossier_mail_rate_limit')) && old('_form') === 'mail'">
     <form method="POST" action="{{ route('v2.dossiers.mail.store', $dossier) }}" class="mt-4 space-y-4" data-dossier-mail data-preview-url="{{ route('v2.dossiers.mail.preview', $dossier) }}" data-mail-templates="{{ json_encode($mailTemplates->map->only(['id', 'subject', 'markdown_body'])->values()) }}">
         @csrf <input type="hidden" name="_form" value="mail">
+        @if (session()->has('dossier_mail_rate_limit'))<p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="alert">{{ session('dossier_mail_rate_limit') }}</p>@endif
         <p class="text-xs text-slate-500">Expéditeur : {{ config('mail.from.address') }}
             @if (!config('mail.delivery_enabled') || config('simulation.enabled') || in_array(config('mail.default'), ['log', 'array'], true))
                 · Simulation sans envoi réel

@@ -10,6 +10,7 @@ use App\Observers\AppointmentChangeObserver;
 use App\Observers\AppointmentStatusChangeObserver;
 use App\Observers\PortalNotificationObserver;
 use App\Services\ApplicationSettings;
+use App\Services\Crm\DossierMailLimit;
 use App\Services\FrenchMailNotifications;
 use App\Services\GlobalMailConfiguration;
 use App\Services\Simulation\SimulationSafety;
@@ -40,6 +41,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        DossierMailLimit::register();
         Password::defaults(fn (): Password => Password::min(8)->mixedCase()->numbers());
         FrenchMailNotifications::register();
         Appointment::observe(AppointmentChangeObserver::class);

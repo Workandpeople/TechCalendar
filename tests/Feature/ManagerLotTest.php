@@ -605,9 +605,9 @@ it('renders the fourteen Excel columns in order before the lot tracking columns'
     $xpath = new DOMXPath($dom);
     $table = '//*[@id="lot-dossiers-table"]';
     $headings = $xpath->query($table.'//thead/tr/th');
-    expect($headings)->toHaveCount(19);
+    expect($headings)->toHaveCount(20)->and(trim($headings->item(0)->textContent))->toBe('Action');
     foreach ($fields as $index => $field) {
-        $heading = $headings->item($index + 1);
+        $heading = $headings->item($index + 2);
         $letter = chr(65 + $index);
         expect($heading->getAttribute('data-lot-file-column'))->toBe($letter)
             ->and(preg_replace('/\s+/u', ' ', trim($heading->textContent)))->toBe(
@@ -623,15 +623,15 @@ it('renders the fourteen Excel columns in order before the lot tracking columns'
     }
     expect($xpath->query($row.'/td[@data-lot-file-field="company_name"]//b'))->toHaveCount(0)
         ->and($xpath->query($row.'//button[contains(@class,"lot-appointment-detail-trigger")]'))->toHaveCount(1);
-    expect(array_map(fn ($i) => trim($headings->item($i)->textContent), range(15, 18)))
-        ->toBe(['Traitement', 'Résultat', 'Global +', 'Action']);
+    expect(array_map(fn ($i) => trim($headings->item($i)->textContent), range(16, 19)))
+        ->toBe(['Traitement', 'Statut du dossier', 'Résultat', 'Global +']);
 });
 
 it('spans all Excel and tracking columns when the lot filter returns no dossiers', function () {
     $manager = User::factory()->create(['role' => 0, 'admin' => false]);
     $lot = Lot::create(['name' => 'Lot vide', 'type' => Lot::TYPE_FULL_CONTROL, 'created_by' => $manager->id]);
     $this->actingAs($manager)->get(route('manager.lots.show', $lot))->assertOk()
-        ->assertSee('colspan="19"', false)
+        ->assertSee('colspan="20"', false)
         ->assertSee('Aucun dossier ne correspond aux filtres.');
 });
 
@@ -774,7 +774,7 @@ it('filters lot detail appointments dynamically', function () {
         ->get(route('manager.lots.show', [$lot, 'appointment_satisfaction' => 'unsatisfied']))
         ->assertOk()
         ->assertSee('Delta Non Satisfait')
-        ->assertSee('bg-rose-50/80', false)
+        ->assertSee('bg-yellow-50', false)
         ->assertDontSee('Alpha Industrie')
         ->assertDontSee('Gamma Hors Stats')
         ->assertDontSee('Beta Contact');
@@ -785,7 +785,7 @@ it('filters lot detail appointments dynamically', function () {
         ->assertSee('data-lot-appointment-global-plus-badge', false)
         ->assertDontSee('lot-appointment-global-plus-checkbox', false)
         ->assertSee('bg-emerald-50/70', false)
-        ->assertSee('bg-rose-50/80', false);
+        ->assertSee('bg-yellow-50', false);
 
     $this->actingAs($manager)
         ->get(route('manager.lots.show', [$lot, 'appointment_global_plus' => '1']))

@@ -8,7 +8,7 @@ function counter(text = '0') {
     const attributes = new Map();
     const node = { textContent: text, hidden: false, dataset: { bookingSectionLabel: 'Planning' },
         setAttribute(key, value) { attributes.set(key, value); }, getAttribute: key => attributes.get(key),
-        classList: { toggle(_name, hidden) { node.hidden = hidden; } },
+        classList: { toggle(_name, hidden) { node.hidden = hidden; }, remove() { node.hidden = false; } },
     };
     return node;
 }
@@ -18,12 +18,18 @@ function fixture({ enabled = true, hidden = false, endpoint = '/planner/book/cou
     let nextTimer = 1;
     const pending = [counter('1'), counter('1')], sections = [counter('6'), counter('6')];
     const changes = [counter('5'), counter('5')];
+    const sources = ['cofrac', 'lots', 'mar'].map(key => {
+        const node = counter();
+        node.dataset.bookingSourceCount = key;
+        return node;
+    });
     sections.forEach((node, index) => { node.closest = () => ({ querySelectorAll: () => [pending[index], changes[index]] }); });
     const panel = { dataset: { bookingCountsUrl: endpoint } };
     const root = { hidden,
         querySelector: selector => selector === '[data-booking-counts-url]' ? (enabled ? panel : null)
             : selector === '[data-mymar-pending]' ? { addEventListener(name, fn) { marEvents[name] = fn; } } : null,
-        querySelectorAll: selector => selector === '[data-booking-pending-count]' ? pending : selector === '[data-booking-section-count]' ? sections : [],
+        querySelectorAll: selector => selector === '[data-booking-pending-count]' ? pending : selector === '[data-booking-section-count]' ? sections
+            : selector === '[data-booking-source-count]' ? sources : [],
         addEventListener(name, fn) { events[name] = fn; },
     };
     const json = value => ({ ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => value });
@@ -37,7 +43,7 @@ function fixture({ enabled = true, hidden = false, endpoint = '/planner/book/cou
         },
     };
     initBookingPendingCounts(root, browser);
-    return { root, browser, events, browserEvents, marEvents, timers, requests, replies, resolvers, pending, sections, changes,
+    return { root, browser, events, browserEvents, marEvents, timers, requests, replies, resolvers, pending, sections, changes, sources,
         async tick(delay = 45000) {
             const entry = [...timers].find(([, timer]) => timer.delay === delay);
             assert.ok(entry, `Missing timer ${delay}`); timers.delete(entry[0]); await entry[1].fn();
@@ -53,6 +59,7 @@ test('updates both booking badges without overwriting the sum of the folded Plan
         assert.equal(node.getAttribute('aria-label'), '434 RDV à prendre');
     }
     for (const node of ui.sections) assert.equal(node.textContent, '439');
+    assert.deepEqual(ui.sources.map(badge => badge.textContent), ['3', '4', '427']);
     ui.changes.forEach(node => { node.textContent = '1'; });
     refreshPlanningSectionCounts(ui.root);
     for (const node of ui.sections) assert.equal(node.textContent, '435');
@@ -68,6 +75,7 @@ test('explicitly displays an incomplete MAR source instead of a false complete t
         assert.match(node.getAttribute('aria-label'), /total partiel/);
     }
     assert.equal(ui.sections[0].textContent, '12+');
+    assert.deepEqual(ui.sources.map(badge => badge.textContent), ['3', '4', '?']);
     assert.ok([...ui.timers.values()].some(timer => timer.delay === 15000));
     renderBookingCounts(ui.root, counts(0, 0, 0));
     assert.equal(ui.pending[0].hidden, true);

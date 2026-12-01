@@ -17,7 +17,9 @@ use App\Models\Service;
 use App\Services\CoffracAppointmentService;
 use App\Services\Crm\DossierStatusCatalog;
 use App\Services\Crm\LotClientAssignment;
+use App\Services\Crm\LotClientTracking;
 use App\Services\Crm\LotDossiers;
+use App\Services\Crm\LotDossierStatus;
 use App\Services\Crm\PostVisitWorkflow;
 use App\Services\DocumentUpload;
 use App\Services\GlobalPlus\GlobalPlusApiException;
@@ -50,12 +52,18 @@ class ManagerLotController extends Controller
     {
         abort_unless($this->canAccess($request), 403);
 
+        if (config('crm.v2_enabled') && $request->query('view') === 'dossiers') {
+            return $this->flatDossiers($request);
+        }
+
         $filters = $this->validatedFilters($request);
         $query = $this->lotQuery($filters)->latest()->latest('id');
         $statsLots = (clone $query)
             ->get()
             ->map(fn (Lot $lot): array => $this->serializeLot($lot, $autoCompletion));
         $lots = $query
+            ->when(config('crm.v2_enabled'), fn (Builder $query) => $query
+                ->withCount(['appointments as problem_count' => fn (Builder $rows) => LotDossierStatus::filter($rows, 'problem')]))
             ->paginate(9)
             ->withQueryString();
 
@@ -83,12 +91,38 @@ class ManagerLotController extends Controller
             'mapboxToken' => config('services.mapbox.token'),
             'services' => $services,
             'serviceAliasOptions' => $this->lotServiceAliasOptions($services),
+            'importDelegataires' => ExternalDelegataire::query()->assignable()->active()->where('kind', 'delegataire')
+                ->orderBy('name')->get(['id', 'name', 'email']),
             'delegataires' => ExternalDelegataire::query()
                 ->assignable()
                 ->where('is_active', true)
                 ->orderBy('name')
                 ->get(['id', 'name', 'company_name', 'email']),
         ]);
+    }
+
+    private function flatDossiers(Request $request): View
+    {
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'lot_id' => ['nullable', 'integer'],
+            'service_id' => ['nullable', 'integer'],
+            'dossier_status' => ['nullable', Rule::in(array_keys(DossierStatusCatalog::manualStates()))],
+        ]);
+        $rows = LotAppointment::query()->with(['lot:id,name,service_id', 'lot.service', 'service', 'appointment.dossierOperation', 'crmOperation'])
+            ->when($filters['q'] ?? null, fn (Builder $query, string $search) => $query->where(fn (Builder $query) => $query
+                ->where(fn (Builder $query) => $this->applySearchFilter($query, $search))
+                ->orWhereHas('lot', fn (Builder $lot) => $lot->where('name', 'like', '%'.$search.'%'))))
+            ->when($filters['lot_id'] ?? null, fn (Builder $query, $id) => $query->where('lot_id', $id))
+            ->when($filters['service_id'] ?? null, fn (Builder $query, $id) => $query->where(fn (Builder $query) => $query
+                ->where('service_id', $id)->orWhere(fn (Builder $fallback) => $fallback->whereNull('service_id')
+                ->whereHas('lot', fn (Builder $lot) => $lot->where('service_id', $id)))))
+            ->when($filters['dossier_status'] ?? null, fn (Builder $query, string $state) => LotDossierStatus::filter($query, $state))
+            ->latest('id')->paginate(30)->withQueryString();
+
+        return view('manager.lots.dossiers', ['rows' => $rows, 'filters' => $filters,
+            'services' => $this->lotServicesForForms(), 'lots' => Lot::query()->orderBy('name')->get(['id', 'name']),
+            'statuses' => DossierStatusCatalog::manualStates()]);
     }
 
     public function show(Request $request, Lot $lot, LotAutoCompletionCalculator $autoCompletion): View
@@ -112,6 +146,8 @@ class ManagerLotController extends Controller
             ->paginate((int) ($appointmentFilters['per_page'] ?? 25), ['*'], 'appointments_page')
             ->withQueryString();
 
+        $focusedRow = $request->integer('focus_row') > 0
+            ? $lot->appointments->firstWhere('id', $request->integer('focus_row')) : null;
         $appointments->setCollection(
             $appointments
                 ->getCollection()
@@ -120,6 +156,7 @@ class ManagerLotController extends Controller
         $services = $this->lotServicesForForms();
 
         return view('manager.lots.show', [
+            'focusedAppointment' => $focusedRow ? $this->serializeLotAppointment($focusedRow, $lot) : null,
             'lot' => $this->serializeLot($lot, $autoCompletion, $appointments->getCollection()),
             'appointments' => $appointments,
             'appointmentFilters' => [
@@ -137,6 +174,8 @@ class ManagerLotController extends Controller
             'lotAppointmentPerPageOptions' => $this->lotAppointmentPerPageOptions(),
             'lotTypes' => Lot::types(),
             'lotStatuses' => Lot::statuses(),
+            'trackingProfessionals' => config('crm.v2_enabled') ? app(LotClientTracking::class)->professionals($lot) : collect(),
+            'trackingClients' => config('crm.v2_enabled') ? ExternalDelegataire::query()->active()->where('kind', 'client')->orderBy('name')->get(['id', 'name', 'company_name']) : collect(),
             'mapboxToken' => config('services.mapbox.token'),
             'services' => $services,
             'serviceAliasOptions' => $this->lotServiceAliasOptions($services),
@@ -155,13 +194,15 @@ class ManagerLotController extends Controller
         $payload = $request->validate([
             'name' => ['nullable', 'string', 'max:190'],
             'delegataire_id' => [
+                Rule::requiredIf(config('crm.v2_enabled')),
                 'nullable',
                 'integer',
                 Rule::exists('external_delegataires', 'id')->where(fn ($query) => $query
                     ->when(! config('crm.v2_enabled'), fn ($query) => $query->where('source', CoffracAppointmentService::SOURCE))
+                    ->where('kind', 'delegataire')
                     ->where('is_active', true)),
             ],
-            'delegataire' => ['nullable', 'string', 'max:190', 'required_without:delegataire_id'],
+            'delegataire' => [Rule::excludeIf(config('crm.v2_enabled')), 'nullable', 'string', 'max:190', 'required_without:delegataire_id'],
             'received_at' => ['required', 'date'],
             'comment' => ['nullable', 'string', 'max:5000'],
             'type' => ['required', 'string', Rule::in(array_keys(Lot::types()))],
@@ -249,7 +290,8 @@ class ManagerLotController extends Controller
             'comment' => filled($payload['comment'] ?? null) ? trim((string) $payload['comment']) : null,
             'service_id' => (int) $payload['service_id'],
             'coffrac_service_alias_id' => $coffracServiceAliasId,
-        ]);
+            ...array_intersect_key($payload, ['client_tracking_enabled' => true]),
+        ], $payload['tracking'] ?? []);
 
         $this->syncOpenLotAppointmentsService($lot, (int) $payload['service_id']);
         app(LotDossiers::class)->syncLot($lot);
@@ -367,13 +409,15 @@ class ManagerLotController extends Controller
         $payload = $request->validate([
             'name' => ['nullable', 'string', 'max:190'],
             'delegataire_id' => [
+                Rule::requiredIf(config('crm.v2_enabled')),
                 'nullable',
                 'integer',
                 Rule::exists('external_delegataires', 'id')->where(fn ($query) => $query
                     ->when(! config('crm.v2_enabled'), fn ($query) => $query->where('source', CoffracAppointmentService::SOURCE))
+                    ->where('kind', 'delegataire')
                     ->where('is_active', true)),
             ],
-            'delegataire' => ['nullable', 'string', 'max:190', 'required_without:delegataire_id'],
+            'delegataire' => [Rule::excludeIf(config('crm.v2_enabled')), 'nullable', 'string', 'max:190', 'required_without:delegataire_id'],
             'received_at' => ['required', 'date'],
             'comment' => ['nullable', 'string', 'max:5000'],
             'type' => ['required', 'string', Rule::in(array_keys(Lot::types()))],
@@ -798,12 +842,15 @@ class ManagerLotController extends Controller
         abort_unless($this->canAccess($request), 403);
 
         $payload = $request->validate([
-            'added_to_global_plus' => ['required', 'boolean'],
+            'added_to_global_plus' => ['required_without:mark_added_manually', 'boolean'],
+            'mark_added_manually' => ['sometimes', 'accepted'],
         ]);
 
-        $lotAppointment->update([
-            'added_to_global_plus' => (bool) $payload['added_to_global_plus'],
-        ]);
+        if (isset($payload['mark_added_manually'])) {
+            app(GlobalPlusAppointmentService::class)->markManual($lotAppointment, $request->user());
+        } elseif ($lotAppointment->global_plus_status !== GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY) {
+            $lotAppointment->update(['added_to_global_plus' => (bool) $payload['added_to_global_plus']]);
+        }
 
         $lotAppointment->loadMissing($this->lotAppointmentRelations());
 
@@ -1001,6 +1048,11 @@ class ManagerLotController extends Controller
     {
         return $request->validate([
             'name' => ['required', 'string', 'max:190'],
+            'client_tracking_enabled' => [Rule::excludeIf(! config('crm.v2_enabled')), 'sometimes', 'boolean'],
+            'tracking' => [Rule::excludeIf(! config('crm.v2_enabled')), 'sometimes', 'array', 'max:5000'],
+            'tracking.*' => ['array:client_id,enabled'],
+            'tracking.*.client_id' => ['nullable', 'integer', 'min:1'],
+            'tracking.*.enabled' => ['nullable', 'boolean'],
             'delegataire' => ['nullable', 'string', 'max:190'],
             'delegataire_id' => ['nullable', 'integer', Rule::exists('external_delegataires', 'id')
                 ->where(fn ($query) => $query
@@ -1262,7 +1314,7 @@ class ManagerLotController extends Controller
     private function lotAppointmentRelations(): array
     {
         return [
-            'appointment:id,technician_id,service_id,starts_at,ends_at,dossier_operation_id',
+            'appointment:id,technician_id,service_id,starts_at,ends_at,dossier_operation_id,status',
             ...((bool) config('crm.v2_enabled') ? ['appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,control_outcome,control_submitted_at,control_validated_at', 'crmOperation'] : []),
             'service:id,type,name,average_duration_minutes',
             'appointment.service:id,type,name',
@@ -1392,6 +1444,8 @@ class ManagerLotController extends Controller
             'is_hybrid' => $lot->isHybrid(),
             'delegataire' => $lot->delegataire,
             'delegataire_id' => $lot->delegataire_id,
+            'client_tracking_enabled' => $lot->client_tracking_enabled,
+            'problem_count' => (int) $lot->problem_count,
             'received_at' => $lot->received_at,
             'received_at_formatted' => $lot->received_at?->format('d/m/Y'),
             'received_at_input' => $lot->received_at?->format('Y-m-d'),
@@ -1717,6 +1771,7 @@ class ManagerLotController extends Controller
             'reset_processing_url' => route('manager.lots.appointments.reset-processing', $appointment),
             'post_visit_url' => $operation ? route('v2.dossiers.show', $operation->dossier_id).'#documents' : null,
             'post_visit_status' => $operation ? DossierStatusCatalog::describe($operation->legacy_status)['label'] : null,
+            'dossier_status' => config('crm.v2_enabled') ? LotDossierStatus::forRow($appointment) : null,
             'post_visit_outcome' => isset(PostVisitWorkflow::OUTCOMES[$operation?->control_outcome])
                 ? PostVisitWorkflow::OUTCOMES[$operation->control_outcome].($operation->control_validated_at ? ' (validé)' : ' (à valider)') : null,
             'documents_upload_url' => route('manager.lots.appointments.documents.store', $appointment),
@@ -1762,13 +1817,14 @@ class ManagerLotController extends Controller
             'global_plus_intervention_id' => $appointment->global_plus_intervention_id,
             'global_plus_status' => $appointment->global_plus_status,
             'global_plus_processing' => GlobalPlusAppointmentService::isProcessing($appointment),
+            'can_mark_global_plus_manual' => GlobalPlusAppointmentService::canMarkManual($appointment),
             'global_plus_status_url' => route('manager.lots.appointments.global-plus.status', $appointment),
             'global_plus_status_label' => $this->globalPlusStatusLabel($appointment),
             'global_plus_created_at' => $appointment->global_plus_created_at,
             'global_plus_synced_at' => $appointment->global_plus_synced_at,
             'global_plus_error_message' => $appointment->global_plus_error_message,
             'can_create_global_plus' => $this->canCreateGlobalPlusDemand($appointment),
-            'can_sync_global_plus_documents' => filled($appointment->global_plus_demand_id),
+            'can_sync_global_plus_documents' => filled($appointment->global_plus_demand_id) && $appointment->global_plus_status !== GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY,
             'excluded_from_lot_stats' => (bool) $appointment->excluded_from_lot_stats,
             'excluded_from_lot_stats_at' => $appointment->excluded_from_lot_stats_at,
             'excluded_from_lot_stats_by_name' => $appointment->statsExcluder?->full_name,
@@ -1867,7 +1923,8 @@ class ManagerLotController extends Controller
             $queuedTargets[] = 'coffrac';
         }
 
-        if ($document->lotAppointment && filled($document->lotAppointment->global_plus_demand_id)) {
+        if ($document->lotAppointment && filled($document->lotAppointment->global_plus_demand_id)
+            && $document->lotAppointment->global_plus_status !== GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY) {
             $document->update([
                 'global_plus_error_message' => null,
             ]);
@@ -1898,13 +1955,16 @@ class ManagerLotController extends Controller
     {
         return filled($appointment->appointment_id)
             && ! GlobalPlusAppointmentService::isProcessing($appointment)
-            && $appointment->global_plus_status !== GlobalPlusAppointmentService::STATUS_CREATION_UNCERTAIN
+            && ! in_array($appointment->global_plus_status, [GlobalPlusAppointmentService::STATUS_CREATION_UNCERTAIN, GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY], true)
             && $appointment->processing_mode === LotAppointment::PROCESSING_MODE_PHYSICAL
             && (! filled($appointment->global_plus_demand_id) || $appointment->global_plus_status === GlobalPlusAppointmentService::STATUS_APPOINTMENT_FAILED);
     }
 
     private function globalPlusStatusLabel(LotAppointment $appointment): string
     {
+        if ($appointment->global_plus_status === GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY) {
+            return 'Ajouté à la main';
+        }
         if (GlobalPlusAppointmentService::isProcessing($appointment)) {
             return $appointment->global_plus_status === GlobalPlusAppointmentService::STATUS_CREATION_PENDING
                 ? 'Création Global+ en attente / en cours' : 'Dossier créé, affectation en cours';

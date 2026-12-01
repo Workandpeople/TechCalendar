@@ -15,6 +15,7 @@ use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 
 uses(RefreshDatabase::class);
@@ -161,4 +162,29 @@ it('does not consume the sending quota when refreshing mail status', function ()
     }
     $this->post(route('v2.dossiers.mail.store', $this->dossier), $this->data)->assertRedirect()->assertSessionHasNoErrors();
     Mail::assertQueued(MailTemplateMailable::class);
+});
+
+it('keeps sending separate from the shared numeric throttle and mail previews', function () {
+    Route::middleware(['web', 'auth', 'throttle:60,1'])->get('/__test/mail-other-action', fn () => response()->noContent());
+    foreach (range(1, 12) as $check) {
+        $this->get('/__test/mail-other-action')->assertNoContent();
+        $this->postJson(route('v2.dossiers.mail.preview', $this->dossier), $this->data)->assertOk();
+    }
+    $this->post(route('v2.dossiers.mail.store', $this->dossier), $this->data)->assertRedirect()->assertSessionHasNoErrors();
+    Mail::assertQueuedCount(1);
+});
+
+it('keeps the send limit and reopens the draft without queuing a rejected attempt', function () {
+    $send = route('v2.dossiers.mail.store', $this->dossier);
+    $detail = route('v2.dossiers.show', $this->dossier);
+    foreach (range(1, 10) as $attempt) {
+        $this->post($send, $this->data)->assertRedirect()->assertSessionHasNoErrors();
+    }
+    $this->postJson($send, $this->data)->assertTooManyRequests()->assertHeader('Retry-After');
+    $this->post($send, $this->data)->assertStatus(303)->assertRedirect($detail.'#envoyer-email')
+        ->assertSessionHas('dossier_mail_rate_limit')->assertSessionHasInput('_form', 'mail')
+        ->assertSessionHasInput('markdown_body', $this->data['markdown_body']);
+    $this->get($detail)->assertOk()->assertSee('Limite d’envoi atteinte.')->assertSee($this->data['markdown_body'])
+        ->assertSee('id="envoyer-email" class="gc-dossier-dialog" data-dossier-dialog  data-dialog-reopen', false);
+    Mail::assertQueuedCount(10);
 });

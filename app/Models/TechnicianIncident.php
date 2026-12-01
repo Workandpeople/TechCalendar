@@ -44,6 +44,11 @@ class TechnicianIncident extends Model
         return $this->belongsTo(Dossier::class)->withTrashed();
     }
 
+    public function appointment(): BelongsTo
+    {
+        return $this->belongsTo(Appointment::class)->withTrashed();
+    }
+
     public function technician(): BelongsTo
     {
         return $this->belongsTo(User::class, 'technician_id')->withTrashed();

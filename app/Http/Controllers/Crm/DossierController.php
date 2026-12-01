@@ -184,7 +184,8 @@ class DossierController extends Controller
 
     public function document(DossierDocumentRequest $request, Dossier $dossier, DossierDocumentIntake $intake): RedirectResponse
     {
-        $intake->store($request->user(), $dossier, $request->validated(), ContentAudience::fromRequest($request, 'client'));
+        $data = $request->validated();
+        $intake->store($request->user(), $dossier, $data, ContentAudience::fromRequest($request, ($data['document_type'] ?? null) === 'report' ? 'shared' : 'client'));
 
         return redirect()->to(route('v2.dossiers.show', $dossier).'#documents')->with('status', 'Document enregistré. Pour un délégataire CAPCEE, consulte le suivi de la transmission après validation du rapport.');
     }

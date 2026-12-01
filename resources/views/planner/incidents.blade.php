@@ -64,6 +64,7 @@
                                     <a class="gc-btn-secondary" href="{{ route('tech.mar.on-site.photo', $incident) }}">Voir la photo</a>
                                 @else
                                 <a class="gc-btn-secondary" href="{{ route('v2.dossiers.show', $incident->dossier) }}">Ouvrir le dossier</a>
+                                @include('planner.notification-lot-link', ['booking' => $incident->appointment])
                                 @if ($incident->document && ! $incident->document->trashed() && ! $incident->dossier->trashed())
                                     <a class="gc-btn-secondary" href="{{ route('v2.documents.download', ['document' => $incident->document, 'preview' => 1]) }}">Voir la photo</a>
                                 @else

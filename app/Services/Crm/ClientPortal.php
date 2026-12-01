@@ -58,6 +58,7 @@ class ClientPortal
 
         $now = now(AppointmentDateTime::TIMEZONE)->format('Y-m-d H:i:s');
         DossierLotReference::select($query->select('dossiers.*'));
+        DossierInternalReference::select($query);
 
         return ['dossiers' => $query->with([
             'operations' => fn ($operations) => $operations->with('service')
@@ -88,6 +89,7 @@ class ClientPortal
     {
         Gate::forUser($actor)->authorize('view', $dossier);
         $dossier->setAttribute('listing_lot', DossierLotReference::value($dossier));
+        $dossier->setAttribute('listing_internal_reference', DossierInternalReference::value($dossier));
         $dossier->load('operations.service');
         $documents = $this->access->allows($actor, 'documents')
             ? $dossier->documents()->where($this->access->audienceColumn($actor), true)->latest('id')->paginate(15, ['*'], 'documents_page')->fragment('client-documents') : null;
@@ -131,7 +133,8 @@ class ClientPortal
     {
         $lot = $this->access->lots($actor)->findOrFail($id);
         $rows = $this->access->lotRows($lot->appointments()->getQuery(), $actor);
-        $restricted = count($this->access->categoryKeys($actor)) < count(PortalCategoryAccess::catalogue());
+        $restricted = (int) $lot->delegataire_id !== $actor->external_client_id
+            || count($this->access->categoryKeys($actor)) < count(PortalCategoryAccess::catalogue());
         // Reuse the existing sampling/satisfaction rules; no parallel calculation.
         // Global results would reveal excluded dossiers; do not display misleading partial rates.
         $stats = $restricted ? ['physical' => null, 'contact' => null] : app(LotAutoCompletionCalculator::class)->calculate($lot, (clone $rows)->get([
