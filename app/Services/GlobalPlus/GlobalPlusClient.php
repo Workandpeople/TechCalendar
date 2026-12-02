@@ -29,12 +29,22 @@ class GlobalPlusClient
             && (int) config('services.global_plus.bureau_id') > 0;
     }
 
+    public function directoryScope(): string
+    {
+        return hash('sha256', rtrim((string) config('services.global_plus.api_url'), '/').'|'.(int) config('services.global_plus.bureau_id'));
+    }
+
+    private function scopedKey(string $key): string
+    {
+        return $key.':'.$this->directoryScope();
+    }
+
     /**
      * @return array<int, array<string, mixed>>
      */
     public function installers(): array
     {
-        return Cache::remember('global_plus:installers', now()->addMinutes(self::REFERENCE_CACHE_TTL_MINUTES), function (): array {
+        return Cache::remember($this->scopedKey('global_plus:installers'), now()->addMinutes(self::REFERENCE_CACHE_TTL_MINUTES), function (): array {
             return collect($this->listPayload($this->get('Entreprise/Liste')))
                 ->filter(fn (mixed $installer): bool => is_array($installer))
                 ->map(fn (array $installer): ?array => $this->normalizeInstaller($installer))
@@ -49,7 +59,7 @@ class GlobalPlusClient
      */
     public function controllers(): array
     {
-        return Cache::remember('global_plus:controllers', now()->addMinutes(self::REFERENCE_CACHE_TTL_MINUTES), function (): array {
+        return Cache::remember($this->scopedKey('global_plus:controllers'), now()->addMinutes(self::REFERENCE_CACHE_TTL_MINUTES), function (): array {
             return collect($this->listPayload($this->get('Auth/Controllers')))
                 ->filter(fn (mixed $controller): bool => is_array($controller))
                 ->map(fn (array $controller): ?array => $this->normalizeController($controller))
@@ -61,7 +71,7 @@ class GlobalPlusClient
 
     public function clients(): array
     {
-        return Cache::remember('global_plus:clients', now()->addMinutes(self::REFERENCE_CACHE_TTL_MINUTES), function (): array {
+        return Cache::remember($this->scopedKey('global_plus:clients'), now()->addMinutes(self::REFERENCE_CACHE_TTL_MINUTES), function (): array {
             return collect($this->listPayload($this->get('Client/Liste')))
                 ->filter(fn ($client): bool => is_array($client) && (int) data_get($client, 'adresseClient.id') > 0)
                 ->map(fn (array $client): array => [
@@ -133,7 +143,7 @@ class GlobalPlusClient
      */
     public function activeFormVersions(): array
     {
-        return Cache::remember('global_plus:active_form_versions', now()->addMinutes(self::REFERENCE_CACHE_TTL_MINUTES), function (): array {
+        return Cache::remember($this->scopedKey('global_plus:active_form_versions'), now()->addMinutes(self::REFERENCE_CACHE_TTL_MINUTES), function (): array {
             return collect($this->listPayload($this->get('VersionFormulaire/GetVersionFormulaires/true')))
                 ->filter(fn (mixed $version): bool => is_array($version))
                 ->map(fn (array $version): ?array => $this->normalizeFormVersion($version))
@@ -204,7 +214,7 @@ class GlobalPlusClient
 
     public function forgetToken(): void
     {
-        Cache::forget(self::TOKEN_CACHE_KEY);
+        Cache::forget($this->scopedKey(self::TOKEN_CACHE_KEY));
     }
 
     private function get(string $path, array $query = []): mixed
@@ -277,14 +287,14 @@ class GlobalPlusClient
 
     private function bearerToken(): string
     {
-        $cachedToken = Cache::get(self::TOKEN_CACHE_KEY);
+        $cachedToken = Cache::get($this->scopedKey(self::TOKEN_CACHE_KEY));
 
         if (is_string($cachedToken) && trim($cachedToken) !== '') {
             return $cachedToken;
         }
 
         try {
-            $lock = Cache::lock(self::TOKEN_LOCK_KEY, 15);
+            $lock = Cache::lock($this->scopedKey(self::TOKEN_LOCK_KEY), 15);
         } catch (Throwable) {
             // Some cache drivers used in tests/local environments do not support locks reliably.
             return $this->authenticate();
@@ -292,7 +302,7 @@ class GlobalPlusClient
 
         try {
             return $lock->block(10, function (): string {
-                $cachedToken = Cache::get(self::TOKEN_CACHE_KEY);
+                $cachedToken = Cache::get($this->scopedKey(self::TOKEN_CACHE_KEY));
 
                 if (is_string($cachedToken) && trim($cachedToken) !== '') {
                     return $cachedToken;
@@ -301,7 +311,7 @@ class GlobalPlusClient
                 return $this->authenticate();
             });
         } catch (LockTimeoutException) {
-            $cachedToken = Cache::get(self::TOKEN_CACHE_KEY);
+            $cachedToken = Cache::get($this->scopedKey(self::TOKEN_CACHE_KEY));
 
             if (is_string($cachedToken) && trim($cachedToken) !== '') {
                 return $cachedToken;
@@ -327,7 +337,7 @@ class GlobalPlusClient
             throw new GlobalPlusApiException('Global+ n’a pas renvoyé de token Bearer exploitable.');
         }
 
-        Cache::put(self::TOKEN_CACHE_KEY, $token, now()->addDays(6));
+        Cache::put($this->scopedKey(self::TOKEN_CACHE_KEY), $token, now()->addDays(6));
 
         return $token;
     }

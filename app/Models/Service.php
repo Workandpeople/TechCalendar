@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['type', 'name', 'average_duration_minutes'])]
 class Service extends Model
 {
+    protected $hidden = ['global_plus_mapping'];
+
     public const TYPE_COFFRAC = 'COFFRAC';
 
     public const TYPE_MAR = 'MAR';
@@ -32,6 +34,7 @@ class Service extends Model
         return [
             'name' => CofracLabel::class,
             'average_duration_minutes' => 'integer',
+            'global_plus_mapping' => 'array',
         ];
     }
 

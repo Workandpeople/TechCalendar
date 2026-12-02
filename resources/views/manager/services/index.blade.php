@@ -82,6 +82,7 @@
                                             data-service-type="{{ $service->type }}"
                                             data-service-name="{{ $service->name }}"
                                             data-service-duration="{{ $service->average_duration_minutes }}"
+                                            @if (config('crm.v2_enabled')) data-global-plus-mapping-url="{{ route('manager.services.global-plus', $service, false) }}" @endif
                                             data-service-aliases='@json($service->externalAliases->map(fn ($alias) => $alias->external_type && $alias->external_type !== \App\Models\Service::TYPE_COFFRAC ? $alias->external_type." | ".$alias->external_name : $alias->external_name)->values())'
                                         >Modifier</button>
 
@@ -172,6 +173,11 @@
                     <button type="submit" class="gc-btn-primary">Enregistrer</button>
                 </div>
             </form>
+            @if (config('crm.v2_enabled'))
+                <div class="mt-4">
+                    <x-global-plus-mapping field-id="service-global-plus-mapping" label="Version de prestation dans Global+" />
+                </div>
+            @endif
         </div>
     </div>
 
@@ -215,6 +221,9 @@
                 document.getElementById('edit_name').value = button.dataset.serviceName || '';
                 document.getElementById('edit_average_duration_minutes').value = button.dataset.serviceDuration || '';
                 if (document.getElementById('edit_external_aliases')) document.getElementById('edit_external_aliases').value = JSON.parse(button.dataset.serviceAliases || '[]').join('\n');
+                form.parentElement.querySelector('[data-global-plus-mapping]')?.dispatchEvent(new CustomEvent('global-plus-mapping:target', {
+                    detail: { url: button.dataset.globalPlusMappingUrl },
+                }));
                 window.TechCalendarForms?.refresh(form);
             }
 

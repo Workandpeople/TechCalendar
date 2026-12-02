@@ -2487,7 +2487,9 @@
                 : [];
             const suggestedVersion = String(currentGlobalPlusReferences.suggested_version_formulaire_id || '');
             if (physicalGlobalPlusClient) {
-                const selectedClient = String(currentGlobalPlusReferences.existing_client_address_id || currentGlobalPlusReferences.suggested_client_address_id || '');
+                const selectedClient = String((appointment.global_plus_demand_id
+                    ? currentGlobalPlusReferences.existing_client_address_id || currentGlobalPlusReferences.suggested_client_address_id
+                    : currentGlobalPlusReferences.suggested_client_address_id) || '');
                 physicalGlobalPlusClient.innerHTML = [
                     option('Choisir le client Global+', ''),
                     ...(currentGlobalPlusReferences.clients || []).map((client) => option(

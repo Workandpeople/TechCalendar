@@ -57,7 +57,19 @@ export function initFilterLists(root = document, browser = window) {
         feedback.setAttribute('aria-live', 'polite');
         feedback.hidden = true;
         form.after(feedback);
-        const formUrl = () => filterListUrl(action, new browser.FormData(form));
+        const formUrl = (category) => {
+            const url = filterListUrl(action, new browser.FormData(form));
+            if (category !== undefined) {
+                if (category) url.searchParams.set('status', category);
+                else url.searchParams.delete('status');
+            }
+            const status = url.searchParams.get('status') || 'all';
+            for (const field of form.elements) {
+                const allowed = field.dataset?.filterStatuses;
+                if (allowed && !allowed.split(' ').includes(status)) url.searchParams.delete(field.name);
+            }
+            return url;
+        };
         let renderedFilters = formUrl().href;
         const syncForm = url => {
             for (const input of form.elements) {
@@ -118,6 +130,11 @@ export function initFilterLists(root = document, browser = window) {
             if (event.target !== form) return;
             event.preventDefault(); loader.load(formUrl());
         });
+        listing.addEventListener('techcalendar:refresh-filter-list', () => {
+            const filters = formUrl();
+            const unchanged = filters.href === renderedFilters;
+            loader.load(unchanged ? new URL(browser.location.href) : filters, { history: !unchanged });
+        });
         form.addEventListener('compositionstart', () => { composing = true; loader.cancel(); });
         form.addEventListener('compositionend', () => { composing = false; loader.load(formUrl(), { delay: 350 }); });
         form.addEventListener('input', event => {
@@ -137,10 +154,7 @@ export function initFilterLists(root = document, browser = window) {
                 const current = formUrl();
                 if (current.href !== renderedFilters) url = current;
             } else if (link.matches('[data-category]')) {
-                const status = url.searchParams.get('status');
-                url = formUrl();
-                if (status) url.searchParams.set('status', status);
-                else url.searchParams.delete('status');
+                url = formUrl(url.searchParams.get('status'));
             }
             event.preventDefault(); syncForm(url); loader.load(url, { scroll: !!paginated });
         });

@@ -63,7 +63,7 @@ class GlobalPlusAppointmentService
     // Global+ radio buttons use "M.", despite the "Mr" default in their Swagger.
     private const DEFAULT_CIVILITY = 'M.';
 
-    public function __construct(private readonly GlobalPlusClient $client) {}
+    public function __construct(private readonly GlobalPlusClient $client, private readonly GlobalPlusCatalogMappings $mappings) {}
 
     public function isConfigured(): bool
     {
@@ -206,6 +206,7 @@ class GlobalPlusAppointmentService
     {
         $lotAppointment->loadMissing([
             'lot.service',
+            'lot.client',
             'lot.coffracServiceAlias',
             'service',
             'appointment.technician',
@@ -1018,15 +1019,22 @@ class GlobalPlusAppointmentService
      */
     private function matchingClientAddressIds(LotAppointment $lotAppointment, array $clients): array
     {
-        $delegataire = trim((string) $lotAppointment->lot?->delegataire);
-        if ($delegataire === '' && ! $lotAppointment->lot?->delegataire_id) {
+        $lot = $lotAppointment->lot;
+        $delegataire = trim((string) $lot?->delegataire);
+        if ($delegataire === '' && ! $lot?->delegataire_id) {
             return [];
         }
-        $names = ExternalDelegataire::query()->assignable()
-            ->when($lotAppointment->lot?->delegataire_id,
-                fn ($query, $id) => $query->whereKey($id),
-                fn ($query) => $query->where('name', $delegataire))
-            ->get(['name', 'company_name'])->flatMap(fn ($owner) => [$owner->name, $owner->company_name])
+        $owners = $lot->delegataire_id
+            ? collect([$lot->client])->filter()
+            : ExternalDelegataire::query()->assignable()->where('name', $delegataire)->get(['name', 'company_name', 'global_plus_mapping']);
+        $mapping = $owners->count() === 1 ? $owners->first()->global_plus_mapping : null;
+        if ($mapping !== null) {
+            $id = $this->mappings->mappedId($mapping, $clients, 'address_id');
+
+            return $id === null ? [] : [$id];
+        }
+
+        $names = $owners->flatMap(fn ($owner) => [$owner->name, $owner->company_name])
             ->push($delegataire)->map(fn ($name) => $this->normalizeMatchValue($name))->filter()->unique();
 
         return collect($clients)
@@ -1098,6 +1106,11 @@ class GlobalPlusAppointmentService
      */
     private function suggestVersionFormulaireId(LotAppointment $lotAppointment, array $versions): ?int
     {
+        $service = $lotAppointment->service ?? $lotAppointment->appointment?->service ?? $lotAppointment->lot?->service;
+        if ($service?->global_plus_mapping !== null) {
+            return $this->mappings->mappedId($service->global_plus_mapping, $versions, 'version_formulaire_id');
+        }
+
         $candidates = collect([
             $lotAppointment->service_name,
             $lotAppointment->service?->name,

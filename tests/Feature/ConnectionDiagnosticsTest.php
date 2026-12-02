@@ -118,7 +118,7 @@ it('only authenticates Global Plus without creating data or changing its environ
         ->assertJsonPath('status', 'ok')->assertDontSee('gp-secret')->assertDontSee('gp-returned-token')->assertSee($environment);
     Http::assertSentCount(1);
     expect(config('services.global_plus.api_url'))->toBe($base)
-        ->and(Cache::has('global_plus:bearer_token'))->toBeFalse();
+        ->and(Cache::has('global_plus:bearer_token:'.app(\App\Services\GlobalPlus\GlobalPlusClient::class)->directoryScope()))->toBeFalse();
 })->with([['https://cee-api.test.globalplus.fr', 'TEST'], ['https://cee-api.globalplus.fr', 'PRODUCTION']]);
 
 it('blocks unrecognised Global Plus destinations before sending credentials', function (string $base) {

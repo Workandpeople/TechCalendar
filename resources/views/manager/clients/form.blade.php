@@ -45,6 +45,7 @@
             <button class="gc-btn-primary">Enregistrer le client</button>
         </form>
         @if ($client->exists)
+            <x-global-plus-mapping :url="route('manager.clients.global-plus', $client, false)" field-id="organisation-global-plus-mapping" label="Client ou délégataire dans Global+" />
             <section class="gc-card space-y-4 p-5">
                 <div><h2 class="text-lg font-semibold">Comptes et droits externes</h2><p class="mt-2 text-sm text-slate-500">Chaque personne a son propre compte. Aucun accès aux pages internes, aux autres clients ni aux notes privées. Les changements de type ne réinitialisent pas les droits personnalisés.</p></div>
                 @forelse ($accounts as $account)

@@ -16,6 +16,7 @@ use App\Services\Crm\ClientPortal;
 use App\Services\Crm\CollectedDossierDocuments;
 use App\Services\Crm\DossierLinkedDocuments;
 use App\Services\Crm\DossierRegistry;
+use App\Services\Crm\PortalDossierProcessing;
 use App\Services\Crm\PostVisitWorkflow;
 use App\Services\DocumentUpload;
 use Illuminate\Http\Request;
@@ -62,7 +63,20 @@ class ClientPortalController extends Controller
 
     public function lot(Request $request, int $lot, ClientPortal $portal)
     {
-        return view('client.lot', $portal->lot($request->user(), $lot));
+        $filters = $request->validate(['professional' => ['nullable', 'string', 'max:190']]);
+
+        return view('client.lot', $portal->lot($request->user(), $lot, $filters['professional'] ?? null));
+    }
+
+    public function markProcessing(Request $request, Dossier $dossier, PortalDossierProcessing $processing)
+    {
+        $data = $request->validate(['processed' => ['required', 'boolean']]);
+        $processed = (bool) $data['processed'];
+        $processing->mark($request->user(), $dossier, $processed);
+
+        return $request->expectsJson()
+            ? response()->json(['processed' => $processed])
+            : back()->with('status', $processed ? 'Dossier marqué comme traité.' : 'Dossier remis à traiter.');
     }
 
     public function comment(Request $request, Dossier $dossier, DossierRegistry $registry)

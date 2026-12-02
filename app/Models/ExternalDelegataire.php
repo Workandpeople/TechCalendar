@@ -24,6 +24,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class ExternalDelegataire extends Model
 {
+    protected $hidden = ['global_plus_mapping'];
+
     public const KINDS = ['delegataire' => 'Délégataire', 'client' => 'Client'];
 
     public const REPORT_DOWNLOAD_STANDARD = 'standard';
@@ -55,6 +57,7 @@ class ExternalDelegataire extends Model
             'capcee_enabled' => 'boolean',
             'payload' => 'array',
             'portal_categories' => 'array',
+            'global_plus_mapping' => 'array',
             'last_synced_at' => 'datetime',
         ];
     }

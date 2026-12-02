@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\GlobalPlus\DossierGlobalPlus;
 use App\Services\GlobalPlus\GlobalPlusAppointmentService;
 use App\Services\GlobalPlus\GlobalPlusAssignmentPendingException;
+use App\Services\GlobalPlus\GlobalPlusClient;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -233,6 +234,60 @@ it('suggests only the lot delegataire and rejects a different existing client', 
     ($this->submitAndRun)('manager.lots.appointments.global-plus.store', $this->payload)
         ->assertUnprocessable()->assertJsonPath('message', 'Le client Global+ sélectionné ne correspond pas au délégataire du lot : DÉLÉGATAIRE GLOBAL.');
     Http::assertNotSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande'));
+});
+
+it('prefers the saved organisation and form version for lot and native CRM exports', function () {
+    config(['crm.v2_enabled' => true]);
+    $classic = ExternalDelegataire::create(['source' => 'native', 'external_id' => 'mapping-client', 'kind' => 'client',
+        'name' => 'Client classique', 'is_active' => true]);
+    $delegate = ExternalDelegataire::create(['source' => 'native', 'external_id' => 'mapping-delegate', 'kind' => 'delegataire',
+        'name' => 'Delegataire Global', 'is_active' => true]);
+    $this->clients[] = ['adresseClient' => ['id' => 701, 'raisonSociale' => 'Organisation liée explicitement']];
+    $this->versions[] = ['versionFormulaireId' => 3311, 'id' => 32, 'libelle' => 'Version liée explicitement', 'actif' => true];
+    $save = function (string $route, $record, int $id): void {
+        $url = route($route, $record);
+        $scope = $this->getJson($url)->assertOk()->json('scope');
+        $this->putJson($url, ['remote_id' => $id, 'scope' => $scope])->assertOk();
+    };
+    $save('manager.clients.global-plus', $classic, 700);
+    $save('manager.clients.global-plus', $delegate, 701);
+    $save('manager.services.global-plus', $this->row->service, 3311);
+    $this->row->lot->update(['delegataire_id' => $delegate->id, 'delegataire' => $delegate->name]);
+
+    foreach (['manager.lots.appointments.global-plus.references', 'planner.book.lots.appointments.global-plus.references'] as $route) {
+        $this->getJson(route($route, $this->row))->assertOk()->assertJsonPath('matching_client_address_ids', [701])
+            ->assertJsonPath('suggested_client_address_id', 701)->assertJsonPath('suggested_version_formulaire_id', 3311);
+    }
+    $this->postJson(route('manager.lots.appointments.global-plus.store', $this->row), $this->payload)->assertUnprocessable();
+    $this->row->lot->update(['delegataire_id' => null]);
+    $this->getJson(route('manager.lots.appointments.global-plus.references', $this->row))->assertOk()->assertJsonPath('suggested_client_address_id', 701);
+
+    $dossier = Dossier::create(['reference' => 'TEST-GLOBAL-LINKS', 'client_id' => $classic->id, 'delegataire_id' => $delegate->id,
+        'address' => 'Rue de test', 'postal_code' => '75001', 'city' => 'Paris']);
+    $operation = $dossier->operations()->create(['service_id' => $this->row->service_id]);
+    $url = route('v2.dossiers.global-plus.references', [$dossier, $operation]);
+    $this->getJson($url)->assertOk()->assertJsonPath('suggested_client_address_id', 701)->assertJsonPath('suggested_version_formulaire_id', 3311);
+    $dossier->update(['delegataire_id' => null]);
+    $this->getJson($url)->assertOk()->assertJsonPath('suggested_client_address_id', 700);
+    Http::assertNotSent(fn ($request) => $request->method() !== 'GET' && ! str_ends_with($request->url(), '/Auth/token'));
+});
+
+it('leaves the selection empty when a saved link no longer matches an available reference', function () {
+    config(['crm.v2_enabled' => true]);
+    $delegate = ExternalDelegataire::create(['source' => 'native', 'external_id' => 'stale-mapping-delegate', 'kind' => 'delegataire',
+        'name' => 'Delegataire Global', 'is_active' => true]);
+    $this->row->lot->update(['delegataire_id' => $delegate->id, 'delegataire' => $delegate->name]);
+    $scope = app(GlobalPlusClient::class)->directoryScope();
+    $delegate->forceFill(['global_plus_mapping' => ['id' => 700, 'scope' => str_repeat('0', 64), 'label' => 'Autre environnement']])->save();
+    $this->row->service->forceFill(['global_plus_mapping' => ['id' => 3300, 'scope' => $scope, 'label' => 'Ancienne version']])->save();
+    $url = route('manager.lots.appointments.global-plus.references', $this->row);
+
+    $this->getJson($url)->assertOk()->assertJsonPath('matching_client_address_ids', [])
+        ->assertJsonPath('suggested_client_address_id', null)->assertJsonPath('suggested_version_formulaire_id', null);
+
+    $delegate->forceFill(['global_plus_mapping' => null])->save();
+    $this->row->service->forceFill(['global_plus_mapping' => null])->save();
+    $this->getJson($url)->assertOk()->assertJsonPath('suggested_client_address_id', 700)->assertJsonPath('suggested_version_formulaire_id', 3310);
 });
 
 it('matches the delegataire company name without matching the beneficiary company', function () {

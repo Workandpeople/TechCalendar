@@ -9,7 +9,7 @@
         @include('client.partials.report-exports', ['exportLot' => $lot->name])
         <section class="grid gap-4 sm:grid-cols-3">
             <div class="gc-card p-5">
-                <p class="text-sm text-slate-500">Dossiers du lot</p>
+                <p class="text-sm text-slate-500">{{ $professional !== '' ? 'Dossiers correspondant au filtre' : 'Dossiers du lot' }}</p>
                 <p class="mt-2 text-2xl font-semibold">{{ $rows->total() }}</p>
             </div>
             @foreach ($categories as $key => $label)
@@ -21,11 +21,21 @@
             @endforeach
         </section>
         @if ($restricted)<p class="text-sm text-slate-500">Seuls les dossiers autorisés sont affichés. Les résultats globaux du lot sont masqués lorsque des catégories sont restreintes.</p>@endif
+        @if ($showProfessional)
+            <form method="GET" action="{{ route('client.lots.show', $lot) }}" class="flex flex-wrap items-end gap-2">
+                <div class="min-w-0 flex-1 sm:max-w-sm">
+                    <label class="gc-label" for="professional">Professionnel</label>
+                    <input type="search" class="gc-input" id="professional" name="professional" value="{{ $professional }}" maxlength="190" placeholder="Nom du professionnel">
+                </div>
+                <button class="gc-btn-primary">Filtrer</button>
+                @if ($professional !== '')<a class="gc-btn-secondary" href="{{ route('client.lots.show', $lot) }}">Effacer</a>@endif
+            </form>
+        @endif
         <div class="overflow-x-auto rounded-xl border border-slate-200">
             <table class="w-full text-left text-sm">
                 <thead class="bg-slate-50">
                     <tr>
-                        @foreach (['Bénéficiaire / site', 'Lieu d’inspection', 'État'] as $label)
+                        @foreach (['Bénéficiaire / site', ...($showProfessional ? ['Professionnel'] : []), 'Lieu d’inspection', 'État'] as $label)
                             <th class="p-4">{{ $label }}</th>
                         @endforeach
                         @foreach ($categories as $label)
@@ -37,6 +47,7 @@
                     @forelse ($rows as $row)
                         <tr>
                             <td class="p-4 font-medium">{{ $row->company_name ?: $row->customer_name }}<p class="text-xs text-slate-500">{{ $row->site_name }}</p></td>
+                            @if ($showProfessional)<td class="p-4" data-client-professional>{{ trim((string) $row->installer_name) ?: 'Non renseigné' }}</td>@endif
                             <td class="p-4">{{ $row->address }}<p>{{ $row->postal_code }} {{ $row->city }}</p></td>
                             <td class="p-4">{{ \App\Models\LotAppointment::statuses()[$row->status] ?? $row->status }}</td>
                             @foreach ($categories as $key => $label)
@@ -45,7 +56,7 @@
                             @endforeach
                         </tr>
                     @empty
-                        <tr><td colspan="{{ 3 + $categories->count() }}" class="p-6 text-slate-500">Aucun dossier dans ce lot.</td></tr>
+                        <tr><td colspan="{{ 3 + (int) $showProfessional + $categories->count() }}" class="p-6 text-slate-500">{{ $professional !== '' ? 'Aucun dossier de ce lot ne correspond au professionnel recherché.' : 'Aucun dossier dans ce lot.' }}</td></tr>
                     @endforelse
                 </tbody>
             </table>

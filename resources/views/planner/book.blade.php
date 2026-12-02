@@ -4920,7 +4920,9 @@
                 : [];
             const suggestedVersion = String(confirmationGlobalPlusReferences.suggested_version_formulaire_id || '');
             if (confirmationGlobalPlusClient) {
-                const selectedClient = String(confirmationGlobalPlusReferences.existing_client_address_id || confirmationGlobalPlusReferences.suggested_client_address_id || '');
+                const selectedClient = String((appointment.global_plus_demand_id
+                    ? confirmationGlobalPlusReferences.existing_client_address_id || confirmationGlobalPlusReferences.suggested_client_address_id
+                    : confirmationGlobalPlusReferences.suggested_client_address_id) || '');
                 confirmationGlobalPlusClient.innerHTML = [
                     bookingGlobalPlusOption('Choisir le client Global+', ''),
                     ...(confirmationGlobalPlusReferences.clients || []).map((client) => bookingGlobalPlusOption(

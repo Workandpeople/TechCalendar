@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Gate;
 
 class ClientPortal
 {
-    public function __construct(private readonly ClientAccess $access) {}
+    public function __construct(private readonly ClientAccess $access, private readonly PortalDossierProcessing $processing) {}
 
     public function dossiers(User $actor, array $filters): array
     {
@@ -20,6 +20,15 @@ class ClientPortal
         abort_if(filled($filters['status'] ?? null) && ! in_array($filters['status'], $allowed, true), 403);
         $query = $this->access->dossiers($actor);
         $showClientCompanies = $actor->externalClient->kind === 'delegataire';
+        $showProcessing = blank($filters['status'] ?? null) || $filters['status'] === 'report';
+        if (! $showProcessing) {
+            unset($filters['processing']);
+        }
+        if (! $showClientCompanies) {
+            unset($filters['professional']);
+        } elseif (filled($filters['professional'] ?? null)) {
+            PortalDossierProfessional::filter($query, $actor->external_client_id, $filters['professional']);
+        }
         $companyIds = DossierCompanyFilter::ids($filters);
         if ($companyIds !== []) {
             $query->whereIn('dossiers.client_id', $companyIds);
@@ -59,6 +68,15 @@ class ClientPortal
         $now = now(AppointmentDateTime::TIMEZONE)->format('Y-m-d H:i:s');
         DossierLotReference::select($query->select('dossiers.*'));
         DossierInternalReference::select($query);
+        if ($showClientCompanies) {
+            PortalDossierProfessional::select($query, $actor->external_client_id);
+        }
+        if ($showProcessing) {
+            $this->processing->select($query, $actor);
+            if (filled($filters['processing'] ?? null)) {
+                $this->processing->filter($query, $actor, $filters['processing']);
+            }
+        }
 
         return ['dossiers' => $query->with([
             'operations' => fn ($operations) => $operations->with('service')
@@ -79,6 +97,7 @@ class ClientPortal
             ->latest('id')->paginate(25)->withQueryString(),
             'filters' => $filters, 'categories' => $categories,
             'showClientCompanies' => $showClientCompanies,
+            'showProcessing' => $showProcessing,
             'companies' => $showClientCompanies ? $this->access->dossierCompanies($actor)
                 ->orderByRaw("COALESCE(NULLIF(TRIM(company_name), ''), name)")->orderBy('id')
                 ->get(['id', 'name', 'company_name']) : collect(),
@@ -129,7 +148,7 @@ class ClientPortal
         ];
     }
 
-    public function lot(User $actor, int $id): array
+    public function lot(User $actor, int $id, ?string $professional = null): array
     {
         $lot = $this->access->lots($actor)->findOrFail($id);
         $rows = $this->access->lotRows($lot->appointments()->getQuery(), $actor);
@@ -142,10 +161,18 @@ class ClientPortal
             'physical_satisfaction', 'contact_satisfaction',
         ]));
 
-        return ['lot' => $lot, 'stats' => $stats, 'restricted' => $restricted, 'rows' => $rows
-            ->orderBy('row_number')->orderBy('id')->paginate(25, [
-                'id', 'customer_name', 'company_name', 'site_name', 'address', 'postal_code', 'city',
-                'status', 'processing_mode', 'physical_satisfaction', 'contact_satisfaction',
-            ])];
+        $showProfessional = $actor->externalClient->kind === 'delegataire';
+        $professional = $showProfessional ? trim((string) $professional) : '';
+        if ($professional !== '') {
+            PortalDossierProfessional::filterLotRows($rows, $professional);
+        }
+
+        return ['lot' => $lot, 'stats' => $stats, 'restricted' => $restricted, 'showProfessional' => $showProfessional,
+            'professional' => $professional, 'rows' => $rows
+                ->orderBy('row_number')->orderBy('id')->paginate(25, [
+                    'id', 'customer_name', 'company_name', 'site_name', 'address', 'postal_code', 'city',
+                    'status', 'processing_mode', 'physical_satisfaction', 'contact_satisfaction',
+                    ...($showProfessional ? ['installer_name'] : []),
+                ])->withQueryString()];
     }
 }

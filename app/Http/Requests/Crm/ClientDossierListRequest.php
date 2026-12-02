@@ -4,6 +4,7 @@ namespace App\Http\Requests\Crm;
 
 use App\Services\Crm\ClientAccess;
 use App\Services\Crm\DossierStatusCatalog;
+use App\Services\Crm\PortalDossierProcessing;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -26,6 +27,8 @@ class ClientDossierListRequest extends FormRequest
             'q' => ['nullable', 'string', 'max:255'],
             'lot' => ['nullable', 'string', 'max:256'],
             'status' => ['nullable', Rule::in(array_keys(DossierStatusCatalog::STATUSES))],
+            'processing' => ['nullable', Rule::in(array_keys(PortalDossierProcessing::FILTERS))],
+            'professional' => ['nullable', 'string', 'max:190'],
             'service_ids' => ['nullable', 'array', 'list', 'max:250'],
             'service_ids.*' => ['bail', 'required', 'integer', 'min:1', 'distinct', Rule::in($services)],
             'company_ids' => ['nullable', 'array', 'list', 'max:250'],

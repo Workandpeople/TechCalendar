@@ -3,12 +3,19 @@
 use App\Http\Controllers\Crm\ClientManagementController;
 use App\Http\Controllers\Crm\ClientPortalController;
 use App\Http\Controllers\Crm\DossierAddressController;
+use App\Http\Controllers\Crm\GlobalPlusCatalogMappingController;
 use App\Http\Controllers\Crm\LotReportExportController;
 use App\Http\Middleware\EnsureClientPortal;
 use App\Http\Middleware\EnsureCrmV2Enabled;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', EnsureCrmV2Enabled::class])->group(function (): void {
+    Route::prefix('manager')->name('manager.')->middleware('throttle:60,1,global-plus-mapping')->group(function (): void {
+        Route::match(['get', 'put'], '/clients/{client}/global-plus', [GlobalPlusCatalogMappingController::class, 'organisation'])
+            ->whereNumber('client')->name('clients.global-plus');
+        Route::match(['get', 'put'], '/services/{service}/global-plus', [GlobalPlusCatalogMappingController::class, 'service'])
+            ->whereNumber('service')->name('services.global-plus');
+    });
     Route::prefix('manager/clients')->name('manager.clients.')->controller(ClientManagementController::class)->group(function (): void {
         Route::get('/categories', 'categories')->name('categories');
         Route::put('/categories/{kind}', 'updateCategories')->whereIn('kind', ['client', 'delegataire'])->name('categories.update');
@@ -29,6 +36,8 @@ Route::middleware(['auth', EnsureCrmV2Enabled::class])->group(function (): void 
         Route::get('/dossiers/adresse/suggestions', [DossierAddressController::class, 'creationSuggestions'])->middleware('throttle:60,1')->name('dossiers.address.creation-suggestions');
         Route::post('/dossiers', 'store')->middleware('throttle:15,1')->name('dossiers.store');
         Route::get('/dossiers/{dossier}', 'show')->name('dossiers.show');
+        Route::put('/dossiers/{dossier}/traitement', 'markProcessing')
+            ->whereNumber('dossier')->middleware('throttle:90,1,portal-processing')->name('dossiers.processing');
         Route::post('/dossiers/{dossier}/comments', 'comment')->middleware('throttle:30,1')->name('dossiers.comments');
         Route::post('/dossiers/{dossier}/documents', 'upload')->middleware('throttle:15,1')->name('dossiers.upload');
         Route::post('/dossiers/{dossier}/prestations/{operation}/recontrole', 'respondToNonConformity')

@@ -117,3 +117,30 @@ test('keeps the CEE multiselect synchronized on category links reset and browser
     assert.deepEqual(syncEvents, Array(4).fill('techcalendar:selection-sync'));
     assert.equal(requests.length, 4);
 });
+
+test('preserves the processing filter on Report Genius only and refreshes the current page after saving', () => {
+    const handlers = {}, requests = [];
+    const fields = [
+        { name: 'status', value: '', tagName: 'SELECT', options: [{ value: '' }], dispatchEvent() {} },
+        { name: 'processing', value: 'pending', tagName: 'SELECT', options: [{ value: '' }], dataset: { filterStatuses: 'all report' }, dispatchEvent() {} },
+    ];
+    const action = 'https://example.test/espace-client';
+    const form = { action, elements: fields, after() {}, addEventListener() {} };
+    const listing = { dataset: { ajaxList: 'client-dossiers' }, querySelector: () => form, setAttribute() {},
+        addEventListener: (name, handler) => { handlers[name] = handler; } };
+    const root = { querySelectorAll: () => [listing], createElement: () => ({ setAttribute() {} }) };
+    const browser = { location: new URL(action + '?processing=pending&page=2'), addEventListener() {}, clearTimeout() {}, setTimeout: () => 1,
+        Event, FormData: class { *[Symbol.iterator]() { for (const field of fields) yield [field.name, field.value]; } },
+        fetch(href) { requests.push(new URL(href)); return new Promise(() => {}); } };
+    initFilterLists(root, browser);
+    handlers['techcalendar:refresh-filter-list']();
+    assert.equal(requests[0].searchParams.get('page'), '2');
+    const category = status => {
+        const link = { href: action + '?status=' + status, target: '', hasAttribute: () => false, matches: () => true, closest: () => null };
+        handlers.click({ button: 0, target: { closest: () => link }, preventDefault() {} });
+        return requests.at(-1);
+    };
+    assert.equal(category('report').searchParams.get('processing'), 'pending');
+    assert.equal(category('problem').searchParams.has('processing'), false);
+    assert.equal(fields[1].value, '');
+});
