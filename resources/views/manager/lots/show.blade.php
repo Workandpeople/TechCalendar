@@ -951,7 +951,8 @@
                                 <input id="lot_physical_global_plus_send_documents" type="checkbox" class="gc-check" checked>
                                 Transmettre les documents du dossier
                             </label>
-                            <button id="lot-physical-global-plus-submit" type="submit" class="gc-btn-primary w-full justify-center disabled:cursor-not-allowed disabled:opacity-50">
+                            <p id="lot-physical-global-plus-submit-hint" class="text-sm text-slate-600" data-global-plus-submit-hint role="status" hidden></p>
+                            <button id="lot-physical-global-plus-submit" type="submit" class="gc-btn-primary w-full justify-center disabled:cursor-not-allowed disabled:opacity-50" aria-describedby="lot-physical-global-plus-submit-hint" disabled>
                                 Créer le dossier Global+
                             </button>
                         </form>
@@ -1360,6 +1361,7 @@
         let lotDocumentsCurrentIndex = 0;
         let lotDocumentsSearchTimer = null;
         let currentGlobalPlusReferences = null;
+        let globalPlusSending = false;
 
         function escapeHtml(value) {
             return String(value ?? '')
@@ -2376,11 +2378,10 @@
             const hasDemand = Boolean(appointment.global_plus_demand_id);
             const canCreate = Boolean(appointment.can_create_global_plus);
             const canSyncDocuments = Boolean(appointment.can_sync_global_plus_documents);
-            if (physicalGlobalPlusSubmit) physicalGlobalPlusSubmit.disabled = !canCreate;
-
             if (physicalGlobalPlusClient) physicalGlobalPlusClient.disabled = hasDemand;
             if (physicalGlobalPlusVersion) physicalGlobalPlusVersion.disabled = hasDemand;
             if (hasDemand) document.getElementById('lot-physical-global-plus-client-confirmation').classList.add('hidden');
+            updatePhysicalGlobalPlusSubmit();
 
             if (physicalGlobalPlusBadge) {
                 physicalGlobalPlusBadge.textContent = appointment.global_plus_status_label || 'Non créé';
@@ -2462,6 +2463,16 @@
         }
 
         physicalGlobalPlusClient?.addEventListener('change', updateGlobalPlusClientSelection);
+
+        function updatePhysicalGlobalPlusSubmit() {
+            return window.TechCalendarGlobalPlus?.updateSubmit(physicalGlobalPlusForm, physicalGlobalPlusSubmit, {
+                available: Boolean(currentPhysicalLotAppointment?.can_create_global_plus && !globalPlusSending && !physicalGlobalPlusForm?.classList.contains('hidden')),
+                references: currentGlobalPlusReferences,
+                retry: Boolean(currentPhysicalLotAppointment?.global_plus_demand_id),
+                client: physicalGlobalPlusClient, version: physicalGlobalPlusVersion, controller: physicalGlobalPlusController,
+                clientConfirmed: physicalGlobalPlusClientConfirmed, installer: physicalGlobalPlusInstaller, installerName: physicalGlobalPlusInstallerName,
+            });
+        }
 
         function populateGlobalPlusReferences(appointment, references) {
             currentGlobalPlusReferences = references || {};
@@ -2560,18 +2571,22 @@
 
             if (physicalGlobalPlusTitle) {
                 physicalGlobalPlusTitle.value = defaultGlobalPlusTitle(appointment).slice(0, 50);
+                physicalGlobalPlusTitle.disabled = Boolean(appointment.global_plus_demand_id);
             }
 
             if (physicalGlobalPlusSubTitle) {
                 physicalGlobalPlusSubTitle.value = defaultGlobalPlusSubTitle(appointment).slice(0, 255);
+                physicalGlobalPlusSubTitle.disabled = Boolean(appointment.global_plus_demand_id);
             }
 
             if (physicalGlobalPlusPrecariousness) {
                 physicalGlobalPlusPrecariousness.value = '';
+                physicalGlobalPlusPrecariousness.disabled = Boolean(appointment.global_plus_demand_id);
             }
 
             if (physicalGlobalPlusSendDocuments) {
                 physicalGlobalPlusSendDocuments.checked = true;
+                physicalGlobalPlusSendDocuments.disabled = Boolean(appointment.global_plus_demand_id);
             }
         }
 
@@ -2634,6 +2649,8 @@
             }
 
             physicalGlobalPlusForm?.classList.toggle('hidden');
+            currentGlobalPlusReferences = null;
+            updatePhysicalGlobalPlusSubmit();
 
             if (physicalGlobalPlusForm?.classList.contains('hidden')) {
                 return;
@@ -2643,41 +2660,26 @@
 
             try {
                 const references = await loadGlobalPlusReferences(appointment);
+                if (currentPhysicalLotAppointment !== appointment || physicalGlobalPlusForm.classList.contains('hidden')) return;
                 populateGlobalPlusReferences(appointment, references);
                 clearGlobalPlusFormStatus();
             } catch (error) {
+                if (currentPhysicalLotAppointment !== appointment) return;
                 setGlobalPlusFormStatus(error.message || 'Impossible de charger Global+.', '#be123c');
+            } finally {
+                updatePhysicalGlobalPlusSubmit();
             }
         }
 
         async function submitGlobalPlusCreate() {
             const appointment = currentPhysicalLotAppointment;
 
-            if (!appointment?.global_plus_store_url || !physicalGlobalPlusSubmit) {
+            if (!appointment?.global_plus_store_url || !updatePhysicalGlobalPlusSubmit()) {
                 return;
             }
 
-            if (!appointment.global_plus_demand_id && !physicalGlobalPlusVersion?.value) {
-                setGlobalPlusFormStatus('Choisis une prestation Global+.', '#be123c');
-                return;
-            }
-
-            if (!appointment.global_plus_demand_id && !physicalGlobalPlusClient?.value) {
-                setGlobalPlusFormStatus('Choisis le délégataire Global+.', '#be123c');
-                return;
-            }
-
-            if (!appointment.global_plus_demand_id && !(currentGlobalPlusReferences.matching_client_address_ids || []).map(String).includes(physicalGlobalPlusClient.value) && !physicalGlobalPlusClientConfirmed.checked) {
-                setGlobalPlusFormStatus('Confirme la correspondance entre le client Global+ et le délégataire du lot.', '#be123c');
-                return;
-            }
-
-            if (!physicalGlobalPlusController?.value) {
-                setGlobalPlusFormStatus('Choisis le technicien Global+.', '#be123c');
-                return;
-            }
-
-            physicalGlobalPlusSubmit.disabled = true;
+            globalPlusSending = true;
+            updatePhysicalGlobalPlusSubmit();
             physicalGlobalPlusSubmit.textContent = 'Envoi et vérification en cours...';
             setGlobalPlusFormStatus(appointment.global_plus_demand_id ? 'Reprise de l’affectation du technicien, sans recréer le dossier ni modifier le client...' : 'Création du dossier dans Global+...');
 
@@ -2716,16 +2718,21 @@
                 const updatedAppointment = payload.appointment || appointment;
                 globalPlusReferencesCache.delete(String(appointment.id));
                 updateLotAppointmentState(updatedAppointment);
+                if (currentPhysicalLotAppointment?.id !== appointment.id) return;
                 currentPhysicalLotAppointment = updatedAppointment;
                 configureGlobalPlusStatus(updatedAppointment);
                 renderLotDocumentsList(updatedAppointment, physicalDocumentsList, physicalDocumentsCount);
                 physicalGlobalPlusForm?.classList.toggle('hidden', !payload.warning);
                 setGlobalPlusFormStatus(payload.message || 'Dossier créé dans Global+.', payload.warning ? '#be123c' : '#15803d');
             } catch (error) {
+                if (currentPhysicalLotAppointment?.id !== appointment.id) return;
                 setGlobalPlusFormStatus(error.message || 'Création Global+ impossible.', '#be123c');
             } finally {
-                physicalGlobalPlusSubmit.disabled = Boolean(currentPhysicalLotAppointment?.global_plus_processing);
-                physicalGlobalPlusSubmit.textContent = currentPhysicalLotAppointment?.global_plus_status === 'appointment_failed' ? 'Confirmer l’affectation' : 'Créer le dossier Global+';
+                globalPlusSending = false;
+                updatePhysicalGlobalPlusSubmit();
+                if (currentPhysicalLotAppointment?.id === appointment.id) {
+                    physicalGlobalPlusSubmit.textContent = currentPhysicalLotAppointment.global_plus_demand_id ? 'Confirmer l’affectation' : 'Créer le dossier Global+';
+                }
             }
         }
 
@@ -2848,9 +2855,10 @@
 
             configureStatsExclusionControls(appointment, physicalStatsExclusionStatus, physicalStatsExclusionToggle);
             configureResetProcessingControls(appointment, physicalResetProcessingStatus, physicalResetProcessingButton);
+            physicalGlobalPlusForm?.classList.add('hidden');
+            currentGlobalPlusReferences = null;
             configureGlobalPlusStatus(appointment);
             clearGlobalPlusFormStatus();
-            physicalGlobalPlusForm?.classList.add('hidden');
             openModal(physicalModal);
             window.setTimeout(() => {
                 renderLotDetailMap('lot-physical-detail-map', 'lot-physical-detail-map-status', appointment);
@@ -2955,6 +2963,8 @@
             event.preventDefault();
             submitGlobalPlusCreate();
         });
+        physicalGlobalPlusForm?.addEventListener('input', updatePhysicalGlobalPlusSubmit);
+        physicalGlobalPlusForm?.addEventListener('change', updatePhysicalGlobalPlusSubmit);
         physicalGlobalPlusInstaller?.addEventListener('change', fillGlobalPlusInstallerFieldsFromSelection);
         physicalGlobalPlusSyncDocuments?.addEventListener('click', syncGlobalPlusDocuments);
 

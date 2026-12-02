@@ -10,6 +10,7 @@ import { initSidebarSections } from './sidebar-sections';
 import { initBookingPendingCounts } from './booking-pending-count';
 import { initBookingDossierDialog } from './booking-dossier-dialog';
 import { initDossierGlobalPlus } from './dossier-global-plus';
+import { updateGlobalPlusSubmit } from './global-plus-form';
 import { initDossierComments } from './dossier-comments';
 import { initDossierMapPreview } from './dossier-map-preview';
 import { initDossierList } from './dossier-list';
@@ -57,6 +58,7 @@ window.TechCalendarAppointmentTooltip = { create: createAppointmentTooltip };
 window.TechCalendarDateTime = appointmentDateTime;
 window.TechCalendarBookingCompanies = { filter: filterBookingCompanies, renderOptions: renderCompanyOptions };
 window.TechCalendarLot = createLotWorkspace();
+window.TechCalendarGlobalPlus = { updateSubmit: updateGlobalPlusSubmit };
 document.querySelectorAll('[data-lot-follow-up-preview]').forEach(panel => {
     window.TechCalendarLot.open(panel, { follow_up_url: panel.dataset.url, notes_only: panel.hasAttribute('data-notes-only') });
 });

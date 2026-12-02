@@ -222,10 +222,11 @@
                                     <input id="booking_confirmation_global_plus_send_documents" type="checkbox" class="gc-check" checked>
                                     Transmettre les documents
                                 </label>
-                                <button id="booking-confirmation-global-plus-submit" type="submit" class="gc-btn-primary justify-center disabled:cursor-not-allowed disabled:opacity-50">
+                                <button id="booking-confirmation-global-plus-submit" type="submit" class="gc-btn-primary justify-center disabled:cursor-not-allowed disabled:opacity-50" aria-describedby="booking-confirmation-global-plus-submit-hint" disabled>
                                     Créer dans Global+
                                 </button>
                             </div>
+                            <p id="booking-confirmation-global-plus-submit-hint" class="text-sm text-slate-600" data-global-plus-submit-hint role="status" hidden></p>
                         </section>
                     </div>
                 </form>
@@ -1825,6 +1826,7 @@
         let confirmationMailSent = false;
         let confirmationGlobalPlusAppointment = null;
         let confirmationGlobalPlusReferences = null;
+        let confirmationGlobalPlusSending = false;
         const confirmationGlobalPlusReferencesCache = new Map();
 
         const externalRefreshStatusStyles = {
@@ -4897,6 +4899,14 @@
 
         confirmationGlobalPlusClient?.addEventListener('change', updateConfirmationGlobalPlusClientSelection);
 
+        const updateConfirmationGlobalPlusSubmit = () => window.TechCalendarGlobalPlus?.updateSubmit(confirmationGlobalPlusForm, confirmationGlobalPlusSubmit, {
+            available: Boolean(confirmationGlobalPlusAppointment?.can_create_global_plus && !confirmationGlobalPlusSending && !confirmationGlobalPlusForm?.classList.contains('hidden')),
+            references: confirmationGlobalPlusReferences,
+            retry: Boolean(confirmationGlobalPlusAppointment?.global_plus_demand_id),
+            client: confirmationGlobalPlusClient, version: confirmationGlobalPlusVersion, controller: confirmationGlobalPlusController,
+            clientConfirmed: confirmationGlobalPlusClientConfirmed, installer: confirmationGlobalPlusInstaller, installerName: confirmationGlobalPlusInstallerName,
+        });
+
         const populateConfirmationGlobalPlusReferences = (appointment, references) => {
             confirmationGlobalPlusReferences = references || {};
             const versions = Array.isArray(confirmationGlobalPlusReferences.intervention_versions)
@@ -4994,18 +5004,22 @@
 
             if (confirmationGlobalPlusTitle) {
                 confirmationGlobalPlusTitle.value = defaultConfirmationGlobalPlusTitle(appointment).slice(0, 50);
+                confirmationGlobalPlusTitle.disabled = Boolean(appointment.global_plus_demand_id);
             }
 
             if (confirmationGlobalPlusSubTitle) {
                 confirmationGlobalPlusSubTitle.value = defaultConfirmationGlobalPlusSubTitle(appointment).slice(0, 255);
+                confirmationGlobalPlusSubTitle.disabled = Boolean(appointment.global_plus_demand_id);
             }
 
             if (confirmationGlobalPlusPrecariousness) {
                 confirmationGlobalPlusPrecariousness.value = '';
+                confirmationGlobalPlusPrecariousness.disabled = Boolean(appointment.global_plus_demand_id);
             }
 
             if (confirmationGlobalPlusSendDocuments) {
                 confirmationGlobalPlusSendDocuments.checked = true;
+                confirmationGlobalPlusSendDocuments.disabled = Boolean(appointment.global_plus_demand_id);
             }
         };
 
@@ -5061,6 +5075,7 @@
             confirmationGlobalPlusReferences = null;
             clearConfirmationGlobalPlusFormStatus();
             confirmationGlobalPlusForm?.classList.add('hidden');
+            updateConfirmationGlobalPlusSubmit();
 
             const shouldShow = Boolean(appointment?.id && appointment?.appointment_id);
             confirmationGlobalPlusCard?.classList.toggle('hidden', !shouldShow);
@@ -5101,7 +5116,6 @@
 
             if (confirmationGlobalPlusOpen) {
                 confirmationGlobalPlusOpen.disabled = !canCreate;
-                if (confirmationGlobalPlusSubmit) confirmationGlobalPlusSubmit.disabled = !canCreate;
                 confirmationGlobalPlusOpen.textContent = appointment.global_plus_status === 'appointment_failed' ? 'Réessayer l’affectation du technicien' : (hasDemand ? 'Déjà créé dans Global+' : 'Préparer Global+');
                 if (appointment.global_plus_processing) {
                     confirmationGlobalPlusOpen.innerHTML = '<span class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true"></span> Traitement Global+ en cours';
@@ -5122,6 +5136,8 @@
             }
 
             confirmationGlobalPlusForm?.classList.toggle('hidden');
+            confirmationGlobalPlusReferences = null;
+            updateConfirmationGlobalPlusSubmit();
 
             if (confirmationGlobalPlusForm?.classList.contains('hidden')) {
                 return;
@@ -5131,41 +5147,26 @@
 
             try {
                 const references = await loadConfirmationGlobalPlusReferences(appointment);
+                if (confirmationGlobalPlusAppointment !== appointment || confirmationGlobalPlusForm.classList.contains('hidden')) return;
                 populateConfirmationGlobalPlusReferences(appointment, references);
                 clearConfirmationGlobalPlusFormStatus();
             } catch (error) {
+                if (confirmationGlobalPlusAppointment !== appointment) return;
                 setConfirmationGlobalPlusFormStatus(error.message || 'Impossible de charger Global+.', '#be123c');
+            } finally {
+                updateConfirmationGlobalPlusSubmit();
             }
         };
 
         const submitConfirmationGlobalPlusCreate = async () => {
             const appointment = confirmationGlobalPlusAppointment;
 
-            if (!appointment?.global_plus_store_url || !confirmationGlobalPlusSubmit) {
+            if (!appointment?.global_plus_store_url || !updateConfirmationGlobalPlusSubmit()) {
                 return;
             }
 
-            if (!appointment.global_plus_demand_id && !confirmationGlobalPlusVersion?.value) {
-                setConfirmationGlobalPlusFormStatus('Choisis une prestation Global+.', '#be123c');
-                return;
-            }
-
-            if (!appointment.global_plus_demand_id && !confirmationGlobalPlusClient?.value) {
-                setConfirmationGlobalPlusFormStatus('Choisis le délégataire Global+.', '#be123c');
-                return;
-            }
-
-            if (!appointment.global_plus_demand_id && !(confirmationGlobalPlusReferences.matching_client_address_ids || []).map(String).includes(confirmationGlobalPlusClient.value) && !confirmationGlobalPlusClientConfirmed.checked) {
-                setConfirmationGlobalPlusFormStatus('Confirme la correspondance entre le client Global+ et le délégataire du lot.', '#be123c');
-                return;
-            }
-
-            if (!confirmationGlobalPlusController?.value) {
-                setConfirmationGlobalPlusFormStatus('Choisis le technicien Global+.', '#be123c');
-                return;
-            }
-
-            confirmationGlobalPlusSubmit.disabled = true;
+            confirmationGlobalPlusSending = true;
+            updateConfirmationGlobalPlusSubmit();
             confirmationGlobalPlusSubmit.textContent = 'Envoi et vérification en cours...';
             setConfirmationGlobalPlusFormStatus(appointment.global_plus_demand_id ? 'Reprise de l’affectation du technicien, sans recréer le dossier ni modifier le client...' : 'Création du dossier dans Global+...');
 
@@ -5203,13 +5204,18 @@
 
                 const updatedGlobalPlus = payload.global_plus || appointment;
                 confirmationGlobalPlusReferencesCache.delete(String(appointment.id));
+                if (confirmationGlobalPlusAppointment?.id !== appointment.id) return;
                 configureConfirmationGlobalPlus(updatedGlobalPlus);
                 setConfirmationGlobalPlusFormStatus(payload.message || 'Dossier créé dans Global+.', payload.warning ? '#be123c' : '#15803d');
             } catch (error) {
+                if (confirmationGlobalPlusAppointment?.id !== appointment.id) return;
                 setConfirmationGlobalPlusFormStatus(error.message || 'Création Global+ impossible.', '#be123c');
             } finally {
-                confirmationGlobalPlusSubmit.disabled = Boolean(confirmationGlobalPlusAppointment?.global_plus_processing);
-                confirmationGlobalPlusSubmit.textContent = confirmationGlobalPlusAppointment?.global_plus_demand_id ? 'Réessayer l’affectation' : 'Créer dans Global+';
+                confirmationGlobalPlusSending = false;
+                updateConfirmationGlobalPlusSubmit();
+                if (confirmationGlobalPlusAppointment?.id === appointment.id) {
+                    confirmationGlobalPlusSubmit.textContent = confirmationGlobalPlusAppointment.global_plus_demand_id ? 'Réessayer l’affectation' : 'Créer dans Global+';
+                }
             }
         };
 
@@ -6710,6 +6716,8 @@
             event.preventDefault();
             await submitConfirmationGlobalPlusCreate();
         });
+        confirmationGlobalPlusForm?.addEventListener('input', updateConfirmationGlobalPlusSubmit);
+        confirmationGlobalPlusForm?.addEventListener('change', updateConfirmationGlobalPlusSubmit);
 
         confirmationMailToggle?.addEventListener('click', () => {
             const isHidden = confirmationMailPanel?.classList.toggle('hidden');

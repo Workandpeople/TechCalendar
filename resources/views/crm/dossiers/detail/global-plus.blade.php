@@ -38,7 +38,8 @@
                     <label class="flex items-center gap-2 text-sm"><input name="send_documents" type="checkbox" value="1"> Joindre les documents</label>
                 </fieldset>
                 <label class="block"><span class="gc-label">Technicien Global+</span><select name="controller_id" class="gc-input" data-searchable required></select></label>
-                <button class="gc-btn-primary" type="submit" data-global-plus-submit>Confirmer l’envoi dans Global+</button>
+                <p id="global-plus-submit-hint-{{ $operation->id }}" class="text-sm text-slate-600" data-global-plus-submit-hint role="status" hidden></p>
+                <button class="gc-btn-primary disabled:cursor-not-allowed disabled:opacity-50" type="submit" data-global-plus-submit aria-describedby="global-plus-submit-hint-{{ $operation->id }}" disabled>Confirmer l’envoi dans Global+</button>
             </form>
         </details>
     @empty
