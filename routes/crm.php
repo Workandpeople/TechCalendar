@@ -18,6 +18,7 @@ use App\Http\Controllers\Crm\DossierSmsController;
 use App\Http\Controllers\Crm\DossierWorkflowController;
 use App\Http\Middleware\EnsureCrmV2Enabled;
 use App\Models\Dossier;
+use App\Services\Crm\DossierGlobalPlusLimit;
 use App\Services\Crm\DossierMailLimit;
 use Illuminate\Support\Facades\Route;
 
@@ -51,11 +52,11 @@ Route::prefix('v2')->name('v2.')->middleware(['auth', EnsureCrmV2Enabled::class,
     Route::patch('/dossiers/{dossier}/documents-lots/{document}/partage', [DossierController::class, 'shareLotDocument'])->whereNumber('document')->name('dossiers.lot-documents.sharing');
     Route::get('/dossiers/{dossier}/prestations/{operation}/rendez-vous', [DossierPlanningController::class, 'index'])->name('dossiers.appointments.index');
     Route::prefix('/dossiers/{dossier}/prestations/{operation}/global-plus')->name('dossiers.global-plus.')->group(function (): void {
-        Route::get('/', [DossierGlobalPlusController::class, 'show'])->middleware('throttle:60,1')->name('show');
-        Route::get('/references', [DossierGlobalPlusController::class, 'references'])->middleware('throttle:15,1')->name('references');
-        Route::post('/', [DossierGlobalPlusController::class, 'store'])->middleware('throttle:10,1')->name('store');
-        Route::put('/documents', [DossierGlobalPlusController::class, 'documents'])->middleware('throttle:6,1')->name('documents');
-        Route::post('/numero', [DossierGlobalPlusController::class, 'reference'])->middleware('throttle:10,1')->name('reference');
+        Route::get('/', [DossierGlobalPlusController::class, 'show'])->middleware('throttle:'.DossierGlobalPlusLimit::STATUS)->name('show');
+        Route::get('/references', [DossierGlobalPlusController::class, 'references'])->middleware('throttle:'.DossierGlobalPlusLimit::REFERENCES)->name('references');
+        Route::post('/', [DossierGlobalPlusController::class, 'store'])->middleware('throttle:'.DossierGlobalPlusLimit::SEND)->name('store');
+        Route::put('/documents', [DossierGlobalPlusController::class, 'documents'])->middleware('throttle:'.DossierGlobalPlusLimit::DOCUMENTS)->name('documents');
+        Route::post('/numero', [DossierGlobalPlusController::class, 'reference'])->middleware('throttle:'.DossierGlobalPlusLimit::NUMBER)->name('reference');
     });
     Route::get('/dossiers/{dossier}/prestations/{operation}/replacement-rapide', [DossierAppointmentRescheduleController::class, 'show'])
         ->middleware('throttle:60,1')->name('dossiers.appointments.reschedule');
