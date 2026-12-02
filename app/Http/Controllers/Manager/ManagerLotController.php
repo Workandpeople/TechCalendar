@@ -61,8 +61,8 @@ class ManagerLotController extends Controller
         $filters = $this->validatedFilters($request);
         $query = $this->lotQuery($filters)->latest()->latest('id');
         $statsLots = (clone $query)
-            ->get()
-            ->map(fn (Lot $lot): array => $this->serializeLot($lot, $autoCompletion));
+            ->withoutEagerLoads()->get(['id', 'status'])
+            ->map(fn (Lot $lot): array => ['status' => Lot::normalizedStatus($lot->status)]);
         $lots = $query
             ->when(config('crm.v2_enabled'), fn (Builder $query) => $query
                 ->withCount(['appointments as problem_count' => fn (Builder $rows) => LotDossierStatus::filter($rows, 'problem')]))
@@ -72,7 +72,7 @@ class ManagerLotController extends Controller
         $lots->setCollection(
             $lots
                 ->getCollection()
-                ->map(fn (Lot $lot): array => $this->serializeLot($lot, $autoCompletion))
+                ->map(fn (Lot $lot): array => $this->serializeLot($lot, $autoCompletion, collect()))
         );
         $services = $this->lotServicesForForms();
 
@@ -164,12 +164,14 @@ class ManagerLotController extends Controller
             'appointmentFilters' => [
                 'appointment_q' => $appointmentFilters['appointment_q'] ?? '',
                 'appointment_status' => $appointmentFilters['appointment_status'] ?? '',
+                'appointment_dossier_status' => $appointmentFilters['appointment_dossier_status'] ?? '',
                 'appointment_processing' => $appointmentFilters['appointment_processing'] ?? '',
                 'appointment_satisfaction' => $appointmentFilters['appointment_satisfaction'] ?? '',
                 'appointment_global_plus' => $appointmentFilters['appointment_global_plus'] ?? '',
                 'per_page' => (int) ($appointmentFilters['per_page'] ?? 25),
             ],
             'lotAppointmentStatuses' => LotAppointment::statuses(),
+            'lotDossierStatuses' => DossierStatusCatalog::manualStates(),
             'lotAppointmentProcessingFilters' => $this->lotAppointmentProcessingFilters(),
             'lotAppointmentSatisfactionFilters' => $this->lotAppointmentSatisfactionFilters(),
             'lotAppointmentGlobalPlusFilters' => $this->lotAppointmentGlobalPlusFilters(),
@@ -1049,6 +1051,8 @@ class ManagerLotController extends Controller
         return $request->validate([
             'appointment_q' => ['nullable', 'string', 'max:120'],
             'appointment_status' => ['nullable', 'string', Rule::in(array_keys(LotAppointment::statuses()))],
+            'appointment_dossier_status' => [Rule::excludeIf(! config('crm.v2_enabled')), 'nullable',
+                Rule::in(array_keys(DossierStatusCatalog::manualStates()))],
             'appointment_processing' => ['nullable', 'string', Rule::in(array_keys($this->lotAppointmentProcessingFilters()))],
             'appointment_satisfaction' => ['nullable', 'string', Rule::in(array_keys($this->lotAppointmentSatisfactionFilters()))],
             'appointment_global_plus' => ['nullable', 'string', Rule::in(array_keys($this->lotAppointmentGlobalPlusFilters()))],
@@ -1241,8 +1245,6 @@ class ManagerLotController extends Controller
                 'service.externalAliases:id,service_id,source,external_name',
                 'coffracServiceAlias:id,service_id,source,external_name',
                 'appointments' => fn ($query) => $query
-                    ->with($this->lotAppointmentRelations())
-                    ->when(! empty($filters['q']), fn ($query) => $this->applySearchFilter($query, trim((string) $filters['q'])))
                     ->orderByRaw('CASE WHEN `row_number` IS NULL THEN 1 ELSE 0 END')
                     ->orderBy('row_number')
                     ->orderBy('customer_name'),
@@ -1279,6 +1281,7 @@ class ManagerLotController extends Controller
             ->with($this->lotAppointmentRelations())
             ->when(! empty($filters['appointment_q']), fn ($query) => $this->applySearchFilter($query, trim((string) $filters['appointment_q'])))
             ->when(! empty($filters['appointment_status']), fn ($query) => $query->where('status', $filters['appointment_status']))
+            ->when($filters['appointment_dossier_status'] ?? null, fn ($query, string $state) => LotDossierStatus::filter($query, $state))
             ->when(! empty($filters['appointment_processing']), function ($query) use ($filters): void {
                 match ($filters['appointment_processing']) {
                     'physical' => $query->where(function ($query): void {

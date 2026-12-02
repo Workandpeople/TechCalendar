@@ -176,6 +176,9 @@
                     <div>
                         <p class="text-sm" style="color:var(--gc-text-soft);">Objectifs de RDV à prendre</p>
                         <h2 class="text-xl font-semibold" style="color:var(--gc-text);">Modifier les objectifs opérationnels</h2>
+                        @if (config('crm.v2_enabled'))
+                            <p class="mt-1 text-sm text-slate-600">Confirme un objectif plus élevé pour remettre un lot terminé dans « Prendre un RDV », s’il reste des dossiers à traiter. Pour déplacer un RDV déjà placé, ouvre sa fiche CRM.</p>
+                        @endif
                         <p class="mt-1 text-sm" style="color:var(--gc-text-soft);">Ces valeurs modifient uniquement l’objectif de RDV à prendre. Elles ne changent pas les cibles de satisfaction du lot.</p>
                     </div>
                     <button id="lot-appointment-targets-close" type="button" class="gc-link">Fermer</button>
@@ -545,7 +548,7 @@
                     </label>
 
                     <label class="block lg:col-span-1 xl:col-span-2">
-                        <span class="text-xs font-semibold uppercase tracking-[0.08em]" style="color:var(--gc-text-soft);">Statut</span>
+                        <span class="text-xs font-semibold uppercase tracking-[0.08em]" style="color:var(--gc-text-soft);">État du traitement</span>
                         <select
                             name="appointment_status"
                             class="mt-2 w-full rounded-2xl border px-4 py-2.5 text-sm outline-none transition focus:ring-2 focus:ring-slate-900/10"
@@ -558,6 +561,17 @@
                         </select>
                     </label>
 
+                    @if (config('crm.v2_enabled'))
+                        <label class="block lg:col-span-1 xl:col-span-2">
+                            <span class="text-xs font-semibold uppercase tracking-[0.08em]" style="color:var(--gc-text-soft);">Statut du dossier</span>
+                            <select class="gc-input mt-2" name="appointment_dossier_status">
+                                <option value="">Tous les statuts CRM</option>
+                                @foreach ($lotDossierStatuses as $key => $state)
+                                    <option value="{{ $key }}" @selected($appointmentFilters['appointment_dossier_status'] === $key)>{{ $state['label'] }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                    @endif
                     <label class="block lg:col-span-1 xl:col-span-2">
                         <span class="text-xs font-semibold uppercase tracking-[0.08em]" style="color:var(--gc-text-soft);">Traitement</span>
                         <select
@@ -697,10 +711,11 @@
                             @endphp
                             <tr
                                 @class([
-                                    'lot-appointment-row transition hover:bg-[color:var(--gc-accent-soft)]' => true,
+                                    'lot-appointment-row transition' => true,
+                                    'hover:bg-[color:var(--gc-accent-soft)]' => $rowTone !== 'problem',
                                     'bg-emerald-50/70' => $rowTone === 'satisfied',
                                     'bg-rose-50/80' => $rowTone === 'unsatisfied',
-                                    'bg-orange-100' => $rowTone === 'problem',
+                                    'bg-orange-200 hover:bg-orange-300' => $rowTone === 'problem',
                                     'bg-yellow-50' => $rowTone === 'placed',
                                     'opacity-60' => $appointment['excluded_from_lot_stats'],
                                 ])

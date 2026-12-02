@@ -521,6 +521,9 @@
                     <button class="gc-btn-secondary">Rechercher</button>
                     @if (filled(request('lot_q')))<a class="gc-link" href="{{ route('planner.book', ['lot_page' => 1]) }}">Effacer</a>@endif
                 </form>
+                @if (config('crm.v2_enabled'))
+                    <p class="text-sm text-slate-600">Les lots dont les objectifs sont atteints et les dossiers en Problème RDV ne sont plus dans la file rapide. Retrouve-les dans les lots pour ajuster les objectifs ou replanifier depuis la fiche CRM.</p>
+                @endif
                 @forelse ($lotRequests as $lot)
                     @php
                         $lotAutoCompletion = $lot['auto_completion'] ?? [];
@@ -675,8 +678,8 @@
                                             data-lot-filter="status"
                                         >
                                             <option value="pending">À placer</option>
+                                            <option value="all">Tous les traitements</option>
                                             <option value="placed">RDV placé</option>
-                                            @if (config('crm.v2_enabled'))<option value="problem">Problème RDV</option>@endif
                                             <option value="contact_processed">Contact traité</option>
                                         </select>
                                     </label>
@@ -739,13 +742,13 @@
                                         default => 'pending',
                                     };
                                     $lotAppointmentFilterProcessing = trim(implode(' ', array_filter([
-                                        ($isPlaced || $canSearch) ? 'physical' : null,
+                                        ($isPlaced || (!$isContactProcessed && $lot['physical_open'])) ? 'physical' : null,
                                         ($isContactProcessed || $canContact) ? 'contact' : null,
                                     ])));
                                 @endphp
                                 <article
                                     class="lot-appointment-row gc-booking-request-row {{ config('crm.v2_enabled') ? 'gc-booking-lot-row' : '' }}"
-                                    style="border-color:{{ $isPlaced ? '#fde68a' : ($isContactProcessed ? '#bae6fd' : 'var(--gc-border)') }};background:{{ ($appointment['dossier_status']['key'] ?? null) === 'problem' ? '#ffedd5' : ($isPlaced ? '#fefce8' : ($isContactProcessed ? '#f0f9ff' : '#ffffff')) }};"
+                                    style="border-color:{{ $isPlaced ? '#fde68a' : ($isContactProcessed ? '#bae6fd' : 'var(--gc-border)') }};background:{{ $isPlaced ? '#fefce8' : ($isContactProcessed ? '#f0f9ff' : '#ffffff') }};"
                                     data-lot-appointment-row="{{ $appointment['id'] }}"
                                     data-lot-filter-search="{{ str($lotAppointmentSearchText)->lower() }}"
                                     data-lot-filter-department="{{ $appointment['department_code'] }}"
@@ -820,7 +823,7 @@
                                                 @endif
                                             </select>
                                             @unless ($canSearch)
-                                                <p class="lot-processing-help lot-processing-physical-help {{ $defaultProcessingMode === 'physical' ? '' : 'hidden' }} mt-1 text-rose-700" data-lot-appointment-id="{{ $appointment['id'] }}">Adresse/GPS ou prestation incomplet: corrige le dossier avant placement sur place.</p>
+                                                <p class="lot-processing-help lot-processing-physical-help {{ $defaultProcessingMode === 'physical' ? '' : 'hidden' }} mt-1 text-rose-700" data-lot-appointment-id="{{ $appointment['id'] }}">{{ $lot['supports_physical'] && ! $lot['physical_open'] ? 'Objectif de RDV physiques atteint.' : 'Adresse/GPS ou prestation incomplet : corrige le dossier avant placement sur place.' }}</p>
                                             @endunless
                                             @if ($canContact)
                                                 <p class="lot-processing-help lot-processing-contact-help {{ $defaultProcessingMode === 'contact' ? '' : 'hidden' }} mt-1" data-lot-appointment-id="{{ $appointment['id'] }}" style="color:var(--gc-text-soft);">Téléphonique : commentaire et résultat uniquement, sans création Cofrac.</p>
@@ -881,7 +884,7 @@
                     <div class="rounded-2xl border border-dashed p-8 text-center" style="border-color:var(--gc-border);color:var(--gc-text-soft);">
                         Aucun RDV de lot à placer pour le moment.
                         @foreach ($lotQueueExplanations as $lotExplanation)
-                            <p class="mt-2 text-sm"><strong>{{ $lotExplanation['name'] }}</strong> : {{ $lotExplanation['reason'] }}.</p>
+                            <p class="mt-2 text-sm"><a class="gc-link font-semibold" href="{{ route(auth()->user()->admin || auth()->user()->role === 0 ? 'manager.lots.show' : 'planner.book.lots.show', $lotExplanation['id']) }}">{{ $lotExplanation['name'] }}</a> : {{ $lotExplanation['reason'] }}.</p>
                         @endforeach
                     </div>
                 @endforelse
@@ -6317,13 +6320,13 @@
         const bookingLotFilterStoragePrefix = 'techcalendar.planner.book.lot_filters.';
         const bookingLotDefaultStatusFilter = 'pending';
         const bookingLotAllowedStatusFilters = new Set([
-            'problem',
+            'all',
             bookingLotDefaultStatusFilter,
             'placed',
             'contact_processed',
         ]);
 
-        const normalizeLotFilterValue = (value) => String(value || '').trim().toLowerCase();
+        const normalizeLotFilterValue = (value) => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
         const normalizeBookingLotStatusFilter = (value) => {
             const normalized = normalizeLotFilterValue(value);
 
@@ -6385,15 +6388,16 @@
             let visibleCount = 0;
 
             rows.forEach((row) => {
-                const rowSearch = row.dataset.lotFilterSearch || '';
+                const rowSearch = normalizeLotFilterValue(row.dataset.lotFilterSearch);
                 const rowDepartment = row.dataset.lotFilterDepartment || '';
                 const rowStatus = row.dataset.lotFilterStatus || '';
                 const rowProcessing = row.dataset.lotFilterProcessing || '';
                 const matches = (!filters.search || rowSearch.includes(filters.search))
                     && (!filters.department || rowDepartment === filters.department)
-                    && (!filters.status || (filters.status === 'problem' ? row.dataset.lotDossierStatus === 'problem' : rowStatus === filters.status))
+                    && (filters.status === 'all' || rowStatus === filters.status)
                     && (!filters.processing || rowProcessing.split(' ').includes(filters.processing));
 
+                row.hidden = !matches;
                 row.classList.toggle('hidden', !matches);
 
                 if (matches) {
@@ -6714,6 +6718,13 @@
         });
 
         document.getElementById('booking-confirmation-new').addEventListener('click', () => {
+            const url = new URL(window.location.href);
+            if (url.searchParams.has('lot_appointment_id')) {
+                url.searchParams.delete('lot_appointment_id');
+                if (!url.searchParams.has('lot_page')) url.searchParams.set('lot_page', '1');
+                window.location.assign(url.href);
+                return;
+            }
             window.location.reload();
         });
 

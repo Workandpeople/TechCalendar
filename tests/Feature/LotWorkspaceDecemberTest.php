@@ -7,6 +7,8 @@ use App\Models\Lot;
 use App\Models\LotAppointment;
 use App\Models\Service;
 use App\Models\User;
+use App\Services\BookingPendingCounts;
+use App\Services\CoffracAppointmentService;
 use App\Services\Crm\LotDossiers;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -40,7 +42,7 @@ it('filters the flat lot view by the CRM status and flags problems on the lot ca
     $this->actingAs($actor)->get(route('manager.lots'))->assertOk()->assertSee('1 problème(s) RDV');
     $this->get(route('manager.lots', ['view' => 'dossiers', 'dossier_status' => 'problem']))->assertOk()
         ->assertViewHas('rows', fn ($rows) => $rows->total() === 1 && $rows->first()->id === $row->id)
-        ->assertSee('bg-orange-100', false);
+        ->assertSee('bg-orange-200', false);
     $this->get(route('planner.book.lots.appointments.dossier', $row))->assertRedirect(route('v2.dossiers.show', $operation->dossier_id));
 });
 
@@ -135,4 +137,74 @@ it('refuses to materialize an excluded sample row or allow a technician to prepa
     $this->actingAs($actor)->postJson($url)->assertUnprocessable()->assertJsonValidationErrors('lot_appointment_id');
     $this->actingAs(User::factory()->create(['role' => 2]))->postJson($url)->assertForbidden();
     expect(Dossier::count())->toBe(0);
+});
+
+it('removes completed lots from the queue without archiving them and restores them after an approved objective increase', function (string $type) {
+    config(['crm.v2_enabled' => true]);
+    $actor = User::factory()->create(['role' => 0, 'admin' => false]);
+    $lot = Lot::create([
+        'name' => 'Lot objectif atteint', 'type' => $type, 'created_by' => $actor->id, 'sampling_percentage' => 30,
+        'physical_sampling_percentage' => 30, 'contact_sampling_percentage' => 30,
+    ]);
+    $remaining = $lot->appointments()->create(['customer_name' => 'Ligne encore disponible', 'status' => LotAppointment::STATUS_PENDING]);
+    if ($lot->supportsPhysicalProcessing()) {
+        $lot->appointments()->create(['customer_name' => 'Déjà placé', 'status' => LotAppointment::STATUS_PLACED]);
+    }
+    if ($lot->supportsContactProcessing()) {
+        $lot->appointments()->create(['customer_name' => 'Déjà contacté', 'status' => LotAppointment::STATUS_CONTACT_PROCESSED]);
+    }
+
+    $book = route('planner.book', ['lot_q' => $lot->name]);
+    $lotPage = route('manager.lots.show', $lot);
+    $this->actingAs($actor)->get($book)->assertOk()
+        ->assertViewHas('lotRequests', fn ($list) => $list->total() === 0)
+        ->assertSee('Objectif de placement ou de contact atteint')->assertSee($lotPage, false);
+    $this->get($lotPage)->assertOk()->assertSee('Ligne encore disponible');
+    expect($lot->fresh()->status)->toBe(Lot::STATUS_IN_PROGRESS);
+
+    if ($lot->supportsContactProcessing()) {
+        $this->postJson(route('planner.book.lots.appointments.contact', $remaining), [
+            'contact_satisfaction' => true, 'contact_comment' => 'Contact test',
+        ])->assertUnprocessable();
+    }
+    $this->from($lotPage)->patch(route('manager.lots.appointment-targets.update', $lot), [
+        'physical_appointment_target_count' => $lot->supportsPhysicalProcessing() ? 2 : null,
+        'contact_appointment_target_count' => $lot->supportsContactProcessing() ? 2 : null,
+    ])->assertRedirect($lotPage);
+    $this->get($book)->assertOk()->assertViewHas('lotRequests', fn ($list) => $list->total() === 1)
+        ->assertSee('data-lot-appointment-row="'.$remaining->id.'"', false);
+})->with([Lot::TYPE_SAMPLE_CONTROL, Lot::TYPE_SAMPLE_CONTACT_CONTROL, Lot::TYPE_HYBRID_LOCATION_CONTACT]);
+
+it('excludes a problem row from the fast queue and keeps it available for explicit replanning and filtering in the lot', function () {
+    config(['crm.v2_enabled' => true, 'services.mapbox.token' => null]);
+    Http::fake();
+    $actor = User::factory()->create(['role' => 0, 'admin' => false]);
+    $service = Service::create(['name' => 'Fiche fictive', 'type' => 'COFFRAC', 'average_duration_minutes' => 60]);
+    $lot = Lot::create(['name' => 'Lot problème', 'type' => Lot::TYPE_FULL_CONTROL, 'service_id' => $service->id, 'created_by' => $actor->id]);
+    $problem = $lot->appointments()->create(['customer_name' => 'Ligne à rappeler', 'address' => '12 rue Test', 'postal_code' => '75012',
+        'city' => 'Paris', 'department_code' => '75', 'latitude' => 48.84, 'longitude' => 2.39, 'status' => LotAppointment::STATUS_PENDING]);
+    $other = $lot->appointments()->create(['customer_name' => 'Ligne dans la file', 'status' => LotAppointment::STATUS_PENDING]);
+    $operation = app(LotDossiers::class)->ensure($problem);
+    $dossier = $operation->dossier;
+    $this->actingAs($actor)->post(route('v2.dossiers.operations.problem', [$dossier, $operation]), [
+        'version' => $dossier->version, 'comment' => 'Bénéficiaire indisponible.',
+        'problem_type' => collect(app(CoffracAppointmentService::class)->problemTypes(allowRemote: false))->firstWhere('requires_recall', false)['value'],
+    ])->assertSessionHas('booking_queue_changed', true)->assertRedirect();
+    expect(app(BookingPendingCounts::class)->snapshot()['sources']['lots'])->toBe(1);
+    $this->get(route('planner.book', ['lot_q' => $lot->name]))->assertOk()
+        ->assertDontSee('data-lot-appointment-row="'.$problem->id.'"', false)
+        ->assertSee('data-lot-appointment-row="'.$other->id.'"', false);
+    $this->postJson(route('planner.book.analyze'), ['lot_appointment_id' => $problem->id])->assertNotFound();
+    $this->get(route('manager.lots.show', ['lot' => $lot, 'appointment_dossier_status' => 'problem']))->assertOk()
+        ->assertViewHas('appointments', fn ($page) => $page->total() === 1 && $page->first()['id'] === $problem->id)
+        ->assertSee('bg-orange-200', false);
+    $this->get(route('manager.lots', ['q' => $lot->name]))->assertOk()
+        ->assertViewHas('lots', fn ($list) => $list->first()['appointments_count'] === 2);
+    $this->get(route('v2.dossiers.show', $dossier))->assertOk()
+        ->assertSee(route('planner.book', ['crm_appointment_id' => 'rebook-'.$operation->id]), false)
+        ->assertDontSee('data-operation-booking', false);
+    $this->postJson(route('planner.book.analyze'), ['crm_appointment_id' => 'rebook-'.$operation->id])
+        ->assertOk()->assertJsonPath('crm_appointment.is_replacement', true);
+    expect($problem->fresh()->status)->toBe(LotAppointment::STATUS_PENDING);
+    Http::assertNothingSent();
 });

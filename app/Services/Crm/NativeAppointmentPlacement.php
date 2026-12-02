@@ -9,6 +9,7 @@ use App\Models\ExternalDelegataire;
 use App\Models\Lot;
 use App\Models\LotAppointment;
 use App\Models\User;
+use App\Services\LotBookingQueue;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -30,7 +31,8 @@ class NativeAppointmentPlacement
             $row->setRelation('lot', Lot::query()->lockForUpdate()->findOrFail($row->lot_id));
             if ($row->appointment_id || $row->excluded_from_lot_stats
                 || ! in_array($row->status, [LotAppointment::STATUS_PENDING, LotAppointment::STATUS_NEEDS_REVIEW], true)
-                || ! $row->lot?->supportsPhysicalProcessing() || Lot::isArchivedStatus($row->lot->status)) {
+                || ! $row->lot?->supportsPhysicalProcessing() || Lot::isArchivedStatus($row->lot->status)
+                || ! app(LotBookingQueue::class)->canProcess($row, 'physical')) {
                 throw ValidationException::withMessages(['lot_appointment_id' => 'Ce dossier du lot ne peut plus être placé. Actualise la liste.']);
             }
         }
@@ -63,7 +65,11 @@ class NativeAppointmentPlacement
         }
         $dossier = Dossier::query()->lockForUpdate()->findOrFail($operation->dossier_id);
         Gate::forUser($actor)->authorize('update', $dossier);
-        if ($operation->legacy_status && ! in_array(DossierStatusCatalog::describe($operation->legacy_status)['key'], ['pending', 'problem', 'awaiting_visit'], true)) {
+        $state = DossierStatusCatalog::describe($operation->legacy_status)['key'];
+        if ($row && $state === 'problem') {
+            throw ValidationException::withMessages(['lot_appointment_id' => 'Ce dossier est en problème RDV. Replanifie depuis sa fiche CRM.']);
+        }
+        if ($operation->legacy_status && ! in_array($state, ['pending', 'problem', 'awaiting_visit'], true)) {
             throw ValidationException::withMessages(['replace_appointment_id' => 'Cette prestation est déjà dans le circuit de contrôle ou de clôture. Son état ne peut pas être écrasé par une replanification.']);
         }
         if ($operation->appointments()->whereKeyNot($appointment->id)->where('status', Appointment::STATUS_SCHEDULED)->exists()) {

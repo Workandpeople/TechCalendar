@@ -37,27 +37,14 @@ class BookingPendingCounts
                 ->where(fn ($query) => $query->where('processing_mode', LotAppointment::PROCESSING_MODE_PHYSICAL)
                     ->orWhere(fn ($query) => $query->whereNull('processing_mode')->whereNull('contact_satisfaction')))->count();
         }
-        $included = fn ($query) => $query->where('excluded_from_lot_stats', false);
-        $physical = fn ($query) => $query->where(fn ($query) => $query->whereNull('processing_mode')
-            ->orWhere('processing_mode', '!=', LotAppointment::PROCESSING_MODE_CONTACT));
-        $candidates = function ($query) use ($included, $physical): void {
-            $included($query);
-            $physical($query);
-            $query->whereNull('appointment_id')->whereIn('status', [LotAppointment::STATUS_PENDING, LotAppointment::STATUS_NEEDS_REVIEW])
-                ->where(fn ($query) => $query->where('processing_mode', LotAppointment::PROCESSING_MODE_PHYSICAL)->orWhereNull('contact_satisfaction'));
-        };
+        $queue = app(LotBookingQueue::class);
+        $candidates = $queue->pendingRows(...);
         $lots = Lot::query()->select(['id', 'type', 'sampling_percentage', 'physical_sampling_percentage', 'physical_appointment_target_count'])
             ->whereIn('type', [Lot::TYPE_FULL_CONTROL, Lot::TYPE_SAMPLE_CONTROL, Lot::TYPE_HYBRID_LOCATION_CONTACT])
             ->where('status', '!=', Lot::STATUS_COMPLETED)
             ->withCount([
-                'appointments as included_count' => $included,
-                'appointments as physical_processed_count' => function ($query) use ($included, $physical): void {
-                    $included($query);
-                    $physical($query);
-                    $query->where(fn ($query) => $query->whereNotNull('appointment_id')->orWhere('status', LotAppointment::STATUS_PLACED)
-                        ->orWhere('processing_mode', LotAppointment::PROCESSING_MODE_PHYSICAL)
-                        ->orWhereNotNull('physical_satisfaction')->orWhereNotNull('physical_satisfaction_synced_at'));
-                },
+                'appointments as included_count' => fn ($query) => $query->where('excluded_from_lot_stats', false),
+                'appointments as physical_processed_count' => $queue->physicalProcessedRows(...),
                 'appointments as candidate_count' => function ($query) use ($candidates): void {
                     $candidates($query);
                     // A linked operation already shown in the Cofrac queue must not be counted twice.

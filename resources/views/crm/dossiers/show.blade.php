@@ -4,7 +4,7 @@
         $documentCount = $documents->total() + $legacyDocuments->total() + $lotDocuments->total();
         $quickOperations = $dossier->operations->filter(fn ($operation) => $operation->service_id);
     @endphp
-    <div class="gc-dossier-detail space-y-5" data-dossier-id="{{ $dossier->id }}">
+    <div class="gc-dossier-detail space-y-5" data-dossier-id="{{ $dossier->id }}" @if(session('booking_queue_changed')) data-booking-queue-changed @endif>
         <a href="{{ route('v2.dossiers.index') }}" class="gc-link text-sm">← Tous les dossiers</a>
         <x-workspace-heading :title="$dossier->beneficiaryLabel()" eyebrow="Détail du dossier" :description="'Créé le '.$dossier->created_at?->format('d/m/Y').($dossier->legacy_lot_name ? ' · Lot '.$dossier->legacy_lot_name : '')">
             @if ($quickOperations->count() === 1)

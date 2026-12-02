@@ -27,7 +27,7 @@
                     <tbody class="divide-y divide-slate-200">
                         @forelse ($rows as $row)
                             @php($state = \App\Services\Crm\LotDossierStatus::forRow($row))
-                            <tr @class(['bg-orange-100' => ($state['key'] ?? null) === 'problem', 'bg-yellow-50' => ($state['key'] ?? null) !== 'problem' && ($row->appointment_id || $row->status === \App\Models\LotAppointment::STATUS_PLACED)])>
+                            <tr @class(['bg-orange-200' => ($state['key'] ?? null) === 'problem', 'bg-yellow-50' => ($state['key'] ?? null) !== 'problem' && ($row->appointment_id || $row->status === \App\Models\LotAppointment::STATUS_PLACED)])>
                                 <td class="px-4 py-3"><a class="gc-btn-soft" href="{{ route('manager.lots.show', [$row->lot, 'focus_row' => $row->id]) }}" aria-label="Voir {{ $row->customer_name }}">Voir</a></td>
                                 <td class="px-4 py-3"><strong>{{ $row->company_name ?: $row->customer_name }}</strong><br><span class="text-slate-600">{{ $row->postal_code }} {{ $row->city }}</span></td>
                                 <td class="px-4 py-3"><a class="gc-link" href="{{ route('manager.lots.show', $row->lot) }}">{{ $row->lot->name }}</a></td>

@@ -1,6 +1,7 @@
 export function initBookingDossierDialog(root = document) {
-    bindWorkspaceDialog(root, '#lot-booking-dossier-dialog', '[data-booking-dossier-link]', () => {
+    bindWorkspaceDialog(root, '#lot-booking-dossier-dialog', '[data-booking-dossier-link]', (queueChanged) => {
         root.dispatchEvent(new CustomEvent('techcalendar:booking-pending-changed'));
+        if (queueChanged) root.defaultView.location.reload();
     });
     bindWorkspaceDialog(root, '#lot-synthesis-dialog', '[data-lot-synthesis-link]');
 }
@@ -11,11 +12,13 @@ function bindWorkspaceDialog(root, dialogSelector, linkSelector, onClose) {
     const frame = dialog.querySelector('iframe');
     const fullPage = dialog.querySelector('[data-dialog-full-page]');
     let opener;
+    let queueChanged = false;
     root.addEventListener('click', event => {
         const link = event.target.closest(linkSelector);
         if (!link || dialog.open || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.origin !== root.location.origin) return;
         event.preventDefault();
         opener = link;
+        queueChanged = false;
         fullPage.href = link.href;
         frame.src = link.href;
         dialog.showModal();
@@ -26,6 +29,7 @@ function bindWorkspaceDialog(root, dialogSelector, linkSelector, onClose) {
             const current = new URL(frame.contentDocument.URL);
             if (current.origin !== root.location.origin) return;
             frame.contentDocument.body?.classList.add('gc-embedded-workspace');
+            queueChanged ||= Boolean(frame.contentDocument.querySelector('[data-booking-queue-changed]'));
             fullPage.href = current.href;
         } catch { /* Outside CRM. */ }
     });
@@ -34,6 +38,6 @@ function bindWorkspaceDialog(root, dialogSelector, linkSelector, onClose) {
         frame.removeAttribute('src');
         fullPage.removeAttribute('href');
         opener?.focus();
-        onClose?.();
+        onClose?.(queueChanged);
     });
 }

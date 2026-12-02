@@ -160,7 +160,7 @@
                                         {{ $lot['status_label'] }}
                                     </span>
                                     @if ($lot['problem_count'] > 0)
-                                        <span class="rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-900">{{ $lot['problem_count'] }} problème(s) RDV</span>
+                                        <span class="rounded-full bg-orange-200 px-3 py-1 text-xs font-semibold text-orange-950">{{ $lot['problem_count'] }} problème(s) RDV</span>
                                     @endif
                                 </div>
                                 <h2 class="truncate text-xl font-semibold" style="color:var(--gc-text);">{{ $lot['title'] }}</h2>

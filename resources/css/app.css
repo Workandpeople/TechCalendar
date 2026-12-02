@@ -73,6 +73,7 @@ html.sidebar-hidden .app-sidebar {
     .gc-booking-request-list { container-type: inline-size; display: grid; gap: .5rem; }
     .gc-booking-request-row { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'client' 'location' 'phone' 'service' 'actions'; align-items: center; gap: .65rem 1rem; padding: .8rem 1rem; border: 1px solid var(--gc-border); border-radius: .75rem; background: white; color: var(--gc-text); text-align: left; }
     .gc-booking-request-row > * { min-width: 0; }
+    .gc-booking-request-row[hidden] { display: none; }
     .gc-booking-request-row[role='button'] { cursor: pointer; transition: border-color .15s, background-color .15s; }
     .gc-booking-request-row[role='button']:hover { border-color: var(--gc-accent); background: #f5fbfa; }
     .gc-booking-request-client { grid-area: client; }

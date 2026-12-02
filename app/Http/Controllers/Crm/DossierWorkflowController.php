@@ -23,7 +23,8 @@ class DossierWorkflowController extends Controller
         $changed = $workflow->changeStatus($request->user(), $dossier, $operation, $request->validated());
 
         return redirect(route('v2.dossiers.show', $dossier).'#fiche-'.$operation->id)
-            ->with('status', $changed ? 'État mis à jour.' : 'Cette fiche est déjà dans cet état.');
+            ->with('status', $changed ? 'État mis à jour.' : 'Cette fiche est déjà dans cet état.')
+            ->with('booking_queue_changed', $changed);
     }
 
     public function problem(Request $request, Dossier $dossier, DossierOperation $operation, DossierWorkflow $workflow): RedirectResponse
@@ -36,7 +37,9 @@ class DossierWorkflowController extends Controller
         ]);
         $workflow->reportProblem($request->user(), $dossier, $operation, [...$data, ...ContentAudience::fromRequest($request, 'client')]);
 
-        return redirect(route('v2.dossiers.show', $dossier).'#fiche-'.$operation->id)->with('status', 'Problème RDV enregistré. Aucun envoi externe automatique.');
+        return redirect(route('v2.dossiers.show', $dossier).'#fiche-'.$operation->id)
+            ->with('status', 'Problème RDV enregistré. Aucun envoi externe automatique.')
+            ->with('booking_queue_changed', true);
     }
 
     public function postVisit(PostVisitRequest $request, Dossier $dossier, DossierOperation $operation, PostVisitWorkflow $workflow): RedirectResponse
