@@ -14,8 +14,7 @@ class LotImportPreviewProcessor
     public function __construct(
         private readonly LotSpreadsheetExtractor $extractor,
         private readonly LotTemplateMapper $normalizer,
-        private readonly MapboxAddressGeocoder $geocoder,
-        private readonly ImportedAddressCleaner $addressCleaner,
+        private readonly LotImportLocation $location,
         private readonly LotAddressNormalizer $addressNormalizer,
     ) {}
 
@@ -61,17 +60,11 @@ class LotImportPreviewProcessor
             ->values()
             ->map(function (array $appointmentPayload, int $index) use ($preview, $totalAppointments, &$geocodingCache): array {
                 $rowNumber = (int) ($appointmentPayload['row_number'] ?? 0);
-                $address = $appointmentPayload['address'];
-                $queryAddress = $this->fullAddress($appointmentPayload);
-                $geocoding = $geocodingCache[$queryAddress ?? ''] ??= $this->geocoder->geocode($queryAddress);
-                $warnings = collect($appointmentPayload['warnings'] ?? [])
-                    ->merge($geocoding['warnings'] ?? [])
-                    ->filter()
-                    ->values()
-                    ->all();
+                $appointmentPayload = [...$appointmentPayload, ...$this->location->resolveRow($appointmentPayload, cache: $geocodingCache)];
+                $warnings = [...$this->normalizer->warningsFor($appointmentPayload), ...$appointmentPayload['location_warnings']];
 
                 $this->mark($preview, LotImportPreview::STATUS_PROCESSING, 50 + (int) floor((($index + 1) / $totalAppointments) * 45), sprintf(
-                    'Geocodage Mapbox %d/%d: %s',
+                    'Localisation %d/%d: %s',
                     $index + 1,
                     $totalAppointments,
                     $this->customerName($appointmentPayload),
@@ -89,23 +82,16 @@ class LotImportPreviewProcessor
                     'customer_last_name' => $this->nullableString($appointmentPayload['customer_last_name'] ?? null),
                     'customer_name' => $this->customerName($appointmentPayload),
                     'customer_phone' => $this->phoneString($appointmentPayload['customer_phone'] ?? null),
-                    'address' => $address,
                     'address_line' => $this->nullableString($appointmentPayload['address_line'] ?? null),
                     'postal_code' => $this->nullableString($appointmentPayload['postal_code'] ?? null),
                     'city' => $this->nullableString($appointmentPayload['city'] ?? null),
                     'department_code' => $this->nullableString($appointmentPayload['department_code'] ?? null) ?: $this->departmentFromPostalCode($appointmentPayload['postal_code'] ?? null),
-                    'latitude' => $geocoding['latitude'] ?? $this->coordinate($appointmentPayload['latitude'] ?? null, -90, 90),
-                    'longitude' => $geocoding['longitude'] ?? $this->coordinate($appointmentPayload['longitude'] ?? null, -180, 180),
-                    'mapbox_address' => $geocoding['formatted_address'] ?? null,
-                    'mapbox_id' => $geocoding['mapbox_id'] ?? null,
-                    'mapbox_confidence' => $geocoding['mapbox_confidence'] ?? null,
                     'service_type' => null,
                     'service_name' => null,
                     'duration_minutes' => null,
                     'comment' => $this->nullableString($appointmentPayload['comment'] ?? null),
                     'ai_confidence' => $this->confidence($appointmentPayload['confidence'] ?? null),
                     'warnings' => $warnings,
-                    'location_warnings' => $geocoding['warnings'] ?? [],
                     'raw_address_parts' => $appointmentPayload['raw_address_parts'] ?? [],
                     'raw_payload' => $appointmentPayload['raw_payload'],
                 ];
@@ -177,20 +163,6 @@ class LotImportPreviewProcessor
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function fullAddress(array $payload): ?string
-    {
-        $parts = [
-            $this->addressCleaner->clean($this->nullableString($payload['address_line'] ?? $payload['address'] ?? null)),
-            $this->nullableString($payload['postal_code'] ?? null),
-            $this->nullableString($payload['city'] ?? null),
-        ];
-
-        return trim(implode(' ', array_filter($parts))) ?: null;
-    }
-
-    /**
-     * @param  array<string, mixed>  $payload
-     */
     private function customerName(array $payload): string
     {
         $companyName = $this->nullableString($payload['company_name'] ?? null);
@@ -244,17 +216,6 @@ class LotImportPreviewProcessor
         $phone = $this->nullableString($value);
 
         return $phone === null ? null : Str::limit($phone, 255, '');
-    }
-
-    private function coordinate(mixed $value, float $min, float $max): ?float
-    {
-        if (! is_numeric($value)) {
-            return null;
-        }
-
-        $coordinate = (float) $value;
-
-        return $coordinate >= $min && $coordinate <= $max ? $coordinate : null;
     }
 
     private function confidence(mixed $value): ?float

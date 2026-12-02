@@ -1407,7 +1407,7 @@
                 const warnings = lotImportWarnings(appointment);
                 const hasWarnings = warnings.length > 0;
                 const hasBlockingWarnings = lotImportBlockingWarnings(appointment).length > 0;
-                const gps = appointment.latitude && appointment.longitude
+                const gps = appointment.latitude != null && appointment.longitude != null
                     ? `${Number(appointment.latitude).toFixed(5)}, ${Number(appointment.longitude).toFixed(5)}`
                     : '--';
                 const displayName = lotImportDisplayName(appointment);
@@ -1430,7 +1430,7 @@
                     <td class="px-3 py-3 align-top">${escapeHtml(appointment.customer_phone || '--')}</td>
                     <td class="px-3 py-3 align-top">${escapeHtml(appointment.address || '--')}</td>
                     <td class="px-3 py-3 align-top">${escapeHtml([appointment.postal_code, appointment.city].filter(Boolean).join(' ') || appointment.department_code || '--')}</td>
-                    <td class="px-3 py-3 align-top">${escapeHtml(gps)}${appointment.geocoding_mode === 'city' ? '<p class="mt-1 text-xs text-amber-800">Centre de la commune</p>' : ''}${appointment.geocoding_mode === 'unverified' ? '<p class="mt-1 text-xs text-amber-800">Adresse conservée sans GPS</p>' : ''}</td>
+                    <td class="px-3 py-3 align-top">${escapeHtml(gps)}${appointment.geocoding_mode === 'city' ? '<p class="mt-1 text-xs text-slate-600">Centre de la commune (approximatif)</p>' : ''}${appointment.geocoding_mode === 'unverified' ? '<p class="mt-1 text-xs text-amber-800">Adresse conservée sans GPS</p>' : ''}</td>
                     <td class="px-3 py-3 align-top">
                         ${hasWarnings
                             ? `<span class="inline-flex rounded-full px-2 py-1 text-xs font-semibold" style="background:#fef3c7;color:#92400e;">${escapeHtml(warnings.join(' · '))}</span>`
@@ -1503,11 +1503,11 @@
                                 <div class="md:col-span-2">
                                     <label class="gc-label" for="lot-import-geocoding-${appointmentIndex}">Localisation de l’intervention</label>
                                     <select id="lot-import-geocoding-${appointmentIndex}" class="gc-input" data-field="geocoding_mode">
-                                        <option value="address" ${!['city', 'unverified'].includes(appointment.geocoding_mode) ? 'selected' : ''}>Géocoder l’adresse précise</option>
-                                        <option value="city" ${appointment.geocoding_mode === 'city' ? 'selected' : ''}>Utiliser le centre de la commune</option>
+                                        <option value="address" ${appointment.geocoding_auto_city || !['city', 'unverified'].includes(appointment.geocoding_mode) ? 'selected' : ''}>Adresse puis commune (automatique)</option>
+                                        <option value="city" ${appointment.geocoding_mode === 'city' && !appointment.geocoding_auto_city ? 'selected' : ''}>Utiliser le centre de la commune</option>
                                         <option value="unverified" ${appointment.geocoding_mode === 'unverified' ? 'selected' : ''}>Conserver l’adresse sans GPS</option>
                                     </select>
-                                    <p class="mt-2 text-xs text-amber-900">Adresse introuvable ? Renseignez le code postal et la ville, puis choisissez un repli. L’adresse saisie est conservée. La position et le trajet restent à vérifier avant la visite ; sans GPS, aucun créneau automatique n’est calculé.</p>
+                                    <p class="mt-2 text-xs text-slate-600">Si l’adresse exacte n’est pas trouvée, le code postal et la ville servent à localiser la commune. L’adresse saisie est conservée. Le centre de la commune reste une position approximative ; sans GPS, aucun créneau automatique n’est calculé.</p>
                                 </div>
                                 <div class="md:col-span-2 xl:col-span-3">
                                     <label class="gc-label">Commentaire</label>

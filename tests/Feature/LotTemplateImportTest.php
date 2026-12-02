@@ -1,10 +1,14 @@
 <?php
 
 use App\Models\Lot;
+use App\Models\LotAppointment;
 use App\Models\LotImportPreview;
+use App\Models\Service;
 use App\Models\User;
 use App\Services\LotAddressNormalizer;
+use App\Services\LotExcelImportService;
 use App\Services\LotImportConfirmationService;
+use App\Services\LotImportLocation;
 use App\Services\LotImportPreviewProcessor;
 use App\Services\LotImportPreviewRowUpdateService;
 use App\Services\LotSpreadsheetExtractor;
@@ -162,20 +166,70 @@ it('previews and confirms a template with deduplicated inspection geocoding and 
     expect($appointment->refresh()->internalReference())->toBe('ALVEA-ACT-1616542/OP-2261616');
 });
 
-it('keeps all dossiers when Mapbox cannot resolve their address', function () {
+it('preserves rows and allows the confirmed commune fallback without import warnings', function () {
+    config(['crm.v2_enabled' => true]);
     Storage::fake('local');
-    Http::fake(['api.mapbox.com/*' => Http::response(['features' => []])]);
+    $file = LotTemplateFile::upload([
+        LotTemplateFile::row([4 => "60\u{202F}110"]),
+        LotTemplateFile::row([0 => 'REF-2', 3 => '13 RUE INCONNUE']),
+        LotTemplateFile::row([0 => 'REF-3', 3 => '']),
+        LotTemplateFile::row([0 => 'REF-4', 5 => 'Ville sans correspondance']),
+    ]);
+    Http::fake([
+        'api.mapbox.com/*' => Http::response(['features' => []]),
+        'geo.api.gouv.fr/communes*' => Http::response([
+            ['code' => '60218', 'nom' => 'Esches', 'codesPostaux' => ['60110'], 'centre' => ['type' => 'Point', 'coordinates' => [2.16, 49.22]]],
+        ]),
+    ]);
+    $service = Service::create(['type' => Service::TYPE_COFFRAC, 'name' => 'Prestation test', 'average_duration_minutes' => 60]);
     $preview = LotImportPreview::create([
         'uuid' => (string) Str::uuid(), 'status' => LotImportPreview::STATUS_PENDING,
-        'type' => Lot::TYPE_FULL_CONTROL, 'name' => 'Lot adresse inconnue',
+        'type' => Lot::TYPE_FULL_CONTROL, 'name' => 'Lot adresse inconnue', 'service_id' => $service->id,
         'original_filename' => 'lot-modele.csv', 'original_file_disk' => 'local',
-        'original_file_path' => LotTemplateFile::upload()->store('lot-import-previews', 'local'),
+        'original_file_path' => $file->store('lot-import-previews', 'local'),
         'created_by' => User::factory()->create()->id,
     ]);
     app(LotImportPreviewProcessor::class)->process($preview);
-    expect($preview->refresh()->payload['appointments'])->toHaveCount(1)
-        ->and($preview->payload['appointments'][0]['address'])->toBe('12 RUE DE LARGILIERE')
-        ->and($preview->payload['appointments'][0]['warnings'])->not->toBeEmpty();
+    $rows = $preview->refresh()->payload['appointments'];
+    expect($rows)->toHaveCount(4)
+        ->and($rows[0]['address'])->toBe('12 RUE DE LARGILIERE')
+        ->and($rows[1]['address'])->toBe('13 RUE INCONNUE')
+        ->and($rows[2]['address'])->toBe('60110 ESCHES')
+        ->and($rows[2]['address_line'])->toBeNull()
+        ->and($rows[3]['location_warnings'])->toBe([LotImportLocation::FAILED_WARNING])
+        ->and($rows[3]['latitude'])->toBeNull();
+    foreach (array_slice($rows, 0, 3) as $row) {
+        expect($row['warnings'])->toBe([])
+            ->and($row['location_review'])->toBeNull()
+            ->and(LotImportLocation::acceptedMode($row))->toBe('city');
+    }
+    expect(Http::recorded()->map(fn ($pair) => parse_url($pair[0]->url(), PHP_URL_HOST))->all())->toBe([
+        'api.mapbox.com', 'geo.api.gouv.fr', 'api.mapbox.com', 'api.mapbox.com',
+    ]);
+    $confirmation = app(LotImportConfirmationService::class);
+    expect(fn () => $confirmation->confirm($preview, [2, 3, 4, 5]))->toThrow(RuntimeException::class, 'warning');
+    $lot = $confirmation->confirm($preview, [2, 3, 4]);
+    expect($lot->appointments)->toHaveCount(3);
+    foreach ($lot->appointments as $appointment) {
+        expect($appointment->status)->toBe(LotAppointment::STATUS_PENDING)
+            ->and(LotImportLocation::planningMetadata($appointment)['location_precision'])->toBe('city')
+            ->and($appointment->crmOperation->dossier->inspection_geocode['precision'])->toBe('city');
+    }
+});
+
+it('also applies the same locality fallback during direct imports', function () {
+    Storage::fake('local');
+    Http::fake([
+        'api.mapbox.com/*' => Http::response(['features' => []]),
+        'geo.api.gouv.fr/communes*' => Http::response([
+            ['code' => '60218', 'nom' => 'Esches', 'codesPostaux' => ['60110'], 'centre' => ['type' => 'Point', 'coordinates' => [2.16, 49.22]]],
+        ]),
+    ]);
+    $lot = app(LotExcelImportService::class)->import(LotTemplateFile::upload(), User::factory()->create()->id);
+    $row = $lot->appointments->sole();
+    expect($row->address)->toBe('12 RUE DE LARGILIERE')->and($row->ai_warnings)->toBe([])
+        ->and($row->status)->toBe(LotAppointment::STATUS_PENDING)
+        ->and(LotImportLocation::planningMetadata($row)['location_precision'])->toBe('city');
 });
 
 it('does not erase invalid template fields warnings when only the address is edited', function () {

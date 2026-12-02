@@ -39,7 +39,7 @@ class LotImportPreviewRowUpdateService
         $city = $this->nullableString($attributes['city'] ?? null);
         $departmentCode = DossierLocation::departmentCode($postalCode) ?: $this->nullableString($attributes['department_code'] ?? null);
         $mode = $attributes['geocoding_mode'] ?? 'address';
-        $geocoding = $this->location->geocode($cleanAddress, $postalCode, $city, $mode);
+        $location = $this->location->resolveRow(['address' => $cleanAddress, 'postal_code' => $postalCode, 'city' => $city], $mode, $authorId);
         $businessWarnings = array_values(array_diff($appointment['warnings'] ?? [], LotImportLocation::geocodingWarnings($appointment)));
 
         $appointment = array_merge($appointment, [
@@ -50,19 +50,12 @@ class LotImportPreviewRowUpdateService
             'customer_first_name' => $this->nullableString($attributes['customer_first_name'] ?? null),
             'customer_last_name' => $this->nullableString($attributes['customer_last_name'] ?? null),
             'customer_phone' => $this->phoneString($attributes['customer_phone'] ?? null),
-            'address' => $cleanAddress,
+            ...$location,
             'address_line' => $cleanAddress,
             'postal_code' => $postalCode,
             'city' => $city,
             'department_code' => $departmentCode,
-            'latitude' => $geocoding['latitude'] ?? null,
-            'longitude' => $geocoding['longitude'] ?? null,
-            'mapbox_address' => $geocoding['formatted_address'] ?? null,
-            'mapbox_id' => $geocoding['mapbox_id'] ?? null,
-            'mapbox_confidence' => $geocoding['mapbox_confidence'] ?? null,
             'comment' => $this->nullableString($attributes['comment'] ?? null),
-            'warnings' => collect($geocoding['warnings'] ?? [])->filter()->values()->all(),
-            'location_warnings' => collect($geocoding['warnings'] ?? [])->filter()->values()->all(),
             'edited_manually' => true,
             'edited_at' => now()->toIso8601String(),
         ]);
@@ -78,8 +71,7 @@ class LotImportPreviewRowUpdateService
         if (($appointment['import_format'] ?? null) === 'techcalendar_v1') {
             $businessWarnings = $this->templateMapper->warningsFor($appointment);
         }
-        $appointment['warnings'] = array_values(array_unique([...$businessWarnings, ...$appointment['warnings']]));
-        $appointment['location_review'] = LotImportLocation::review($mode, $appointment, $authorId);
+        $appointment['warnings'] = array_values(array_unique([...$businessWarnings, ...$location['location_warnings']]));
 
         $appointments->put($appointmentIndex, $appointment);
 

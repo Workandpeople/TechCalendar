@@ -19,7 +19,7 @@ class LotExcelImportService
         private readonly LotSpreadsheetExtractor $extractor,
         private readonly LotTemplateMapper $normalizer,
         private readonly LotAddressNormalizer $addressNormalizer,
-        private readonly MapboxAddressGeocoder $geocoder,
+        private readonly LotImportLocation $location,
     ) {}
 
     public function import(
@@ -43,11 +43,8 @@ class LotExcelImportService
         $normalized['appointments'] = $this->addressNormalizer->normalize($normalized['appointments']);
         $geocodingCache = [];
         foreach ($normalized['appointments'] as &$appointment) {
-            $address = trim(implode(' ', array_filter([$appointment['address'], $appointment['postal_code'], $appointment['city']])));
-            $geocoding = $geocodingCache[$address] ??= $this->geocoder->geocode($address);
-            $appointment['latitude'] = $geocoding['latitude'];
-            $appointment['longitude'] = $geocoding['longitude'];
-            $appointment['warnings'] = array_values(array_unique([...$appointment['warnings'], ...$geocoding['warnings']]));
+            $appointment = [...$appointment, ...$this->location->resolveRow($appointment, cache: $geocodingCache)];
+            $appointment['warnings'] = [...$this->normalizer->warningsFor($appointment), ...$appointment['location_warnings']];
         }
         unset($appointment);
         $storedFile = $this->storeOriginalFile($file);

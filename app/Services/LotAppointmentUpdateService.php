@@ -58,6 +58,8 @@ class LotAppointmentUpdateService
                 'mapbox_address' => $geocoding['formatted_address'] ?? null,
                 'mapbox_id' => $geocoding['mapbox_id'] ?? null,
                 'mapbox_confidence' => $geocoding['mapbox_confidence'] ?? null,
+                'location_review' => null,
+                'location_auto_city_hash' => null,
             ]);
         }
 

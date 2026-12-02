@@ -2161,6 +2161,7 @@ class ManagerLotController extends Controller
                 $appointment['preview_key'] = LotImportPreview::appointmentPayloadKey($appointment, $index);
                 $appointment['blocking_warnings'] = LotImportLocation::blockingWarnings($appointment);
                 $appointment['geocoding_mode'] = LotImportLocation::acceptedMode($appointment) ?? 'address';
+                $appointment['geocoding_auto_city'] = LotImportLocation::automaticCity($appointment);
 
                 if ($rowNumber > 0 && $preview->status === LotImportPreview::STATUS_COMPLETED) {
                     $appointment['update_url'] = route('manager.lots.imports.rows.update', [$preview, $rowNumber]);

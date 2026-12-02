@@ -113,12 +113,34 @@ it('normalizes whitespace in both postal codes before reviewing and confirming a
     }
 })->with(['city', 'unverified']);
 
-it('does not implicitly accept a failed precise geocode', function () {
+it('keeps the warning blocking if neither the precise address nor the commune can be located', function () {
+    Http::fake(['geo.api.gouv.fr/communes*' => Http::response([])]);
     $this->patchJson($this->updateUrl, $this->attributes)->assertOk()
-        ->assertJsonPath('appointments.0.geocoding_mode', 'address')->assertJsonPath('appointments.0.blocking_warnings', ['Token Mapbox absent.']);
+        ->assertJsonPath('appointments.0.geocoding_mode', 'address')
+        ->assertJsonPath('appointments.0.latitude', null)
+        ->assertJsonPath('appointments.0.blocking_warnings', [LotImportLocation::FAILED_WARNING]);
     $this->postJson($this->confirmUrl, ['selected_rows' => [2]])->assertUnprocessable();
     expect(Lot::count())->toBe(0);
-    Http::assertNothingSent();
+    Http::assertSentCount(1);
+});
+
+it('automatically falls back to the commune when an import row is edited in default mode', function () {
+    ($this->fakeCommune)();
+    $this->patchJson($this->updateUrl, $this->attributes)->assertOk()
+        ->assertJsonPath('appointments.0.address', '12 RUE DE LARGILIERE')
+        ->assertJsonPath('appointments.0.geocoding_mode', 'city')
+        ->assertJsonPath('appointments.0.geocoding_auto_city', true)
+        ->assertJsonPath('appointments.0.latitude', 49.22)
+        ->assertJsonPath('appointments.0.warnings', [])
+        ->assertJsonPath('appointments.0.blocking_warnings', [])
+        ->assertJsonPath('appointments.0.location_review', null);
+    $this->postJson($this->confirmUrl, ['selected_rows' => [2]])->assertOk();
+    $appointment = LotAppointment::sole();
+    expect($appointment->status)->toBe(LotAppointment::STATUS_PENDING)
+        ->and(LotImportLocation::planningMetadata($appointment))->toBe([
+            'location_precision' => 'city', 'location_warning' => LotImportLocation::CITY_WARNING,
+        ]);
+    Http::assertSentCount(1);
 });
 
 it('keeps business validation errors blocking even after the location was explicitly accepted', function (string $mode) {
