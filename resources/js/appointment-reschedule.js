@@ -52,6 +52,11 @@ export function applyRescheduledAppointment(result, root = document) {
     const problemDate = operation.querySelector('[data-problem-appointment-date]');
     if (problemDate) { problemDate.hidden = false; problemDate.textContent = `RDV du ${formatAppointmentDateTime(result.starts_at, { dateStyle: 'short', timeStyle: 'short' })}`; }
     if (result.created) {
+        page.querySelectorAll(`[data-first-lot-planning="${result.operation_id}"]`).forEach(link => {
+            link.href = link.dataset.rebookUrl;
+            delete link.dataset.firstLotPlanning;
+            delete link.dataset.rebookUrl;
+        });
         const list = page.querySelector('[data-dossier-appointments]');
         if (list && !list.querySelector(`[data-appointment-row="${id}"]`)) {
             list.querySelector('[data-no-appointments]')?.remove();
@@ -62,7 +67,7 @@ export function applyRescheduledAppointment(result, root = document) {
                 row.append(label);
             }
             const link = root.createElement('a'); link.className = 'gc-btn-secondary'; link.textContent = 'Voir le RDV';
-            link.dataset.appointmentPlanning = id; link.href = result.planning_url; row.append(link); list.prepend(row);
+            link.dataset.appointmentPlanning = id; link.href = result.planning_url; link.target = '_top'; row.append(link); list.prepend(row);
         }
         const total = page.querySelector('[data-dossier-appointments-count]');
         if (total) total.textContent = result.dossier_appointments_count;
@@ -128,7 +133,9 @@ export function initAppointmentReschedule(root = document, browser = window) {
                 option.textContent = technician.name + (technician.search_label ? ` · ${technician.search_label}` : '') + (technician.qualified ? '' : ' · Non habilité'); select.append(option);
             }
             select.value = data.technicians.some(tech => tech.id === data.technician_id) ? String(data.technician_id) : '';
-            feedback.textContent = data.preserves_previous_visit ? 'Une nouvelle visite sera planifiée ; l’ancien rendez-vous et ses pièces seront conservés.' : '';
+            feedback.textContent = data.preserves_previous_visit
+                ? 'Une nouvelle visite sera planifiée ; l’ancien rendez-vous et ses pièces seront conservés.'
+                : data.appointment_id === null ? 'Saisis le technicien, la date et l’heure convenus pour créer le RDV.' : '';
             form.hidden = false; form.elements.date.focus();
         } catch (error) {
             if (current === sequence && dialog.open) { feedback.textContent = error.name === 'AbortError' ? 'Chargement interrompu. Ferme puis rouvre le replacement.' : error.message; feedback.classList.add('text-rose-700'); }

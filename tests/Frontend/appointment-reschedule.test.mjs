@@ -148,6 +148,26 @@ test('refreshes visible dossier fields and concurrency tokens without reload or 
     assert.equal(status.textContent, 'RDV en attente de visite'); assert.equal(count.textContent, '1 RDV lié(s)');
 });
 
+test('switches both first-placement calendar links to the existing RDV after a quick booking', () => {
+    const make = () => ({
+        href: '/planner/book?lot_appointment_id=17',
+        dataset: { firstLotPlanning: '4', rebookUrl: '/planner/book?crm_appointment_id=rebook-4' },
+    });
+    const links = [make(), make()];
+    const existing = make();
+    existing.dataset.firstLotPlanning = '5';
+    const operation = { querySelector: () => null };
+    const page = {
+        contains: item => item === operation,
+        querySelector: () => null,
+        querySelectorAll: selector => selector === '[data-first-lot-planning="4"]' ? links : [],
+    };
+    applyRescheduledAppointment({ ...saved, created: true }, { querySelector: () => page, getElementById: () => operation });
+    assert.ok(links.every(link => link.href === '/planner/book?crm_appointment_id=rebook-4'));
+    assert.ok(links.every(link => !('firstLotPlanning' in link.dataset)));
+    assert.equal(existing.href, '/planner/book?lot_appointment_id=17');
+});
+
 test('dossier and tracking expose the same compact modal without a wizard or page reload', () => {
     const view = readFileSync(new URL('../../resources/views/planner/partials/quick-reschedule.blade.php', import.meta.url), 'utf8');
     assert.match(view, /type="date"/); assert.match(view, /type="time"/); assert.match(view, /name="technician_id"/);

@@ -5,11 +5,13 @@ use App\Models\Department;
 use App\Models\Dossier;
 use App\Models\Lot;
 use App\Models\LotAppointment;
+use App\Models\MobileAccessToken;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\BookingPendingCounts;
 use App\Services\CoffracAppointmentService;
 use App\Services\Crm\LotDossiers;
+use App\Services\Mymar\MymarCalendarFeed;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -76,7 +78,7 @@ it('allows planning notes before placement without granting general lot updates 
     $this->patchJson(route('manager.lots.update', $lot), [])->assertForbidden();
 });
 
-it('prepares just the selected sample row and plans either from its CRM fiche or directly from the lot', function (bool $openFiche) {
+it('places just the selected sample row once and sends it to the assigned technician planning', function (string $path) {
     config(['crm.v2_enabled' => true, 'services.mapbox.token' => null]);
     Http::fake();
     Queue::fake();
@@ -92,7 +94,7 @@ it('prepares just the selected sample row and plans either from its CRM fiche or
     $prepare = route('planner.book.lots.appointments.dossier.prepare', $row);
     $this->actingAs($planner)->get($url)->assertOk()->assertSee('Créer et ouvrir la fiche CRM');
     expect(Dossier::count())->toBe(0);
-    if ($openFiche) {
+    if ($path !== 'direct') {
         $this->post($prepare)->assertRedirect();
         $operation = $row->fresh()->crmOperation;
         $dossierUrl = route('v2.dossiers.show', $operation->dossier_id);
@@ -101,7 +103,12 @@ it('prepares just the selected sample row and plans either from its CRM fiche or
         Queue::assertNothingPushed();
         Mail::assertNothingOutgoing();
         $book = route('planner.book', ['lot_appointment_id' => $row->id]);
-        $this->get($dossierUrl)->assertOk()->assertSee('href="'.$book.'" target="_top"', false);
+        $quickUrl = route('v2.dossiers.appointments.reschedule', [$operation->dossier, $operation], false);
+        $this->get($dossierUrl)->assertOk()
+            ->assertSee('Replacer rapidement')->assertSee('Replanifier avec le planning')
+            ->assertSee('data-quick-reschedule-url="'.$quickUrl.'"', false)
+            ->assertSee('href="'.$book.'" target="_top"', false);
+        $draft = $this->getJson($quickUrl)->assertOk()->assertJsonPath('appointment_id', null)->json();
         $this->get($book)->assertOk()->assertViewHas('initialLotAppointmentId', $row->id);
         $this->getJson(route('planner.book.crm-appointments.index'))->assertJsonCount(0, 'appointments');
     } else {
@@ -113,19 +120,95 @@ it('prepares just the selected sample row and plans either from its CRM fiche or
         'day_start_time' => '08:00', 'day_end_time' => '18:00', 'notification_mail_enabled' => false, 'notification_push_enabled' => false]);
     $technician->services()->attach($service);
     $technician->departments()->attach('75');
-    $this->postJson(route('planner.book.analyze'), ['lot_appointment_id' => $row->id])
-        ->assertOk()->assertJsonPath('crm_appointment.lot_appointment_id', $row->id);
-    $this->postJson(route('planner.book.appointments.store'), [
-        'lot_appointment_id' => $row->id, 'technician_id' => $technician->id, 'duration_minutes' => 60,
-        'starts_at' => now()->addWeekdays(2)->setTime(10, 0)->format('Y-m-d\TH:i:s'),
-    ])->assertCreated()->assertJsonPath('global_plus.id', $row->id);
+    $start = now()->addWeekdays(2)->setTime(10, 0);
+    $slot = ['technician_id' => $technician->id, 'duration_minutes' => 60, 'starts_at' => $start->format('Y-m-d\TH:i:s')];
+    if ($path !== 'direct') {
+        $quickPayload = $slot + ['version' => $draft['version'], 'appointment_id' => null, 'updated_at' => null];
+    }
+    if ($path === 'quick') {
+        $this->patchJson($quickUrl, $quickPayload)->assertOk()->assertJsonPath('created', true);
+    } else {
+        $this->postJson(route('planner.book.analyze'), ['lot_appointment_id' => $row->id])
+            ->assertOk()->assertJsonPath('crm_appointment.lot_appointment_id', $row->id);
+        $this->postJson(route('planner.book.appointments.store'), $slot + ['lot_appointment_id' => $row->id])
+            ->assertCreated()->assertJsonPath('global_plus.id', $row->id);
+    }
     $row->refresh();
+    $visit = Appointment::sole();
+    $operation = $row->crmOperation;
     expect(Dossier::count())->toBe(1)
-        ->and($row->fresh()->appointment_id)->toBe(Appointment::sole()->id)
-        ->and($row->crmOperation->legacy_status)->toBe('RDV ATTENTE VISITE')
+        ->and($row->appointment_id)->toBe($visit->id)
+        ->and($visit->dossier_operation_id)->toBe($operation->id)
+        ->and($row->status)->toBe(LotAppointment::STATUS_PLACED)
+        ->and($operation->legacy_status)->toBe('RDV ATTENTE VISITE')
+        ->and($visit->technician_id)->toBe($technician->id)
         ->and($other->fresh()->dossier_operation_id)->toBeNull();
+    $this->postJson(route('planner.book.appointments.store'), $slot + ['lot_appointment_id' => $row->id])->assertNotFound();
+    if ($path !== 'direct') {
+        $this->patchJson($quickUrl, $quickPayload)->assertUnprocessable()->assertJsonValidationErrors('version');
+        $this->get($dossierUrl)->assertOk()->assertSee('href="'.route('planner.book', ['crm_appointment_id' => 'rebook-'.$operation->id]).'" target="_top"', false);
+        $rebook = $this->postJson(route('planner.book.analyze'), ['crm_appointment_id' => 'rebook-'.$operation->id])
+            ->assertOk()->assertJsonPath('crm_appointment.replace_appointment_id', $visit->id)->json('crm_appointment');
+        $nextSlot = [...$slot, 'starts_at' => $start->copy()->addHour()->format('Y-m-d\TH:i:s')];
+        $this->postJson(route('planner.book.appointments.store'), $nextSlot + [
+            'crm_appointment_id' => $rebook['id'], 'reschedule_context' => $rebook['reschedule_context'],
+        ])->assertOk()->assertJsonPath('appointment_id', $visit->id);
+        $visit->refresh();
+        expect($row->fresh()->appointment_id)->toBe($visit->id);
+    }
+    expect(Appointment::withTrashed()->count())->toBe(1);
+    $window = ['start' => $start->copy()->startOfDay()->toIso8601String(), 'end' => $start->copy()->addDay()->startOfDay()->toIso8601String()];
+    $this->actingAs($technician)->postJson(route('tech.planning.events'), $window)->assertOk()
+        ->assertJsonCount(1, 'events')->assertJsonPath('events.0.id', $visit->id)
+        ->assertJsonPath('events.0.start', $visit->starts_at->toIso8601String());
+    $otherTechnician = User::factory()->create(['role' => 2, 'admin' => false]);
+    $this->actingAs($otherTechnician)->postJson(route('tech.planning.events'), $window)
+        ->assertOk()->assertJsonCount(0, 'events');
+    $this->mock(MymarCalendarFeed::class)->shouldReceive('window')->withAnyArgs()->andReturn(['events' => [], 'state' => 'disabled']);
+    $mobileUrl = route('api.mobile.planning', ['start' => $start->toDateString(), 'end' => $start->toDateString()]);
+    foreach ([$technician, $otherTechnician] as $account) {
+        $token = bin2hex(random_bytes(32));
+        MobileAccessToken::create(['user_id' => $account->id, 'token_hash' => hash('sha256', $token)]);
+        $response = $this->getJson($mobileUrl, ['Authorization' => 'Bearer '.$token])->assertOk()
+            ->assertJsonCount($account->is($technician) ? 1 : 0, 'appointments');
+        if ($account->is($technician)) {
+            $response->assertJsonPath('appointments.0.id', $visit->id)
+                ->assertJsonPath('appointments.0.starts_at', $visit->starts_at->toIso8601String());
+        }
+    }
     Http::assertNothingSent();
-})->with([true, false]);
+})->with(['quick', 'calendar', 'direct']);
+
+it('rejects a stale quick form after a sample lot reaches its objective or the row changes fiche', function (bool $reassigned) {
+    config(['crm.v2_enabled' => true, 'services.mapbox.token' => null]);
+    Http::fake();
+    $actor = User::factory()->create(['role' => 1, 'admin' => false]);
+    $service = Service::create(['name' => 'Fiche fictive', 'type' => 'COFFRAC', 'average_duration_minutes' => 60]);
+    $tech = User::factory()->create(['role' => 2, 'admin' => false, 'day_start_time' => '08:00', 'day_end_time' => '18:00']);
+    $tech->services()->attach($service);
+    $lot = Lot::create(['name' => 'Échantillon test', 'type' => Lot::TYPE_SAMPLE_CONTROL, 'service_id' => $service->id,
+        'created_by' => $actor->id, 'sampling_percentage' => 100]);
+    $row = $lot->appointments()->create(['customer_name' => 'Bénéficiaire fictif', 'address' => '12 rue Test', 'postal_code' => '75012',
+        'city' => 'Paris', 'department_code' => '75', 'latitude' => 48.84, 'longitude' => 2.39, 'status' => LotAppointment::STATUS_PENDING]);
+    $this->actingAs($actor)->post(route('planner.book.lots.appointments.dossier.prepare', $row))->assertRedirect();
+    $operation = $row->fresh()->crmOperation;
+    $quickUrl = route('v2.dossiers.appointments.reschedule', [$operation->dossier, $operation]);
+    $draft = $this->getJson($quickUrl)->assertOk()->json();
+    $otherOperation = null;
+    if ($reassigned) {
+        $otherOperation = Dossier::create(['reference' => 'FICTIF-RATTACHEMENT', 'address' => '12 rue Test', 'city' => 'Paris'])
+            ->operations()->create(['service_id' => $service->id]);
+        $row->forceFill(['dossier_operation_id' => $otherOperation->id])->save();
+    } else {
+        $lot->update(['physical_appointment_target_count' => 0]);
+    }
+    $this->patchJson($quickUrl, [
+        'version' => $draft['version'], 'appointment_id' => null, 'updated_at' => null, 'technician_id' => $tech->id,
+        'starts_at' => now()->addWeekdays(2)->setTime(10, 0)->format('Y-m-d\TH:i:s'), 'duration_minutes' => 60,
+    ])->assertUnprocessable()->assertJsonValidationErrors('lot_appointment_id');
+    expect(Appointment::count())->toBe(0)->and($row->fresh()->appointment_id)->toBeNull()
+        ->and($row->fresh()->dossier_operation_id)->toBe($otherOperation?->id ?? $operation->id);
+})->with([false, true]);
 
 it('refuses to materialize an excluded sample row or allow a technician to prepare a fiche', function () {
     config(['crm.v2_enabled' => true]);

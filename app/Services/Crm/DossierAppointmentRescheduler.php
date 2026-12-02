@@ -9,6 +9,7 @@ use App\Models\Lot;
 use App\Models\LotAppointment;
 use App\Models\TechnicianDailyRouteMetric;
 use App\Models\User;
+use App\Services\LotBookingQueue;
 use App\Support\CommentContent;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -178,10 +179,20 @@ final class DossierAppointmentRescheduler
                 $query->orWhere('id', (int) $operation->source_reference);
             }
         })->with(['appointment' => fn ($query) => $query->withTrashed()])->lockForUpdate()->get();
+        $firstBooking = $appointment === null && $rows->isNotEmpty()
+            && DossierStatusCatalog::describe($operation->legacy_status)['key'] === 'pending'
+            && ! $operation->appointments()->withTrashed()->exists();
         $mutable = collect();
         foreach ($rows as $row) {
             $lot = Lot::query()->lockForUpdate()->findOrFail($row->lot_id);
             $row->setRelation('lot', $lot);
+            if ($firstBooking && $lot->type === Lot::TYPE_SAMPLE_CONTROL
+                && ($rows->count() !== 1 || (int) $row->dossier_operation_id !== (int) $operation->id
+                    || ! LotDossiers::canPrepare($row, $lot) || ! app(LotBookingQueue::class)->canProcess($row, 'physical'))) {
+                throw ValidationException::withMessages([
+                    'lot_appointment_id' => 'Cette ligne du lot ne peut plus être placée. Vérifie son état, son rattachement et l’objectif du lot.',
+                ]);
+            }
             if ($this->isLotProof($row)) {
                 if ($appointment && $row->appointment_id === $appointment->id) {
                     throw ValidationException::withMessages(['version' => 'Le lot a été traité depuis l’ouverture du formulaire. Ferme puis rouvre le replacement rapide.']);

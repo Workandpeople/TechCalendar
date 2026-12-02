@@ -30,6 +30,7 @@ function bindWorkspaceDialog(root, dialogSelector, linkSelector, onClose) {
             if (current.origin !== root.location.origin) return;
             frame.contentDocument.body?.classList.add('gc-embedded-workspace');
             queueChanged ||= Boolean(frame.contentDocument.querySelector('[data-booking-queue-changed]'));
+            if (onClose) frame.contentDocument.addEventListener('techcalendar:appointment-rescheduled', () => { queueChanged = true; }, { once: true });
             fullPage.href = current.href;
         } catch { /* Outside CRM. */ }
     });

@@ -23,6 +23,6 @@
                 </footer>
             </fieldset>
         </form>
-        <a data-reschedule-result class="gc-link text-sm" hidden>Voir le RDV dans le planning</a>
+        <a data-reschedule-result class="gc-link text-sm" target="_top" hidden>Voir le RDV dans le planning</a>
     </div>
 </dialog>
