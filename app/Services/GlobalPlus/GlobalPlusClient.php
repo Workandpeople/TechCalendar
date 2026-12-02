@@ -273,6 +273,17 @@ class GlobalPlusClient
             return $this->request($method, $path, $payload, $upload, true);
         }
 
+        if ($method === 'POST' && $path === 'Demande' && in_array($response->status(), [400, 422], true)) {
+            $apiPath = '/api/'.$path;
+
+            throw new GlobalPlusApiException(
+                $this->demandValidationError($response).' ('.$method.' '.$apiPath.')',
+                $response->status(),
+                $method,
+                $apiPath,
+            );
+        }
+
         try {
             return $this->decodedResponse($response, 'Appel Global+ refusé.');
         } catch (GlobalPlusApiException $exception) {
@@ -406,6 +417,57 @@ class GlobalPlusClient
         }
 
         return sprintf('%s Global+ a renvoyé HTTP %d sans détail exploitable.', $fallback, $response->status());
+    }
+
+    private function demandValidationError(Response $response): string
+    {
+        $summary = sprintf('Demande refusée par Global+ (HTTP %d)', $response->status());
+        $errors = $response->json('errors');
+        $details = [];
+
+        foreach (is_array($errors) ? $errors : [] as $field => $messages) {
+            // Only keep ModelState paths, never the submitted values or raw upstream messages.
+            if (! is_string($field) || strlen($field) > 100
+                || ! preg_match('/\A(?:\$|(?:\$\.)?[a-z_][a-z_0-9]*(?:\[\d{1,5}\]|\.[a-z_][a-z_0-9]*)*)?\z/i', $field)) {
+                continue;
+            }
+
+            $field = in_array($field, ['', '$'], true) ? 'Demande' : Str::after($field, '$.');
+            $reasons = [];
+            foreach (is_array($messages) ? $messages : [$messages] as $message) {
+                if (is_string($message) && trim($message) !== '') {
+                    $reasons[] = $this->demandValidationReason($message);
+                }
+            }
+
+            if ($reasons !== []) {
+                $details[] = $field.' : '.implode(', ', array_unique($reasons));
+            }
+        }
+
+        return $summary.($details === []
+            ? '. Global+ ne précise pas le champ refusé.'
+            : ' : '.Str::limit(implode(' ; ', $details), 400));
+    }
+
+    private function demandValidationReason(string $message): string
+    {
+        $message = Str::lower(Str::ascii($message));
+
+        return match (true) {
+            preg_match('/\b(?:maximum length of\s+|(?:at most|au maximum)\s+(?=\d{1,4}\s+(?:characters|caracteres)))(\d{1,4})\b/', $message, $length) === 1 => 'maximum '.$length[1].' caractères',
+            preg_match('/\b(?:minimum length of\s+|(?:at least|au moins)\s+(?=\d{1,4}\s+(?:characters|caracteres)))(\d{1,4})\b/', $message, $length) === 1 => 'minimum '.$length[1].' caractères',
+            preg_match('/\b(?:is required|must not be (?:empty|null)|obligatoire|requis(?:e)?)\b/', $message) === 1 => 'champ obligatoire',
+            preg_match('/\b(?:could not be converted|cannot be converted|type incompatible|conversion impossible)\b/', $message) === 1 => 'type de valeur incompatible',
+            preg_match('/\b(?:already exists|already in use|existe deja|deja utilise(?:e)?)\b/', $message) === 1 => 'valeur déjà utilisée',
+            preg_match('/\b(?:not found|does not exist|introuvable|inexistant(?:e)?)\b/', $message) === 1 => 'référence introuvable',
+            preg_match('/\b(?:too long|trop long(?:ue)?)\b/', $message) === 1 => 'valeur trop longue',
+            preg_match('/\b(?:too short|trop court(?:e)?)\b/', $message) === 1 => 'valeur trop courte',
+            preg_match('/\b(?:email address|e-mail address|adresse e-?mail)\b/', $message) === 1 => 'adresse e-mail invalide',
+            preg_match('/\b(?:format|regular expression|pattern)\b/', $message) === 1 => 'format non accepté',
+            preg_match('/\b(?:out of range|must be between|doit etre compris(?:e)? entre)\b/', $message) === 1 => 'valeur hors limites',
+            default => 'valeur refusée (motif non reconnu)',
+        };
     }
 
     /**

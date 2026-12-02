@@ -11,6 +11,7 @@ use App\Models\LotAppointment;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\GlobalPlus\DossierGlobalPlus;
+use App\Services\GlobalPlus\GlobalPlusApiException;
 use App\Services\GlobalPlus\GlobalPlusAppointmentService;
 use App\Services\GlobalPlus\GlobalPlusAssignmentPendingException;
 use App\Services\GlobalPlus\GlobalPlusClient;
@@ -97,13 +98,14 @@ beforeEach(function () {
     $this->clients = [['clientId' => 1234, 'adresseClient' => ['id' => 700, 'raisonSociale' => 'Delegataire Global', 'adresse' => '1 Rue Delegataire']]];
     $this->versions = [['versionFormulaireId' => 3310, 'id' => 31, 'libelle' => 'BAR EN 101', 'actif' => true]];
     $this->forbiddenPath = null;
+    $this->demandResponse = Http::response('"5637"');
     Http::fake(fn ($request) => $this->forbiddenPath !== null && str_ends_with($request->url(), $this->forbiddenPath) ? Http::response('', 403) : match ($request->url()) {
         'https://global-plus.test/api/Auth/token' => Http::response(['token' => 'fake-token']),
         'https://global-plus.test/api/Client/Liste' => Http::response($this->clients),
         'https://global-plus.test/api/Entreprise/Liste' => Http::response([['idEntreprise' => 42, 'adresseEntreprise' => ['id' => 901, 'raisonSociale' => 'Ancien nom installateur', 'siren' => '348 808 007']]]),
         'https://global-plus.test/api/Auth/Controllers' => Http::response([['id' => 2198, 'email' => 'tech@example.test', 'etat' => true]]),
         'https://global-plus.test/api/VersionFormulaire/GetVersionFormulaires/true' => Http::response($this->versions),
-        'https://global-plus.test/api/Demande' => Http::response('"5637"'),
+        'https://global-plus.test/api/Demande' => $this->demandResponse,
         'https://global-plus.test/api/Intervention/ByDemande/5637' => $this->verificationForbidden && ++$this->remoteReadCount > 1 ? Http::response([], 403) : Http::response($this->interventionList === 'default' ? [$this->remote] : $this->interventionList, $this->interventionListStatus),
         'https://global-plus.test/api/Intervention/Patch/8123' => Http::response(null, 204),
         'https://global-plus.test/api/Demande/changeDemandFiles/5637' => Http::response(['result' => true]),
@@ -572,6 +574,66 @@ it('does not recreate a demand when its POST outcome is uncertain', function () 
     $this->postJson(route('manager.lots.appointments.global-plus.store', $this->row), $this->payload)->assertUnprocessable();
     Bus::assertDispatchedTimes(CreateGlobalPlusDemandJob::class, 1);
     Http::assertNotSent(fn ($request) => $request->method() === 'PATCH');
+});
+
+it('shows which lot fields Global Plus rejected without exposing submitted values or retrying', function () {
+    $this->demandResponse = Http::response([
+        'title' => 'One or more validation errors occurred.',
+        'errors' => [
+            'Beneficiaire.Nom' => ['The Nom field is required.'],
+            '$.client.id' => ['The JSON value could not be converted to System.Int32. Path: $.client.id. Value: private-value@example.test'],
+            'Files[0].FileName' => ['The field FileName must be a string with a maximum length of 100.'],
+            'Entreprise.Siren' => ['Unrecognized business rule for secret-siren-value.'],
+            'private-field@example.test' => ['The field is required.'],
+        ],
+    ], 400);
+
+    $message = 'Demande refusée par Global+ (HTTP 400) : Beneficiaire.Nom : champ obligatoire ; client.id : type de valeur incompatible ; Files[0].FileName : maximum 100 caractères ; Entreprise.Siren : valeur refusée (motif non reconnu) (POST /api/Demande)';
+
+    ($this->submitAndRun)('manager.lots.appointments.global-plus.store', $this->payload)
+        ->assertOk()->assertJsonPath('appointment.global_plus_status', 'failed')
+        ->assertJsonPath('appointment.global_plus_error_message', $message);
+    expect($this->row->refresh()->global_plus_error_message)->toBe($message);
+    expect(json_encode($this->globalPlusLogs->getRecords()))
+        ->not->toContain('private-value@example.test', 'private-field@example.test', 'secret-siren-value');
+    expect(Http::recorded(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')))->toHaveCount(1);
+    Http::assertNotSent(fn ($request) => $request->method() === 'PATCH');
+});
+
+it('preserves the Global Plus validation detail in the native dossier', function () {
+    config(['crm.v2_enabled' => true]);
+    Bus::fake([ExportDossierToGlobalPlus::class]);
+    $dossier = Dossier::create(['reference' => 'TEST-GLOBAL-REFUSED', 'last_name' => 'Martin',
+        'address' => '12 Rue Inspection', 'postal_code' => '60110', 'city' => 'Esches']);
+    $appointment = $this->row->appointment;
+    $operation = $dossier->operations()->create(['service_id' => $appointment->service_id]);
+    $appointment->forceFill(['dossier_operation_id' => $operation->id, 'status' => Appointment::STATUS_SCHEDULED])->save();
+    $this->row->update(['appointment_id' => null]);
+    $this->demandResponse = Http::response([
+        'title' => 'One or more validation errors occurred.',
+        'errors' => ['Beneficiaire.CodePostal' => 'Le format du code postal est invalide.'],
+    ], 422);
+
+    $this->postJson(route('v2.dossiers.global-plus.store', [$dossier, $operation]), $this->payload)->assertAccepted();
+    $job = Bus::dispatched(ExportDossierToGlobalPlus::class)->sole();
+    $job->handle(app(DossierGlobalPlus::class));
+    $job->handle(app(DossierGlobalPlus::class));
+    $this->getJson(route('v2.dossiers.global-plus.show', [$dossier, $operation]))->assertOk()
+        ->assertJsonPath('status', 'failed')
+        ->assertJsonPath('error', 'Demande refusée par Global+ (HTTP 422) : Beneficiaire.CodePostal : format non accepté (POST /api/Demande)');
+    expect(Http::recorded(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')))->toHaveCount(1);
+});
+
+it('does not expose raw Global Plus rejection bodies when the API gives no usable field', function () {
+    $this->demandResponse = Http::response('Unexpected body with private values', 400);
+
+    try {
+        app(GlobalPlusClient::class)->createDemandReceipt([]);
+        test()->fail('The Global+ rejection should throw.');
+    } catch (GlobalPlusApiException $error) {
+        expect($error->getMessage())->toBe('Demande refusée par Global+ (HTTP 400). Global+ ne précise pas le champ refusé. (POST /api/Demande)')
+            ->and($error->requestContext())->toBe(['http_status' => 400, 'http_method' => 'POST', 'api_path' => '/api/Demande']);
+    }
 });
 
 it('does not let an obsolete assignment job overwrite a newer workflow', function () {
