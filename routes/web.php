@@ -10,6 +10,7 @@ use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\LocalCalendarController;
 use App\Http\Controllers\Manager\LotFollowUpController;
+use App\Http\Controllers\Manager\LotSynthesisController;
 use App\Http\Controllers\Manager\ManagerDashboardController;
 use App\Http\Controllers\Manager\ManagerDelegataireController;
 use App\Http\Controllers\Manager\ManagerLotController;
@@ -184,6 +185,12 @@ Route::middleware('auth')->group(function (): void {
     Route::delete('/manager/lots/appointments/documents/{document}', [ManagerLotController::class, 'destroyAppointmentDocument'])->name('manager.lots.appointments.documents.destroy');
     Route::patch('/manager/lots/appointments/{lotAppointment}', [ManagerLotController::class, 'updateAppointment'])->name('manager.lots.appointments.update');
     Route::get('/manager/lots/{lot}/download', [ManagerLotController::class, 'download'])->name('manager.lots.download');
+    Route::middleware(EnsureCrmV2Enabled::class)->group(function (): void {
+        Route::get('/manager/lots/{lot}/synthesis', [LotSynthesisController::class, 'show'])->name('manager.lots.synthesis.show');
+        Route::post('/manager/lots/{lot}/synthesis', [LotSynthesisController::class, 'store'])
+            ->middleware('throttle:10,1,lot-synthesis')->name('manager.lots.synthesis.store');
+        Route::get('/manager/lots/{lot}/synthesis/download', [LotSynthesisController::class, 'download'])->name('manager.lots.synthesis.download');
+    });
     Route::get('/manager/lots/{lot}', [ManagerLotController::class, 'show'])->name('manager.lots.show');
     Route::get('/manager/appointments', [PlannerTrackingController::class, 'index'])->name('manager.appointments');
     Route::get('/manager/appointments/modify', [PlannerBookingController::class, 'index'])->name('manager.appointments.modify');
@@ -217,6 +224,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/planner/book/calendar-window', [PlannerBookingController::class, 'calendarWindow'])->name('planner.book.calendar-window');
     Route::post('/planner/book/lots/appointments/{lotAppointment}/contact', [PlannerBookingController::class, 'processLotContactAppointment'])->name('planner.book.lots.appointments.contact');
     Route::get('/planner/book/lots/appointments/{lotAppointment}/dossier', [PlannerBookingController::class, 'lotDossier'])->name('planner.book.lots.appointments.dossier');
+    Route::post('/planner/book/lots/appointments/{lotAppointment}/dossier', [PlannerBookingController::class, 'prepareLotDossier'])
+        ->middleware('throttle:30,1,lot-dossier-prepare')->name('planner.book.lots.appointments.dossier.prepare');
     Route::get('/planner/book/lots/appointments/{lotAppointment}/notes', [LotFollowUpController::class, 'planningNotes'])->name('planner.book.lots.appointments.notes');
     Route::post('/planner/book/lots/appointments/{lotAppointment}/notes', [LotFollowUpController::class, 'storePlanningNote'])->middleware('throttle:30,1');
     Route::get('/planner/book/lots/{lot}', [PlannerBookingController::class, 'lotOverview'])->name('planner.book.lots.show');

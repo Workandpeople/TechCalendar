@@ -54,7 +54,7 @@ test('initializes inline booking controls only after the deferred application mo
     const source = readFileSync(new URL('../../resources/views/planner/book.blade.php', import.meta.url), 'utf8');
     const script = source.split('const initializeBookingSource = () => {')[1].split('if (bookingInitialCrmAppointmentId) {')[0];
     const initialize = new Function('window', 'document', 'bookingCrmCompany', 'bookingCrmAppointments', 'setBookingSourceMode',
-        'initialMarRdv', 'bookingInitialCrmAppointmentId', 'storedBookingSourceMode', 'analyzeAppointment',
+        'initialMarRdv', 'bookingInitialCrmAppointmentId', 'initialLotAppointment', 'storedBookingSourceMode', 'analyzeAppointment',
         `const initializeBookingSource = () => {${script}`);
     for (const readyState of ['loading', 'interactive', 'complete']) {
         let ready, calls = [];
@@ -63,11 +63,15 @@ test('initializes inline booking controls only after the deferred application mo
         } };
         const exposeModule = () => { window.TechCalendarBookingCompanies = { renderOptions: () => calls.push('options') }; };
         if (readyState !== 'loading') exposeModule();
-        initialize(window, document, {}, rows, mode => calls.push(mode), null, null, () => 'crm', () => assert.fail('No MAR request'));
+        initialize(window, document, {}, rows, mode => calls.push(mode), null, null, null, () => 'crm', () => assert.fail('No initial request'));
         if (readyState === 'loading') {
             assert.deepEqual(calls, []);
             exposeModule(); ready();
         }
         assert.deepEqual(calls, ['options', 'crm']);
     }
+    const calls = [];
+    initialize({ TechCalendarBookingCompanies: { renderOptions() {} } }, { readyState: 'complete' }, {}, rows,
+        mode => calls.push(mode), null, null, 63, () => 'crm', payload => calls.push(payload));
+    assert.deepEqual(calls, ['lot', { lot_appointment_id: 63 }]);
 });

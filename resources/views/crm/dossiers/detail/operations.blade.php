@@ -28,13 +28,13 @@
                     </div>
                     <div class="gc-dossier-operation-booking">
                         @if ($linkedAppointment)
-                            <a data-operation-planning href="{{ route($planningRoute, ['appointment_id' => $linkedAppointment->id, 'technician_id' => $linkedAppointment->technician_id, 'date' => $linkedAppointment->starts_at?->toDateString()]) }}" class="gc-link text-sm">Voir le RDV dans le planning</a>
-                        @elseif (! $canReplan && $state === 'pending')
-                            <a data-operation-booking href="{{ route('planner.book', ['crm_appointment_id' => 'dossier-'.$operation->id]) }}" class="gc-btn-primary">Planifier le RDV</a>
+                            <a data-operation-planning href="{{ route($planningRoute, ['appointment_id' => $linkedAppointment->id, 'technician_id' => $linkedAppointment->technician_id, 'date' => $linkedAppointment->starts_at?->toDateString()]) }}" target="_top" class="gc-link text-sm">Voir le RDV dans le planning</a>
+                        @elseif (! $canReplan && $state === 'pending' && $operation->lotAppointments->isEmpty())
+                            <a data-operation-booking href="{{ route('planner.book', ['crm_appointment_id' => 'dossier-'.$operation->id]) }}" target="_top" class="gc-btn-primary">Planifier le RDV</a>
                         @endif
                         @if ($canReplan)
                             @include('crm.dossiers.detail.booking-actions', ['bookingOperation' => $operation])
-                            @unless ($linkedAppointment)<a data-operation-planning class="gc-link text-sm" hidden>Voir le RDV dans le planning</a>@endunless
+                            @unless ($linkedAppointment)<a data-operation-planning target="_top" class="gc-link text-sm" hidden>Voir le RDV dans le planning</a>@endunless
                         @endif
                     </div>
                     <p class="text-sm font-semibold text-sky-800" data-rescheduled-summary hidden></p>

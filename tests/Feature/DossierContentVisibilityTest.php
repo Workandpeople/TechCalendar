@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Crm\ClientAccess;
 use App\Services\Crm\CollectedDossierDocuments;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
@@ -184,4 +185,49 @@ it('only shares explicitly public lot attachments linked to the assigned dossier
     expect($document->fresh()->client_visible)->toBeFalse()->and($document->fresh()->is_private)->toBeTrue();
     $this->actingAs($this->external)->get($download)->assertNotFound();
     $this->get(route('client.dossiers.show', $this->dossier))->assertDontSee('LOT-FILE');
+});
+
+it('keeps the selected lot upload audience in the CRM and enforces it in both portals', function () {
+    $delegate = ExternalDelegataire::create(['source' => 'native', 'external_id' => 'LOT-DELEGATE',
+        'name' => 'Délégataire test', 'kind' => 'delegataire', 'is_active' => true]);
+    $delegateUser = User::factory()->create(['role' => User::ROLE_EXTERNAL, 'admin' => false,
+        'external_client_id' => $delegate->id, 'portal_enabled' => true,
+        'portal_permissions' => ClientAccess::defaults('delegataire'), 'must_change_password' => false]);
+    $this->dossier->update(['client_id' => $this->client->id, 'delegataire_id' => $delegate->id]);
+    $manager = User::factory()->create(['role' => 0, 'admin' => false]);
+    $service = Service::create(['name' => 'Fiche test lot', 'type' => 'COFFRAC', 'average_duration_minutes' => 60]);
+    $operation = $this->dossier->operations()->create(['service_id' => $service->id]);
+    $operation->forceFill(['legacy_status' => 'RDV ATTENTE VISITE'])->save();
+    $appointment = Appointment::forceCreate(['service_id' => $service->id, 'dossier_operation_id' => $operation->id,
+        'technician_id' => $this->staff->id, 'created_by' => $manager->id, 'customer_first_name' => 'Fictif', 'customer_last_name' => 'Test',
+        'customer_phone' => '', 'address' => 'Rue de test', 'starts_at' => now(), 'ends_at' => now()->addHour(),
+        'duration_minutes' => 60, 'status' => Appointment::STATUS_SCHEDULED]);
+    $lot = Lot::create(['name' => 'Lot test', 'delegataire_id' => $delegate->id]);
+    $row = $lot->appointments()->create(['appointment_id' => $appointment->id, 'customer_name' => 'Test']);
+    $upload = route('manager.lots.appointments.documents.store', $row);
+    $this->actingAs($manager);
+    foreach (['shared', 'client', 'internal', 'legacy'] as $audience) {
+        $response = $this->postJson($upload, [
+            'document' => UploadedFile::fake()->createWithContent('preuve.pdf', '%PDF fixture'),
+            'name' => 'PREUVE-'.$audience,
+            ...($audience === 'legacy' ? ['is_private' => false] : ['audience' => $audience]),
+        ])->assertCreated()->assertJsonPath('document.audience', $audience === 'legacy' ? 'internal' : $audience);
+        $document = LotAppointmentDocument::findOrFail($response->json('document.id'));
+        expect($document->is_private)->toBe($audience === 'internal')
+            ->and($document->client_visible)->toBe(in_array($audience, ['shared', 'client'], true))
+            ->and($document->delegataire_visible)->toBe($audience === 'shared');
+    }
+
+    foreach ([$this->external, $delegateUser] as $user) {
+        $this->actingAs($user)->get(route('client.dossiers.show', $this->dossier))->assertOk()
+            ->assertSee('PREUVE-shared')->assertDontSee('PREUVE-internal')->assertDontSee('PREUVE-legacy');
+        foreach (LotAppointmentDocument::all() as $document) {
+            $download = $this->get(route('client.dossiers.lot-documents.download', [$this->dossier, $document->id]));
+            if ($document->name === 'PREUVE-shared' || ($document->name === 'PREUVE-client' && $user->is($this->external))) {
+                $download->assertDownload();
+            } else {
+                $download->assertNotFound();
+            }
+        }
+    }
 });

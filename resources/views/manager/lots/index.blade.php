@@ -182,6 +182,13 @@
                             </button>
                         </div>
 
+                        @if (config('crm.v2_enabled'))
+                            <div>
+                                <a class="gc-btn-soft" data-lot-synthesis-link href="{{ route('manager.lots.synthesis.show', $lot['id']) }}">
+                                    <x-nav-icon name="eye" /> {{ $lot['synthesis_name'] ? 'Consulter la synthèse' : 'Ajouter une synthèse' }}
+                                </a>
+                            </div>
+                        @endif
                         <div class="grid gap-3 text-center" style="grid-template-columns:repeat({{ count($lotMetricItems) }},minmax(0,1fr));">
                             @foreach ($lotMetricItems as $metric)
                                 <div class="rounded-2xl border px-3 py-2" style="border-color:var(--gc-border);background:var(--gc-panel-muted);">
@@ -536,6 +543,13 @@
                             <input id="lot_file" name="file" type="file" class="gc-input" accept=".xlsx,.csv,.txt" required />
                             <p id="lot-file-selected" class="mt-1 hidden text-xs font-medium" style="color:#047857;"></p>
                         </div>
+                        @if (config('crm.v2_enabled'))
+                            <div>
+                                <label class="gc-label" for="lot_synthesis">Synthèse originale (facultative)</label>
+                                <input id="lot_synthesis" name="synthesis" type="file" class="gc-input" accept=".xlsx,.xls,.csv,.pdf">
+                                <p class="mt-1 text-xs text-slate-600">Excel, CSV ou PDF. 10 Mo maximum.</p>
+                            </div>
+                        @endif
                         <div>
                             <label class="gc-label" for="lot_name">Nom du lot</label>
                             <input id="lot_name" name="name" type="text" value="{{ old('name') }}" class="gc-input" placeholder="Optionnel" />
@@ -726,6 +740,7 @@
     <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet">
     <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
 
+    @if (config('crm.v2_enabled')) @include('manager.lots.synthesis-dialog') @endif
     <script>
         const lotFiltersForm = document.getElementById('manager-lot-filters-form');
         const lotSearchInput = document.getElementById('q');

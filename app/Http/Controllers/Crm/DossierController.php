@@ -112,7 +112,10 @@ class DossierController extends Controller
             ]);
         }
         $dossier->load(['client', 'delegataire', 'planningUser', 'operations' => fn ($query) => $query
-            ->with(['service', 'billing.marker', 'reportDocument', 'controlValidator', 'capceeReports.latestDelivery', 'appointments' => fn ($appointments) => $appointments->latest('starts_at')->latest('id')->limit(1)])
+            ->with(['service', 'billing.marker', 'reportDocument', 'controlValidator', 'capceeReports.latestDelivery',
+                'appointments' => fn ($appointments) => $appointments->latest('starts_at')->latest('id')->limit(1),
+                'lotAppointments' => fn ($rows) => $rows->whereNull('appointment_id')->with('lot')->orderBy('id')->limit(2),
+            ])
             ->withCount('appointments')]);
         if ($request->user()->can('reviewBilling', TechnicianIncident::class)) {
             $dossier->loadCount(['technicianIncidents as travel_review_count' => fn ($query) => $query->whereIn('billing_status', ['review', 'billable'])]);

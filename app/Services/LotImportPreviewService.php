@@ -8,6 +8,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Throwable;
 
 class LotImportPreviewService
 {
@@ -25,33 +26,43 @@ class LotImportPreviewService
         ?string $receivedAt = null,
         ?string $comment = null,
         ?int $delegataireId = null,
+        ?UploadedFile $synthesis = null,
     ): LotImportPreview {
         $storedFile = $this->storeOriginalFile($file);
+        $storedSynthesis = null;
 
-        $preview = LotImportPreview::query()->create([
-            'uuid' => (string) Str::uuid(),
-            'status' => LotImportPreview::STATUS_PENDING,
-            'progress' => 0,
-            'stage' => 'Import en attente dans la file.',
-            'name' => filled($requestedLotName) ? trim((string) $requestedLotName) : null,
-            'type' => $lotType,
-            'service_id' => $serviceId,
-            'coffrac_service_alias_id' => $coffracServiceAliasId,
-            'sampling_percentage' => $samplingPercentage,
-            'physical_sampling_percentage' => $physicalSamplingPercentage,
-            'contact_sampling_percentage' => $contactSamplingPercentage,
-            'delegataire' => filled($delegataire) ? trim((string) $delegataire) : null,
-            'delegataire_id' => $delegataireId,
-            'received_at' => $receivedAt,
-            'comment' => filled($comment) ? trim((string) $comment) : null,
-            'original_filename' => $file->getClientOriginalName(),
-            'original_file_disk' => $storedFile['disk'],
-            'original_file_path' => $storedFile['path'],
-            'original_file_size' => $storedFile['size'],
-            'original_file_mime' => $storedFile['mime'],
-            'ai_model' => config('services.openai.model'),
-            'created_by' => $userId,
-        ]);
+        try {
+            $storedSynthesis = $synthesis ? app(LotSynthesis::class)->store($synthesis) : null;
+            $preview = LotImportPreview::query()->create([
+                'uuid' => (string) Str::uuid(),
+                'status' => LotImportPreview::STATUS_PENDING,
+                'progress' => 0,
+                'stage' => 'Import en attente dans la file.',
+                'name' => filled($requestedLotName) ? trim((string) $requestedLotName) : null,
+                'type' => $lotType,
+                'service_id' => $serviceId,
+                'coffrac_service_alias_id' => $coffracServiceAliasId,
+                'sampling_percentage' => $samplingPercentage,
+                'physical_sampling_percentage' => $physicalSamplingPercentage,
+                'contact_sampling_percentage' => $contactSamplingPercentage,
+                'delegataire' => filled($delegataire) ? trim((string) $delegataire) : null,
+                'delegataire_id' => $delegataireId,
+                'received_at' => $receivedAt,
+                'comment' => filled($comment) ? trim((string) $comment) : null,
+                'original_filename' => $file->getClientOriginalName(),
+                'original_file_disk' => $storedFile['disk'],
+                'original_file_path' => $storedFile['path'],
+                'original_file_size' => $storedFile['size'],
+                'original_file_mime' => $storedFile['mime'],
+                'synthesis' => $storedSynthesis,
+                'ai_model' => config('services.openai.model'),
+                'created_by' => $userId,
+            ]);
+        } catch (Throwable $exception) {
+            Storage::disk($storedFile['disk'])->delete($storedFile['path']);
+            app(LotSynthesis::class)->delete($storedSynthesis);
+            throw $exception;
+        }
 
         ProcessLotImportPreviewJob::dispatch($preview->id);
 

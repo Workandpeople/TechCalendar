@@ -888,9 +888,12 @@
                 @if ($lotRequests instanceof \Illuminate\Pagination\LengthAwarePaginator){{ $lotRequests->links() }}@endif
             </div>
             @if (config('crm.v2_enabled'))
-                <dialog id="lot-booking-dossier-dialog" class="gc-dossier-dialog" aria-label="Fiche du dossier du lot" style="width:min(96rem,95vw);max-width:95vw;">
-                    <header><h2 class="font-semibold">Dossier du lot</h2><button type="button" class="gc-btn-secondary" data-dialog-close>Fermer</button></header>
-                    <iframe title="Fiche du dossier" class="w-full border-0" style="height:75vh;"></iframe>
+                <dialog id="lot-booking-dossier-dialog" class="gc-dossier-dialog gc-booking-dossier-dialog" aria-label="Fiche du dossier du lot">
+                    <header>
+                        <h2 class="font-semibold">Dossier du lot</h2>
+                        <div class="flex flex-wrap gap-2"><a class="gc-btn-secondary" data-dialog-full-page>Ouvrir en pleine page</a><button type="button" class="gc-btn-secondary" data-dialog-close>Fermer</button></div>
+                    </header>
+                    <iframe title="Fiche du dossier"></iframe>
                 </dialog>
             @endif
             @if (config('crm.v2_enabled'))
@@ -6625,12 +6628,15 @@
         }
 
         const initialMarRdv = @json($initialMymarRdvId ?? null);
+        const initialLotAppointment = @json($initialLotAppointmentId ?? null);
         const initializeBookingSource = () => {
             window.TechCalendarBookingCompanies.renderOptions(bookingCrmCompany, bookingCrmAppointments);
             const params = new URLSearchParams(window.location?.search);
-            setBookingSourceMode(initialMarRdv ? 'mymar' : bookingInitialCrmAppointmentId ? 'crm' : (params.has('lot_q') || params.has('lot_page') ? 'lot' : storedBookingSourceMode()));
+            setBookingSourceMode(initialMarRdv ? 'mymar' : bookingInitialCrmAppointmentId ? 'crm' : (initialLotAppointment > 0 || params.has('lot_q') || params.has('lot_page') ? 'lot' : storedBookingSourceMode()));
             if (Number.isSafeInteger(initialMarRdv) && initialMarRdv > 0) {
                 void analyzeAppointment({ mymar_rdv_id: Number(initialMarRdv) }, 'replacement MAR');
+            } else if (!bookingInitialCrmAppointmentId && Number.isSafeInteger(initialLotAppointment) && initialLotAppointment > 0) {
+                void analyzeAppointment({ lot_appointment_id: initialLotAppointment }, 'RDV lot');
             }
         };
         // The deferred application module exposes the filtering helpers before DOMContentLoaded.

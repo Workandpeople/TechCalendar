@@ -18,6 +18,7 @@ database/migrations/2026_12_01_090000_add_lot_client_tracking.php
 database/migrations/2026_12_01_090100_add_global_plus_export_to_dossier_operations.php
 database/migrations/2026_12_02_100000_add_global_plus_catalog_mappings.php
 database/migrations/2026_12_02_130000_create_portal_dossier_processing_table.php
+database/migrations/2026_12_02_170000_add_synthesis_to_lots.php
 config/report_exports.php
 config/admin.php
 config/calendar.php

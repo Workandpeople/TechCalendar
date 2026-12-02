@@ -99,6 +99,7 @@ class LotImportConfirmationService
                 'original_file_path' => $preview->original_file_path,
                 'original_file_size' => $preview->original_file_size,
                 'original_file_mime' => $preview->original_file_mime,
+                'synthesis' => $preview->synthesis,
                 'import_status' => 'completed',
                 'total_rows' => $preview->total_rows,
                 'imported_rows' => $appointments->count(),
@@ -157,6 +158,7 @@ class LotImportConfirmationService
             $preview->update([
                 'status' => LotImportPreview::STATUS_CONFIRMED,
                 'confirmed_lot_id' => $lot->id,
+                'synthesis' => null,
                 'confirmed_at' => now(),
             ]);
 

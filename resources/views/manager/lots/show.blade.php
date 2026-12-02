@@ -23,6 +23,18 @@
         @if ($lot['comment'])
             <p class="whitespace-pre-line rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">{{ $lot['comment'] }}</p>
         @endif
+        @if (config('crm.v2_enabled'))
+            <section class="gc-card flex flex-wrap items-center justify-between gap-3 p-4" aria-labelledby="lot-synthesis-heading">
+                <div class="min-w-0">
+                    <h2 id="lot-synthesis-heading" class="font-semibold">Synthèse</h2>
+                    <p class="break-all text-sm text-slate-600">{{ $lot['synthesis_name'] ?? 'Aucune synthèse jointe' }}</p>
+                </div>
+                <a class="gc-btn-secondary" data-lot-synthesis-link href="{{ route('manager.lots.synthesis.show', $lot['id']) }}">
+                    <x-nav-icon name="eye" /> {{ $lot['synthesis_name'] ? 'Consulter la synthèse' : 'Ajouter une synthèse' }}
+                </a>
+            </section>
+            @include('manager.lots.synthesis-dialog')
+        @endif
 
         @php
             $lotDelegataireNames = $delegataires->pluck('name');
@@ -1747,9 +1759,8 @@
                 const remoteLink = document.remote_url
                     ? `<a href="${escapeHtml(document.remote_url)}" target="_blank" rel="noopener" class="gc-link text-xs">Ouvrir côté Cofrac</a>`
                     : '';
-                const visibilityBadge = document.is_private
-                    ? '<span class="inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold" style="background:#fee2e2;color:#991b1b;">Privé</span>'
-                    : '<span class="inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold" style="background:#dcfce7;color:#166534;">Public</span>';
+                const isInternal = document.audience ? document.audience === 'internal' : document.is_private;
+                const visibilityBadge = `<span class="inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold" style="${isInternal ? 'background:#fee2e2;color:#991b1b;' : 'background:#dcfce7;color:#166534;'}">${escapeHtml(document.visibility_label)}</span>`;
                 const actions = `
                     <div class="flex flex-wrap items-center gap-2">
                         ${document.can_update ? '<button type="button" class="gc-btn-soft px-3 py-1.5 text-xs" data-document-action="rename">Renommer</button>' : ''}
@@ -1797,10 +1808,20 @@
                         </div>
                         <div class="mt-3 flex flex-wrap items-center justify-between gap-3 pl-0 md:pl-[52px]">
                             <p class="truncate text-xs" style="color:var(--gc-text-soft);">${escapeHtml(file.name)} · ${Math.max(1, Math.round((file.size || 0) / 1024))} Ko</p>
+                            @if (config('crm.v2_enabled'))
+                            <label class="text-xs font-semibold">Qui peut consulter ?
+                                <select class="gc-input mt-1 text-sm" data-staged-document-audience="${index}">
+                                    <option value="internal">Privé · Interne uniquement</option>
+                                    <option value="shared">Public · Client et délégataire</option>
+                                    <option value="client">Client uniquement</option>
+                                </select>
+                            </label>
+                            @else
                             <label class="inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold" style="border-color:var(--gc-border);color:var(--gc-text);background:#ffffff;">
                                 <input type="checkbox" class="rounded border-slate-300" data-staged-document-private="${index}">
                                 Privé
                             </label>
+                            @endif
                         </div>
                     </div>
                 `;
@@ -1859,12 +1880,17 @@
                 for (let index = 0; index < context.stagedFiles.length; index++) {
                     const file = context.stagedFiles[index];
                     const nameInput = context.uploadList?.querySelector(`[data-staged-document-name="${index}"]`);
+                    const audienceInput = context.uploadList?.querySelector(`[data-staged-document-audience="${index}"]`);
                     const privateInput = context.uploadList?.querySelector(`[data-staged-document-private="${index}"]`);
                     const formData = new FormData();
 
                     formData.append('document', file);
                     formData.append('name', fixedName || nameInput?.value || file.name);
-                    formData.append('is_private', privateInput?.checked ? '1' : '0');
+                    if (audienceInput) {
+                        formData.append('audience', audienceInput.value);
+                    } else {
+                        formData.append('is_private', privateInput?.checked ? '1' : '0');
+                    }
 
                     const response = await fetch(appointment.documents_upload_url, {
                         method: 'POST',

@@ -15,6 +15,7 @@ use App\Models\LotAppointmentDocument;
 use App\Models\LotImportPreview;
 use App\Models\Service;
 use App\Services\CoffracAppointmentService;
+use App\Services\Crm\ContentAudience;
 use App\Services\Crm\DossierStatusCatalog;
 use App\Services\Crm\LotClientAssignment;
 use App\Services\Crm\LotClientTracking;
@@ -32,6 +33,7 @@ use App\Services\LotImportLocation;
 use App\Services\LotImportPreviewRowUpdateService;
 use App\Services\LotImportPreviewService;
 use App\Services\LotStatusService;
+use App\Services\LotSynthesis;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -383,16 +385,20 @@ class ManagerLotController extends Controller
                 ->values()
             : collect();
 
-        DB::transaction(function () use ($lot, $appointmentIds): void {
+        $synthesis = DB::transaction(function () use ($lot, $appointmentIds): ?array {
             if ($appointmentIds->isNotEmpty()) {
                 Appointment::query()
                     ->whereKey($appointmentIds->all())
                     ->delete();
             }
 
-            $lot->delete();
+            $current = Lot::query()->lockForUpdate()->findOrFail($lot->id);
+            $current->delete();
+
+            return $current->synthesis;
         });
 
+        app(LotSynthesis::class)->delete($synthesis);
         if (filled($originalFileDisk) && filled($originalFilePath)) {
             Storage::disk($originalFileDisk)->delete($originalFilePath);
         }
@@ -450,6 +456,7 @@ class ManagerLotController extends Controller
                 'max:100',
             ],
             'file' => ['required', 'file', 'max:5120', 'extensions:xlsx,csv,txt'],
+            'synthesis' => [Rule::excludeIf(! config('crm.v2_enabled')), 'nullable', ...LotSynthesis::RULES],
         ]);
         $delegataireName = $this->delegataireNameFromPayload($payload);
         $samplingPayload = $this->normalizedSamplingPayload($payload);
@@ -469,6 +476,7 @@ class ManagerLotController extends Controller
             receivedAt: $payload['received_at'] ?? null,
             comment: $payload['comment'] ?? null,
             delegataireId: isset($payload['delegataire_id']) ? (int) $payload['delegataire_id'] : null,
+            synthesis: $payload['synthesis'] ?? null,
         );
 
         return response()->json([
@@ -636,6 +644,7 @@ class ManagerLotController extends Controller
             ],
             'name' => ['nullable', 'string', 'max:255'],
             'is_private' => ['nullable', 'boolean'],
+            'audience' => [Rule::excludeIf(! config('crm.v2_enabled')), ...ContentAudience::rules()['audience']],
         ], [
             'document.required' => 'Ajoute un fichier avant de valider.',
             'document.file' => 'Le document envoyé est invalide.',
@@ -661,6 +670,8 @@ class ManagerLotController extends Controller
             ]);
         }
 
+        $audience = isset($payload['audience']) ? ContentAudience::flags($payload['audience']) : null;
+
         $document = LotAppointmentDocument::query()->create([
             'lot_appointment_id' => $lotAppointment->id,
             'appointment_id' => $lotAppointment->appointment_id,
@@ -671,7 +682,8 @@ class ManagerLotController extends Controller
             'path' => $path,
             'mime' => $file->getMimeType(),
             'size' => $file->getSize() ?: 0,
-            'is_private' => (bool) ($payload['is_private'] ?? false),
+            'is_private' => $audience ? ! $audience['client_visible'] : (bool) ($payload['is_private'] ?? false),
+            ...($audience ?? []),
             'status' => LotAppointmentDocument::STATUS_PENDING,
         ]);
 
@@ -1452,6 +1464,7 @@ class ManagerLotController extends Controller
             'comment' => $lot->comment,
             'source' => $lot->source,
             'original_filename' => $lot->original_filename,
+            'synthesis_name' => $lot->synthesis['name'] ?? null,
             'original_file_size' => $lot->original_file_size,
             'can_download_original_file' => filled($lot->original_file_disk) && filled($lot->original_file_path),
             'download_url' => route('manager.lots.download', $lot),
@@ -1857,6 +1870,11 @@ class ManagerLotController extends Controller
      */
     private function serializeLotAppointmentDocument(LotAppointmentDocument $document): array
     {
+        $audience = config('crm.v2_enabled') ? ContentAudience::key(
+            ! $document->is_private && (bool) $document->client_visible,
+            ! $document->is_private && (bool) $document->delegataire_visible,
+        ) : null;
+
         return [
             'id' => $document->id,
             'name' => $document->name,
@@ -1865,7 +1883,9 @@ class ManagerLotController extends Controller
             'size' => $document->size,
             'size_label' => $this->humanFileSize((int) $document->size),
             'is_private' => (bool) $document->is_private,
-            'visibility_label' => $document->is_private ? 'Privé' : 'Public',
+            'audience' => $audience,
+            'visibility_label' => $audience === 'shared' ? 'Public · Client et délégataire'
+                : ($audience ? ContentAudience::LABELS[$audience] : ($document->is_private ? 'Privé' : 'Public')),
             'status' => $document->status,
             'status_label' => $document->statusLabel(),
             'error_message' => $document->error_message,

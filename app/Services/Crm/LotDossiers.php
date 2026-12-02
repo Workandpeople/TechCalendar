@@ -33,14 +33,36 @@ final class LotDossiers
         });
     }
 
+    public static function canPrepare(LotAppointment $row, Lot $lot): bool
+    {
+        return $lot->supportsPhysicalProcessing()
+            && ! Lot::isArchivedStatus($lot->status)
+            && ! $row->excluded_from_lot_stats
+            && $row->appointment_id === null
+            && $row->processing_mode !== LotAppointment::PROCESSING_MODE_CONTACT
+            && $row->physical_satisfaction === null
+            && $row->contact_satisfaction === null
+            && $row->contact_processed_at === null
+            && (bool) ($row->service_id ?: $lot->service_id)
+            && in_array($row->status, [LotAppointment::STATUS_PENDING, LotAppointment::STATUS_NEEDS_REVIEW], true);
+    }
+
+    public function prepare(LotAppointment $row): DossierOperation
+    {
+        return $this->ensure($row, planning: true, prepare: true)
+            ?? throw ValidationException::withMessages([
+                'lot_appointment_id' => 'Cette ligne ne peut pas être ouverte comme fiche à planifier. Vérifie le type de lot, la prestation et l’état de la ligne.',
+            ]);
+    }
+
     /** Local, idempotent projection. Never books a visit or calls a source CRM. */
-    public function ensure(LotAppointment $row, bool $planning = false): ?DossierOperation
+    public function ensure(LotAppointment $row, bool $planning = false, bool $prepare = false): ?DossierOperation
     {
         if (! config('crm.v2_enabled')) {
             return null;
         }
 
-        return DB::transaction(function () use ($row, $planning): ?DossierOperation {
+        return DB::transaction(function () use ($row, $planning, $prepare): ?DossierOperation {
             $row = LotAppointment::query()->lockForUpdate()->findOrFail($row->id);
             $lot = Lot::query()->lockForUpdate()->findOrFail($row->lot_id);
             $appointment = $row->appointment_id ? Appointment::withTrashed()->find($row->appointment_id) : null;
@@ -59,6 +81,9 @@ final class LotDossiers
                 }
 
                 return DossierOperation::query()->findOrFail($row->dossier_operation_id);
+            }
+            if ($prepare && ! self::canPrepare($row, $lot)) {
+                return null;
             }
             $serviceId = $appointment?->service_id ?: ($row->service_id ?: $lot->service_id);
             if (! $serviceId || (! $planning && ! $appointment && $lot->type !== Lot::TYPE_FULL_CONTROL)) {

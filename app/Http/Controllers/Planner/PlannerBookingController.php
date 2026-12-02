@@ -26,6 +26,7 @@ use App\Services\Crm\DossierBooking;
 use App\Services\Crm\DossierLocation;
 use App\Services\Crm\DossierMapPreview;
 use App\Services\Crm\LotDossierStatus;
+use App\Services\Crm\LotDossiers;
 use App\Services\Crm\NativeAppointmentPlacement;
 use App\Services\ExternalAppointmentSourceRegistry;
 use App\Services\GlobalPlus\GlobalPlusApiException;
@@ -112,6 +113,8 @@ class PlannerBookingController extends Controller
             'externalAppointmentSources' => $externalAppointmentSources,
             'bookingConnectorsEnabled' => $bookingConnectorsEnabled,
             'initialMymarRdvId' => $request->integer('mymar_rdv_id') ?: null,
+            'initialLotAppointmentId' => config('crm.v2_enabled') && ! $isReplacementMode
+                ? ($request->integer('lot_appointment_id') ?: null) : null,
             'lotRequests' => $lotRequests,
             'lotQueueExplanations' => ! $isReplacementMode && $lotRequests->total() === 0
                 ? app(LotBookingQueue::class)->explainMissing(trim((string) $request->query('lot_q', ''))) : collect(),
@@ -1397,7 +1400,19 @@ class PlannerBookingController extends Controller
             return to_route('v2.dossiers.show', $operation->dossier_id);
         }
 
-        return view('planner.lot-dossier-preview', ['row' => $lotAppointment]);
+        return view('planner.lot-dossier-preview', [
+            'row' => $lotAppointment,
+            'canPrepare' => $request->user()->can('create', Dossier::class) && LotDossiers::canPrepare($lotAppointment, $lotAppointment->lot),
+        ]);
+    }
+
+    public function prepareLotDossier(LotAppointment $lotAppointment, LotDossiers $dossiers): RedirectResponse
+    {
+        abort_unless(config('crm.v2_enabled'), 404);
+        Gate::authorize('create', Dossier::class);
+        $operation = $dossiers->prepare($lotAppointment);
+
+        return to_route('v2.dossiers.show', $operation->dossier_id);
     }
 
     public function lotOverview(Lot $lot): View

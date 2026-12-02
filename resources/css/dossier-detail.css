@@ -1,6 +1,12 @@
 @layer components {
     .gc-dossier-dialog { position: fixed; inset: 0; margin: auto; width: min(920px, calc(100vw - 24px)); max-height: 92dvh; padding: 0; border: 1px solid #b9c8d9; border-radius: 1rem; background: white; color: var(--gc-text); }
     .gc-dossier-dialog[open] { display: flex; flex-direction: column; }
+    .gc-dossier-dialog.gc-booking-dossier-dialog { width: min(96rem, calc(100vw - 24px)); height: min(54rem, 92dvh); overflow: hidden; }
+    .gc-booking-dossier-dialog > header { flex-wrap: wrap; }
+    .gc-booking-dossier-dialog iframe { display: block; flex: 1 1 0; min-height: 0; width: 100%; border: 0; }
+    @media (max-width: 640px), (max-height: 520px) {
+        .gc-dossier-dialog.gc-booking-dossier-dialog { width: 100%; max-width: none; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+    }
     .gc-dossier-dialog.gc-address-dialog { width: min(560px, calc(100vw - 24px)); }
     .gc-dossier-dialog.gc-quick-reschedule { width: min(560px, calc(100vw - 24px)); }
     .gc-dossier-address-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; }
