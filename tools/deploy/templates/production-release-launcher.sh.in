@@ -11,6 +11,8 @@ APP=/var/www/cofrac2
 STATE=/var/lib/cofrac2-production
 PACKAGE=@PACKAGE@
 REV=@REVISION@
+RECOVERY_REV=''
+RECOVERY_DIR=''
 
 stop() { printf 'STOP : %s\n' "$1" >&2; exit 1; }
 [ "${EUID:-$(id -u)}" = 0 ] && [ "$(hostname -s)" = ns365601 ] && [ "$#" = 0 ] \
@@ -34,11 +36,35 @@ BASE=$(php8.4 -r '
     echo $r["revision"];
 ' "$STATE/RUNTIME-PREPARED.json")
 @BASE_SELECTION@
-[ "$(git_app rev-parse HEAD)" = "$BASE" ] || stop 'revision serveur differente : ne pas utiliser ce paquet.'
-[ -f "$STATE/INTERNAL-SITE-OPEN.json" ] || stop 'ce lancement attend la V2 deja ouverte.'
-for name in php-fpm queue reverb; do
-    systemctl is-active --quiet "cofrac2-$name.service" || stop "service V2 inactif : $name"
-done
+CURRENT=$(git_app rev-parse HEAD)
+if [ -n "$RECOVERY_REV" ]; then
+    FAILED="$STATE/$RECOVERY_DIR"
+    SITE=/etc/apache2/sites-available/cofrac2.geniuscontrole.com.conf
+    [ "$CURRENT" = "$RECOVERY_REV" ] && [ "$CURRENT" != "$BASE" ] && [ "$CURRENT" != "$REV" ] \
+        || stop 'revision interrompue differente : ne pas utiliser ce paquet de reprise.'
+    [ -d "$FAILED" ] && [ ! -L "$FAILED" ] && [ "$(stat -c %u:%a "$FAILED")" = 0:700 ] \
+        && [ -f "$FAILED/preflight.json" ] && [ ! -L "$FAILED/preflight.json" ] && [ ! -s "$FAILED/preflight.json" ] \
+        && [ ! -L "$FAILED/prepared.before.json" ] \
+        && cmp -s "$FAILED/prepared.before.json" "$STATE/RUNTIME-PREPARED.json" \
+        || stop 'etat du precontrole interrompu non confirme.'
+    for path in database-before.sql.gz php-fpm.before.conf build.before migrations.log caches.log; do
+        [ ! -e "$FAILED/$path" ] && [ ! -L "$FAILED/$path" ] || stop 'le lancement precedent a depasse le precontrole.'
+    done
+    [ ! -e "$STATE/INTERNAL-SITE-OPEN.json" ] && [ ! -L "$STATE/INTERNAL-SITE-OPEN.json" ] \
+        && [ ! -e /etc/apache2/conf-enabled/cofrac2-runtime-modules.conf ] \
+        && [ ! -L /etc/apache2/conf-enabled/cofrac2-runtime-modules.conf ] && [ ! -L "$SITE" ] \
+        && cmp -s "$SITE" "$APP/tools/deploy/apache-production-https.conf.example" \
+        || stop 'la V2 doit encore etre en maintenance statique.'
+    for name in php-fpm queue reverb report-exports; do
+        if systemctl is-active --quiet "cofrac2-$name.service"; then stop "service V2 encore actif : $name"; fi
+    done
+else
+    [ "$CURRENT" = "$BASE" ] || stop 'revision serveur differente : ne pas utiliser ce paquet.'
+    [ -f "$STATE/INTERNAL-SITE-OPEN.json" ] || stop 'ce lancement attend la V2 deja ouverte.'
+    for name in php-fpm queue reverb; do
+        systemctl is-active --quiet "cofrac2-$name.service" || stop "service V2 inactif : $name"
+    done
+fi
 
 CHECK=$(mktemp -d "$STATE/release-preflight-XXXXXXXX")
 phase=preflight
@@ -75,7 +101,11 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-printf 'Controles avant maintenance ; Cofrac2 reste ouvert. Diagnostic prive : %s\n' "$CHECK"
+if [ -n "$RECOVERY_REV" ]; then
+    printf 'Verification de la reprise ; V2 deja en maintenance. Diagnostic prive : %s\n' "$CHECK"
+else
+    printf 'Controles avant maintenance ; Cofrac2 reste ouvert. Diagnostic prive : %s\n' "$CHECK"
+fi
 [ -d "$SOURCE" ] && [ ! -L "$SOURCE" ] && [ "$(realpath "$SOURCE")" = "$SOURCE" ] \
     || stop 'paquet transfere absent ou indirect.'
 mkdir -m 0700 "$CHECK/bundle"
@@ -88,6 +118,7 @@ find "$CHECK/bundle" -type f -exec chmod 0600 {} +
 git_app fetch origin v2
 git_app merge-base --is-ancestor "$REV" origin/v2 || stop 'revision non presente sur origin/v2.'
 git_app merge-base --is-ancestor "$BASE" "$REV" || stop 'revision non descendante.'
+git_app merge-base --is-ancestor "$CURRENT" "$REV" || stop 'revision courante non descendante.'
 git_app diff --quiet "$BASE" "$REV" -- composer.json composer.lock \
     || stop 'dependances PHP modifiees : aucun Composer ne sera lance.'
 git_app diff --name-only "$BASE" "$REV" > "$CHECK/changed-files.txt"
@@ -115,7 +146,7 @@ rm -f -- "$CHECK/mysql.cnf"
 php8.4 -r '
     $p=json_decode(file_get_contents($argv[1]),true,32,JSON_THROW_ON_ERROR);
     $pending=$p["pending_migrations"]??null;
-    if (!is_array($pending) || array_diff($pending,["2026_11_09_200000_create_technician_incidents_table","2026_11_10_120000_add_mymar_technician_incidents","2026_11_16_120000_add_booking_recalls_to_dossier_operations","2026_11_17_230000_add_global_plus_change_review_to_appointments","2026_11_18_090000_expand_appointment_address_length","2026_11_27_100000_create_lot_appointment_activities_table","2026_12_01_090000_add_lot_client_tracking","2026_12_01_090100_add_global_plus_export_to_dossier_operations","2026_12_02_100000_add_global_plus_catalog_mappings","2026_12_02_130000_create_portal_dossier_processing_table"])!==[]) {
+    if (!is_array($pending) || array_diff($pending,["2026_10_25_110000_add_reversible_dossier_deletion","2026_10_25_120000_add_automatic_capcee_reports","2026_10_26_100000_activate_existing_mail_templates","2026_10_26_110000_add_dossier_inspection_geocode","2026_10_28_140000_add_appointment_planning_window_index","2026_10_28_200000_create_appointment_mail_deliveries_table","2026_10_29_150000_add_portal_notification_preferences_to_users","2026_11_05_130000_add_organisation_report_download_naming","2026_11_06_120000_create_lot_report_exports_table","2026_11_09_200000_create_technician_incidents_table","2026_11_10_120000_add_mymar_technician_incidents","2026_11_16_120000_add_booking_recalls_to_dossier_operations","2026_11_17_230000_add_global_plus_change_review_to_appointments","2026_11_18_090000_expand_appointment_address_length","2026_11_27_100000_create_lot_appointment_activities_table","2026_12_01_090000_add_lot_client_tracking","2026_12_01_090100_add_global_plus_export_to_dossier_operations","2026_12_02_100000_add_global_plus_catalog_mappings","2026_12_02_130000_create_portal_dossier_processing_table","2026_12_02_170000_add_synthesis_to_lots"])!==[]) {
         fwrite(STDERR,"STOP : migrations en attente hors du schema applicatif approuve. Aucune maintenance demandee.\n");
         exit(1);
     }
@@ -128,13 +159,15 @@ php8.4 -l "$CHECK/runtime-check.php" > "$CHECK/runtime-syntax.log"
 runuser -u cofrac2-app -- env -i PATH="$PATH" HOME=/var/lib/cofrac2-app \
     USER=cofrac2-app LOGNAME=cofrac2-app php8.4 -d memory_limit=768M \
     -- --check < "$CHECK/runtime-check.php" > "$CHECK/application.json"
-for domain in cofrac.geniuscontrole.com cofrac2.geniuscontrole.com; do
-    for route in /login /up; do
-        code=$(curl --noproxy '*' --fail --silent --show-error --max-time 30 \
-            --resolve "$domain:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$domain$route")
-        [ "$code" = 200 ] || stop 'un des deux domaines ne repond pas deja en HTTPS 200 ; aucune maintenance demandee.'
+if [ -z "$RECOVERY_REV" ]; then
+    for domain in cofrac.geniuscontrole.com cofrac2.geniuscontrole.com; do
+        for route in /login /up; do
+            code=$(curl --noproxy '*' --fail --silent --show-error --max-time 30 \
+                --resolve "$domain:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$domain$route")
+            [ "$code" = 200 ] || stop 'un des deux domaines ne repond pas deja en HTTPS 200 ; aucune maintenance demandee.'
+        done
     done
-done
+fi
 
 # Confirm the new public reference using the runtime account, before closing V2.
 printf 'Verification HTTPS du referentiel des communes (donnees publiques uniquement)...\n'
@@ -181,9 +214,14 @@ PHP
 
 # Run maintenance with the currently installed templates, before changing code.
 phase=maintenance
-printf 'Controles OK. Courte maintenance V2, sauvegarde et mise a jour.\n'
-bash "$APP/tools/deploy/configure-production-runtime.sh" --maintenance --reload-shared-apache
+if [ -z "$RECOVERY_REV" ]; then
+    printf 'Controles OK. Courte maintenance V2, sauvegarde et mise a jour.\n'
+    bash "$APP/tools/deploy/configure-production-runtime.sh" --maintenance --reload-shared-apache
+else
+    printf 'Reprise validee. Sauvegarde et migration ciblee avant reouverture.\n'
+fi
 closed_by_launcher=1
+[ "$(git_app rev-parse HEAD)" = "$CURRENT" ] && [ -z "$(git_app status --porcelain)" ] || stop 'checkout modifie pendant les controles.'
 git_app merge --ff-only "$REV"
 [ "$(git_app rev-parse HEAD)" = "$REV" ] || stop 'revision apres mise a jour inattendue.'
 bash "$APP/tools/deploy/update-production-release.sh" --apply "$CHECK/bundle" "$SHA"

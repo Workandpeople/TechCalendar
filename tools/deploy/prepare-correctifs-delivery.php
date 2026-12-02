@@ -30,13 +30,20 @@ function deliveryRun(array $arguments, ?string $directory = null, ?string $outpu
 }
 try {
     if (PHP_SAPI !== 'cli' || $argc < 2 || trim(deliveryRun(['git', 'branch', '--show-current'])) !== 'v2') {
-        throw new RuntimeException('Usage : php tools/deploy/prepare-correctifs-delivery.php BASE_REVISION [AUTRES_BASES...] [--application-only] sur v2.');
+        throw new RuntimeException('Usage : php tools/deploy/prepare-correctifs-delivery.php BASE_REVISION [AUTRES_BASES...] [--resume=REVISION:DOSSIER_DIAGNOSTIC] [--application-only] sur v2.');
     }
     $revision = trim(deliveryRun(['git', 'rev-parse', 'HEAD']));
     $arguments = array_slice($argv, 1);
     $applicationOnly = end($arguments) === '--application-only';
     if ($applicationOnly) {
         array_pop($arguments);
+    }
+    $recovery = null;
+    if (str_starts_with((string) end($arguments), '--resume=')) {
+        if (! $applicationOnly || count($arguments) !== 2
+            || ! preg_match('/^--resume=([a-f0-9]{40}):(release-[0-9]{8}T[0-9]{6}Z-[a-zA-Z0-9]+)$/D', array_pop($arguments), $recovery)) {
+            throw new RuntimeException('La reprise applicative exige une seule base, une revision et un diagnostic de production explicites.');
+        }
     }
     $bases = array_values(array_unique($arguments));
     if ($bases === []) {
@@ -49,6 +56,13 @@ try {
         deliveryRun(['git', 'merge-base', '--is-ancestor', $base, $revision]);
         deliveryRun(['git', 'diff', '--quiet', $base, $revision, '--', 'composer.json', 'composer.lock']);
     }
+    if ($recovery !== null) {
+        if (in_array($recovery[1], [$bases[0], $revision], true)) {
+            throw new RuntimeException('La revision interrompue doit etre distincte de la base et de la cible.');
+        }
+        deliveryRun(['git', 'merge-base', '--is-ancestor', $bases[0], $recovery[1]]);
+        deliveryRun(['git', 'merge-base', '--is-ancestor', $recovery[1], $revision]);
+    }
     $out = rtrim(getenv('HOME'), '/').'/Downloads/'.($applicationOnly ? 'cofrac2-application-update-' : 'cofrac2-correctifs-mymar-').bin2hex(random_bytes(5));
     $work = sys_get_temp_dir().'/cofrac-correctifs-build-'.bin2hex(random_bytes(8));
     if (! mkdir($out, 0700) || ! mkdir($work, 0700)) {
@@ -59,6 +73,7 @@ try {
     deliveryRun(['tar', '-xf', $work.'/source.tar', '-C', $work.'/source']);
     $source = $work.'/source';
     require $source.'/tools/deploy/lib/ProductionAssetUpdate.php';
+    deliveryRun(['bash', $source.'/tools/deploy/tests/check-production-release-scope.sh']);
     deliveryRun(['npm', 'ci', '--ignore-scripts', '--include=dev'], $source, $out.'-build.log');
     deliveryRun(['npm', 'run', 'build'], $source, $out.'-build.log');
     $cases = 'case "$BASE" in'."\n";
@@ -110,10 +125,17 @@ CASE;
         }
         $launcher = str_replace('Correctifs deja installes et preparation MYMAR desactivee verifiee.', 'Correctif applicatif deja installe ; integration MYMAR inchangee.', $launcher);
     }
+    if ($recovery !== null) {
+        $launcher = str_replace(["RECOVERY_REV=''", "RECOVERY_DIR=''"], ["RECOVERY_REV='{$recovery[1]}'", "RECOVERY_DIR='{$recovery[2]}'"], $launcher, $count);
+        if ($count !== 2) {
+            throw new RuntimeException('Parametres de reprise non appliques.');
+        }
+    }
     file_put_contents($out.'/deploy.sh', $launcher);
     deliveryRun(['bash', '-n', $out.'/deploy.sh']);
     file_put_contents($out.'/revision.txt', $revision."\n");
     file_put_contents($out.'/README.txt', ($applicationOnly ? "Correctif applicatif uniquement ; integration MYMAR inchangee.\n" : "Correctifs applicatifs + preparation MYMAR DESACTIVEE.\n")
+        .($recovery !== null ? "Reprise epinglee, uniquement si le precontrole precedent a interrompu la V2 avant sauvegarde et migrations.\n" : '')
         ."Controles avant maintenance, sauvegarde V2, mise a jour ciblee, reouverture des deux domaines.\n"
         ."Migration ciblee des signalements si absente et reprise idempotente de leurs preuves existantes.\n"
         ."Aucun import de source, seeder, Node/Composer, message de test ou activation MYMAR.\n"

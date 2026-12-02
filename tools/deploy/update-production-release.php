@@ -90,7 +90,8 @@ try {
         '2026_11_17_230000_add_global_plus_change_review_to_appointments',
         '2026_11_18_090000_expand_appointment_address_length', '2026_11_27_100000_create_lot_appointment_activities_table',
         '2026_12_01_090000_add_lot_client_tracking', '2026_12_01_090100_add_global_plus_export_to_dossier_operations',
-        '2026_12_02_100000_add_global_plus_catalog_mappings', '2026_12_02_130000_create_portal_dossier_processing_table'];
+        '2026_12_02_100000_add_global_plus_catalog_mappings', '2026_12_02_130000_create_portal_dossier_processing_table',
+        '2026_12_02_170000_add_synthesis_to_lots'];
     if (array_diff($pending, $allowed) !== [] || array_diff($applied, [...$expected, ...$optional]) !== []) {
         throw new RuntimeException('Migrations appliquees ou en attente non reconnues. Aucun schema modifie.');
     }

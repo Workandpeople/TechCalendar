@@ -29,6 +29,14 @@ database/seeders/CoffracServiceAliasSeeder.php
 tools/deploy/update-production-release.sh
 FILES
 bash "$HERE/update-production-release.sh" --check-scope "$WORK/allowed"
+identifier='[0-9]{4}_[0-9]{2}_[0-9]{2}_[0-9]{6}_[a-z0-9_]+'
+sed -n '/^for migration in /,/; do$/p' "$HERE/update-production-release.sh" | grep -Eo "$identifier" | sort > "$WORK/migrations"
+sed -n '/^    \$allowed = /,/];$/p' "$HERE/update-production-release.php" | grep -Eo "$identifier" | sort > "$WORK/database-guard"
+sed -n '/array_diff(\$pending,/p' "$HERE/templates/production-release-launcher.sh.in" | grep -Eo "$identifier" | sort > "$WORK/launcher-guard"
+cmp "$WORK/migrations" "$WORK/database-guard"
+cmp "$WORK/migrations" "$WORK/launcher-guard"
+sed -E 's#^#database/migrations/#;s/$/.php/' "$WORK/migrations" > "$WORK/migration-paths"
+bash "$HERE/update-production-release.sh" --check-scope "$WORK/migration-paths"
 for file in config/database.php composer.json composer.lock node_modules/quill/quill.js database/seeders/UnapprovedSeeder.php database/migrations/2026_10_29_160000_unapproved.php public/unapproved.php .env; do
     printf '%s\n' "$file" > "$WORK/refused"
     if bash "$HERE/update-production-release.sh" --check-scope "$WORK/refused" > "$WORK/output" 2>&1; then
