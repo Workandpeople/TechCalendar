@@ -155,7 +155,7 @@ final class LinkedLotBooking
         }
         $street = $this->streetKey($row->address ?? '', $row);
         if ($street === '' || ! preg_match('/[a-z]/', $street)
-            || ($this->usesCityLocation($row, $appointment) && ! preg_match('/\b[0-9]+[a-z]?\b/', $street))
+            || ($this->usesCityLocation($row, $appointment) && ! $this->hasAddressIdentifier($street, $row))
             || DossierLocation::point($row->latitude, $row->longitude) === null
             || LotImportLocation::planningMetadata($row)['location_precision'] === 'unverified') {
             return false;
@@ -167,6 +167,18 @@ final class LinkedLotBooking
         return DossierLocation::point($appointment->latitude, $appointment->longitude) !== null
             && ($appointment->external_payload['location_precision'] ?? null) !== 'unverified'
             && $this->streetKey($appointment->address ?? '', $row) === $street;
+    }
+
+    private function hasAddressIdentifier(string $street, LotAppointment $row): bool
+    {
+        if (preg_match('/^lieu dit(?: |$)/', $street)) {
+            $name = trim(substr($street, strlen('lieu dit')));
+
+            return preg_match('/[a-z]/', $name)
+                && ! in_array($name, ['inconnu', 'non renseigne', $this->normalized($row->city ?? '')], true);
+        }
+
+        return (bool) preg_match('/\b[0-9]+[a-z]?\b/', $street);
     }
 
     private function address(LotAppointment $row): string
@@ -187,7 +199,11 @@ final class LinkedLotBooking
             $street = substr($street, 0, -strlen($locality) - 1);
         }
 
-        return in_array($street, [$city, $row->postal_code, $locality], true) ? '' : $street;
+        if (in_array($street, [$city, $row->postal_code, $locality], true)) {
+            return '';
+        }
+
+        return preg_replace('/^(?:lieu ?dit|l ?d)(?= |$)/', 'lieu dit', $street) ?? $street;
     }
 
     private function siteKey(LotAppointment $row): string

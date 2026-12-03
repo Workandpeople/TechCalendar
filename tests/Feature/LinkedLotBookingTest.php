@@ -84,9 +84,10 @@ it('groups adjacent numbered surnames without overwriting their imported names',
         ->and(Appointment::count())->toBe(2);
 });
 
-it('allows an identical numbered street address to be grouped when only the commune was geocoded', function () {
+it('allows an identical numbered street or named hamlet to be grouped when only the commune was geocoded', function (string $address, ?string $neighborAddress) {
     foreach ([$this->first, $this->second] as $index => $row) {
         $surname = 'Laurent '.($index + 1);
+        $row->address = $index === 0 ? $address : ($neighborAddress ?? $address);
         $row->update(['customer_first_name' => 'Camille', 'customer_last_name' => $surname, 'customer_name' => 'Camille '.$surname,
             'raw_payload' => ['location_review' => LotImportLocation::review('city', $row->getAttributes(), $this->actor->id)]]);
     }
@@ -110,7 +111,10 @@ it('allows an identical numbered street address to be grouped when only the comm
     ($this->confirmPair)($next['token'])->assertOk();
     expect($second->fresh()->starts_at->equalTo($first->fresh()->starts_at))->toBeTrue()
         ->and(Appointment::count())->toBe(2);
-});
+})->with([
+    'numbered street' => ['12 rue Test', null],
+    'named hamlet' => ['LIEU DIT LES CHARMES, 75012 Paris', 'LD Les Charmes'],
+]);
 
 it('offers to place an unbooked neighbor when replacing its paired appointment', function (bool $viaCalendar) {
     ($this->place)()->assertCreated()->assertJsonPath('linked_lot_offer.move', false);
@@ -134,14 +138,19 @@ it('offers to place an unbooked neighbor when replacing its paired appointment',
     expect($this->second->fresh()->appointment->starts_at->equalTo($first->fresh()->starts_at))->toBeTrue();
 })->with(['quick replacement' => [false], 'calendar replacement' => [true]]);
 
-it('does not group two rows that share only a town or an approximate position', function (bool $sameTownOnly) {
-    $this->first->address = $sameTownOnly ? '75012 Paris' : '12 rue Test';
-    $this->second->address = $sameTownOnly ? '75012 Paris' : '14 rue Test';
+it('does not group two rows that share only a town or an approximate position', function (string $firstAddress, string $secondAddress) {
+    $this->first->address = $firstAddress;
+    $this->second->address = $secondAddress;
     foreach ([$this->first, $this->second] as $row) {
         $row->update(['raw_payload' => ['location_review' => LotImportLocation::review('city', $row->getAttributes(), $this->actor->id)]]);
     }
     ($this->place)()->assertCreated()->assertJsonPath('linked_lot_offer', null);
-})->with([true, false]);
+})->with([
+    'town only' => ['75012 Paris', '75012 Paris'],
+    'different streets' => ['12 rue Test', '14 rue Test'],
+    'unnamed hamlet' => ['Lieu-dit', 'Lieu-dit'],
+    'different hamlets' => ['Lieu-dit Les Charmes', 'Lieu-dit Les Saules'],
+]);
 
 it('still rejects overlap with a third visit at a different location after offering a pair', function () {
     $token = ($this->place)()->assertCreated()->json('linked_lot_offer.token');
