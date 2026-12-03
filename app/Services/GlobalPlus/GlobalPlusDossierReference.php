@@ -31,7 +31,7 @@ final class GlobalPlusDossierReference
         }
         DB::transaction(function () use ($operation, $number, $demandId, $authorId): void {
             $dossier = $operation->dossier()->lockForUpdate()->first();
-            if (! $dossier || $dossier->comments()->where('changed_fields->global_plus_demand_id', $demandId)->exists()) {
+            if (! $dossier || $dossier->trashed() || $dossier->comments()->where('changed_fields->global_plus_demand_id', $demandId)->exists()) {
                 return;
             }
             $dossier->activities()->create(['author_id' => $authorId, 'kind' => 'comment',

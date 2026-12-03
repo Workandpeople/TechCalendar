@@ -24,17 +24,17 @@ final class DossierMailDelivery
 
     public function deliver(int $activityId, callable $send): ?SentMessage
     {
-        $claimed = DB::transaction(function () use ($activityId): bool {
+        $claimed = DB::transaction(function () use ($activityId): ?DossierActivity {
             $activity = DossierActivity::query()->whereIn('kind', self::KINDS)->lockForUpdate()->find($activityId);
             $fields = $activity?->changed_fields ?? [];
             if (! $activity || ($fields['delivery_status'] ?? null) !== 'queued') {
-                return false;
+                return null;
             }
             $fields['delivery_status'] = 'sending';
             $fields['started_at'] = now()->toIso8601String();
             $activity->forceFill(['changed_fields' => $fields])->save();
 
-            return true;
+            return $activity;
         });
         // A retry or a duplicate queue reservation must never submit the same email twice.
         if (! $claimed) {
@@ -45,6 +45,11 @@ final class DossierMailDelivery
             if (! config('mail.delivery_enabled') || config('simulation.enabled') || app()->environment('demo')
                 || in_array(config('mail.default'), ['log', 'array'], true)) {
                 $this->finish($activityId, 'blocked', 'delivery_disabled');
+
+                return null;
+            }
+            if (isset($claimed->changed_fields['appointment_confirmation']) && ! app(AppointmentConfirmation::class)->stillCurrent($claimed)) {
+                $this->finish($activityId, 'blocked', 'appointment_superseded');
 
                 return null;
             }
@@ -119,7 +124,9 @@ final class DossierMailDelivery
             'sent' => 'Accepté par le serveur mail. La réception et la lecture ne sont pas confirmées.',
             'failed' => ($fields['failure_reason'] ?? '') === 'queue_failed' ? 'La demande n’a pas pu être transmise au service d’envoi.' : 'Le serveur mail a refusé l’envoi.',
             'unknown' => 'Le résultat ne peut pas être confirmé. Vérifiez avant de renvoyer pour éviter un doublon.',
-            'blocked' => 'L’envoi a été empêché par la configuration ou un contrôle de sécurité.',
+            'blocked' => ($fields['failure_reason'] ?? '') === 'appointment_superseded'
+                ? 'Confirmation non envoyée : le rendez-vous, le destinataire ou le modèle n’est plus à jour.'
+                : 'L’envoi a été empêché par la configuration ou un contrôle de sécurité.',
             'simulated' => 'Aucun email réel n’a été envoyé.',
             default => 'Cette demande précède le suivi des résultats. Son envoi ne peut pas être vérifié ici.',
         };

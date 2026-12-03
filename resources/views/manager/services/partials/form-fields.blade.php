@@ -19,7 +19,18 @@
     <input id="{{ $prefix }}_name" name="name" type="text" class="gc-input" maxlength="190" required />
 </div>
 
-@unless(config('crm.v2_enabled'))
+@if(config('crm.v2_enabled'))
+<div>
+    <label class="gc-label" for="{{ $prefix }}_booking_confirmation_template_id">Modèle de confirmation RDV</label>
+    <select id="{{ $prefix }}_booking_confirmation_template_id" name="booking_confirmation_template_id" class="gc-input">
+        <option value="">Aucun envoi automatique</option>
+        @foreach ($bookingConfirmationTemplates as $template)
+            <option value="{{ $template->id }}" @selected((string) old('booking_confirmation_template_id') === (string) $template->id)>{{ $template->name }}</option>
+        @endforeach
+    </select>
+    <p class="mt-1 text-xs" style="color:var(--gc-text-soft);">Envoi au bénéficiaire au placement d’un RDV, puis si le créneau ou le technicien change. Le modèle doit rester actif.</p>
+</div>
+@else
 <div>
     <label class="gc-label" for="{{ $prefix }}_external_aliases">Alias Cofrac</label>
     <textarea
@@ -31,4 +42,4 @@
     <p class="mt-1 text-xs" style="color:var(--gc-text-soft);">Ces alias permettent de relier automatiquement les prestations reçues depuis Cofrac à cette prestation interne.</p>
 </div>
 
-@endunless
+@endif

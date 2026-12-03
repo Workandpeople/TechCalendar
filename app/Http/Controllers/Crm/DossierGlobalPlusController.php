@@ -96,6 +96,11 @@ final class DossierGlobalPlusController extends Controller
         });
     }
 
+    public function recoverReference(Request $request, Dossier $dossier, DossierOperation $operation): JsonResponse
+    {
+        return $this->respond($dossier, $operation, fn ($row) => $this->exports->recoverReference($operation, $row, $request->user()));
+    }
+
     private function respond(Dossier $dossier, DossierOperation $operation, Closure $action, int $status = 200): JsonResponse
     {
         Gate::authorize('update', $dossier);

@@ -133,6 +133,9 @@ final class DossierAppointmentRescheduler
             $dossier->refresh();
             app(DossierWorkflow::class)->changeStatus($actor, $dossier, $operation,
                 ['version' => $dossier->version, 'status' => 'awaiting_visit']);
+            if ($appointment->wasRecentlyCreated) {
+                app(AppointmentConfirmation::class)->schedule($appointment, $actor);
+            }
             $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'appointment_rescheduled',
                 'body' => 'RDV #'.$appointment->id.' replacé le '.$start->format('d/m/Y H:i').' (replacement rapide).',
                 'client_visible' => false, 'delegataire_visible' => false,

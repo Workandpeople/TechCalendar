@@ -347,9 +347,8 @@ class GlobalPlusAppointmentService
             'global_plus_synced_at' => $now,
             'global_plus_error_message' => null,
         ]);
-        if (config('crm.v2_enabled') && $receipt['reference']) {
-            GlobalPlusDossierReference::record($lotAppointment->appointment?->dossierOperation ?? $lotAppointment->crmOperation,
-                $receipt['reference'], $demandId, $actor?->id);
+        if (config('crm.v2_enabled') && ($operation = $lotAppointment->appointment?->dossierOperation ?? $lotAppointment->crmOperation)) {
+            GlobalPlusDossierReference::record($operation, $receipt['reference'] ?? $this->client->demandNumber($demandId), $demandId, $actor?->id);
         }
         Log::channel('global_plus')->info('Global+ : dossier créé, affectation en attente.', [
             'workflow_id' => data_get($lotAppointment->global_plus_payload, 'workflow.id'),
@@ -404,6 +403,10 @@ class GlobalPlusAppointmentService
             $patchAcceptedAt = now()->toIso8601String();
             $stage = 'verify_assignment';
             $remote = $this->resolveIntervention($lotAppointment, $diagnostic, 'verification');
+            if (config('crm.v2_enabled') && ($number = GlobalPlusDossierReference::extract($remote))) {
+                GlobalPlusDossierReference::record($lotAppointment->appointment?->dossierOperation ?? $lotAppointment->crmOperation,
+                    $number, (string) $lotAppointment->global_plus_demand_id, data_get($lotAppointment->global_plus_payload, 'actor_id'));
+            }
             $diagnostic['verification'] = [
                 'demand_matches' => true,
                 'controller_matches' => array_key_exists('idControleur', $remote) ? (string) $remote['idControleur'] === (string) $controllerId : null,
@@ -494,7 +497,8 @@ class GlobalPlusAppointmentService
             && (blank($item['idDemande'] ?? null) || (string) $item['idDemande'] === $demandId));
     }
 
-    public function patchAndVerify(LotAppointment $projection, string $interventionId, int $controllerId): bool
+    /** @return array{confirmed:bool,reference:?string} */
+    public function patchAndVerify(LotAppointment $projection, string $interventionId, int $controllerId): array
     {
         $startsAt = $projection->appointment?->starts_at?->format('Y-m-d\TH:i:s');
         $endsAt = $projection->appointment?->ends_at?->format('Y-m-d\TH:i:s');
@@ -519,7 +523,7 @@ class GlobalPlusAppointmentService
             throw new GlobalPlusAssignmentPendingException('Global+ n’a pas confirmé le technicien et les horaires sélectionnés.');
         }
 
-        return ! in_array(null, $matches, true);
+        return ['confirmed' => ! in_array(null, $matches, true), 'reference' => GlobalPlusDossierReference::extract($remote)];
     }
 
     private function interventionCandidates(array $items, string $demandId, array &$diagnostic, string $source): array

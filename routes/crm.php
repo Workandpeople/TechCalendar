@@ -57,6 +57,7 @@ Route::prefix('v2')->name('v2.')->middleware(['auth', EnsureCrmV2Enabled::class,
         Route::post('/', [DossierGlobalPlusController::class, 'store'])->middleware('throttle:'.DossierGlobalPlusLimit::SEND)->name('store');
         Route::put('/documents', [DossierGlobalPlusController::class, 'documents'])->middleware('throttle:'.DossierGlobalPlusLimit::DOCUMENTS)->name('documents');
         Route::post('/numero', [DossierGlobalPlusController::class, 'reference'])->middleware('throttle:'.DossierGlobalPlusLimit::NUMBER)->name('reference');
+        Route::post('/numero/rechercher', [DossierGlobalPlusController::class, 'recoverReference'])->middleware('throttle:'.DossierGlobalPlusLimit::NUMBER)->name('reference.recover');
     });
     Route::get('/dossiers/{dossier}/prestations/{operation}/replacement-rapide', [DossierAppointmentRescheduleController::class, 'show'])
         ->middleware('throttle:60,1')->name('dossiers.appointments.reschedule');

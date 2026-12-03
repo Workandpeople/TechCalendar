@@ -6,13 +6,14 @@ use App\Casts\CofracLabel;
 use App\Support\CofracText;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['type', 'name', 'average_duration_minutes'])]
+#[Fillable(['type', 'name', 'average_duration_minutes', 'booking_confirmation_template_id'])]
 class Service extends Model
 {
-    protected $hidden = ['global_plus_mapping'];
+    protected $hidden = ['global_plus_mapping', 'booking_confirmation_template_id'];
 
     public const TYPE_COFFRAC = 'COFFRAC';
 
@@ -41,6 +42,11 @@ class Service extends Model
     public function technicians(): BelongsToMany
     {
         return $this->belongsToMany(User::class)->withTimestamps();
+    }
+
+    public function bookingConfirmationTemplate(): BelongsTo
+    {
+        return $this->belongsTo(MailTemplate::class);
     }
 
     public function getDisplayTypeAttribute(): string

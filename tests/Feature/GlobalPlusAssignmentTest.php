@@ -99,6 +99,7 @@ beforeEach(function () {
     $this->versions = [['versionFormulaireId' => 3310, 'id' => 31, 'libelle' => 'BAR EN 101', 'actif' => true]];
     $this->forbiddenPath = null;
     $this->demandResponse = Http::response('"5637"');
+    $this->demandDetails = Http::response(['id' => 5637]);
     Http::fake(fn ($request) => $this->forbiddenPath !== null && str_ends_with($request->url(), $this->forbiddenPath) ? Http::response('', 403) : match ($request->url()) {
         'https://global-plus.test/api/Auth/token' => Http::response(['token' => 'fake-token']),
         'https://global-plus.test/api/Client/Liste' => Http::response($this->clients),
@@ -106,6 +107,7 @@ beforeEach(function () {
         'https://global-plus.test/api/Auth/Controllers' => Http::response([['id' => 2198, 'email' => 'tech@example.test', 'etat' => true]]),
         'https://global-plus.test/api/VersionFormulaire/GetVersionFormulaires/true' => Http::response($this->versions),
         'https://global-plus.test/api/Demande' => $this->demandResponse,
+        'https://global-plus.test/api/Demande/5637' => $this->demandDetails,
         'https://global-plus.test/api/Intervention/ByDemande/5637' => $this->verificationForbidden && ++$this->remoteReadCount > 1 ? Http::response([], 403) : Http::response($this->interventionList === 'default' ? [$this->remote] : $this->interventionList, $this->interventionListStatus),
         'https://global-plus.test/api/Intervention/Patch/8123' => Http::response(null, 204),
         'https://global-plus.test/api/Demande/changeDemandFiles/5637' => Http::response(['result' => true]),
@@ -116,10 +118,10 @@ beforeEach(function () {
 
 afterEach(function () {
     Http::assertNotSent(fn ($request) => $request->method() === 'GET'
-        && (str_contains($request->url(), 'ListInterventions') || preg_match('#/api/(?:Demande|Intervention)/\d+(?:$|\?)#', $request->url())));
+        && (str_contains($request->url(), 'ListInterventions') || preg_match('#/api/Intervention/\d+(?:$|\?)#', $request->url())));
 });
 
-it('queues a native CRM export without creating a lot and records the actual Global Plus reference privately', function () {
+it('queues a native CRM export without creating a lot and reads the public dossier number privately', function (bool $demandReadable) {
     config(['crm.v2_enabled' => true]);
     Bus::fake([ExportDossierToGlobalPlus::class]);
     $appointment = $this->row->appointment;
@@ -128,7 +130,12 @@ it('queues a native CRM export without creating a lot and records the actual Glo
     $operation = $dossier->operations()->create(['service_id' => $appointment->service_id]);
     $appointment->forceFill(['dossier_operation_id' => $operation->id, 'status' => Appointment::STATUS_SCHEDULED])->save();
     $this->row->update(['appointment_id' => null]);
-    $this->remote['numeroIntervention'] = '1035-00017';
+    $this->demandDetails = $demandReadable
+        ? Http::response(['id' => 5637, 'numero' => '1035-00017', 'interventions' => [['id' => 8123, 'number' => '1035-00042']]])
+        : Http::response([], 403);
+    if (! $demandReadable) {
+        $this->remote['numeroIntervention'] = '1035-00017';
+    }
     $route = fn (string $action) => route('v2.dossiers.global-plus.'.$action, [$dossier, $operation]);
     $this->get(route('v2.dossiers.show', $dossier))->assertOk()->assertSee('data-dossier-global-plus', false);
     $this->getJson($route('references'))->assertOk()->assertJsonPath('suggested_controller_id', 2198);
@@ -142,7 +149,48 @@ it('queues a native CRM export without creating a lot and records the actual Glo
     expect($comment->body)->toContain('1035-00017')->and($comment->client_visible)->toBeFalse()
         ->and($comment->delegataire_visible)->toBeFalse()->and(Lot::count())->toBe(1)->and(LotAppointment::count())->toBe(1);
     expect(Http::recorded(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')))->toHaveCount(1);
+    expect(Http::recorded(fn ($request) => $request->method() === 'GET' && str_ends_with($request->url(), '/Demande/5637')))->toHaveCount(1);
+})->with([true, false]);
+
+it('records the public number on a placed lot even when ByDemande has only technical fields', function () {
+    config(['crm.v2_enabled' => true]);
+    $dossier = Dossier::create(['reference' => 'LOT-GLOBAL-NUMERO', 'last_name' => 'Exemple', 'address' => 'Rue Test', 'city' => 'Paris']);
+    $operation = $dossier->operations()->create(['service_id' => $this->row->service_id]);
+    $this->row->appointment->forceFill(['dossier_operation_id' => $operation->id])->save();
+    $this->interventionList = [['id' => 8123, 'idTypeIntervention' => 3310, 'etat' => 'En cours', 'externalReference' => null]];
+    $this->demandDetails = Http::response(['id' => 5637, 'numero' => '1035-00017']);
+
+    ($this->submitAndRun)('manager.lots.appointments.global-plus.store', $this->payload)
+        ->assertOk()->assertJsonPath('appointment.global_plus_status', 'appointment_sent');
+    $comment = $dossier->comments()->sole();
+    expect($comment->body)->toContain('1035-00017')->and($comment->client_visible)->toBeFalse()->and($comment->delegataire_visible)->toBeFalse();
+    Http::assertSent(fn ($request) => $request->method() === 'GET' && str_ends_with($request->url(), '/Demande/5637'));
 });
+
+it('recovers the public number for an existing dossier without recreating or reassigning it', function (bool $fromLot) {
+    config(['crm.v2_enabled' => true]);
+    $dossier = Dossier::create(['reference' => 'RECUP-NUMERO', 'last_name' => 'Exemple', 'address' => 'Rue Test', 'city' => 'Paris']);
+    $operation = $dossier->operations()->create(['service_id' => $this->row->service_id]);
+    if ($fromLot) {
+        $this->row->forceFill(['dossier_operation_id' => $operation->id, 'global_plus_demand_id' => '5637',
+            'global_plus_intervention_id' => '8123', 'global_plus_status' => 'appointment_sent'])->save();
+    } else {
+        $operation->forceFill(['global_plus_export' => ['demand_id' => '5637', 'intervention_id' => '8123', 'status' => 'created']])->save();
+    }
+
+    $route = route('v2.dossiers.global-plus.reference.recover', [$dossier, $operation]);
+    $this->demandDetails = Http::response(['id' => 5637, 'numero' => '1035-00099', 'interventions' => [['id' => 8124, 'idDemande' => 5637]]]);
+    $this->postJson($route)->assertUnprocessable();
+    expect($dossier->comments()->count())->toBe(0);
+
+    $this->demandDetails = Http::response(['id' => 5637, 'numero' => '1035-00017', 'interventions' => [['id' => 8123, 'idDemande' => 5637]]]);
+    $this->postJson($route)->assertOk()->assertJsonPath('reference', '1035-00017');
+    $this->postJson($route)->assertOk()->assertJsonPath('reference', '1035-00017');
+    $comment = $dossier->comments()->sole();
+    expect($comment->client_visible)->toBeFalse()->and($comment->delegataire_visible)->toBeFalse();
+    Http::assertNotSent(fn ($request) => ! ($request->method() === 'GET' || str_ends_with($request->url(), '/Auth/token')));
+    expect(Http::recorded(fn ($request) => $request->method() === 'GET'))->toHaveCount(2);
+})->with([false, true]);
 
 it('confirms a failed lot export as manually added without any new source writes', function () {
     $this->row->update(['global_plus_status' => 'creation_uncertain', 'global_plus_error_message' => 'Réponse incertaine']);

@@ -25,6 +25,7 @@ export function initDossierGlobalPlus(root = document) {
         const documents = panel.querySelector('[data-global-plus-documents]');
         const form = panel.querySelector('[data-global-plus-form]');
         const referenceForm = panel.querySelector('[data-global-plus-reference-form]');
+        const recoverReference = referenceForm.querySelector('[data-global-plus-recover-reference]');
         const creation = form.querySelector('[data-global-plus-creation]');
         const submit = form.querySelector('[data-global-plus-submit]');
         const fields = form.elements;
@@ -124,7 +125,7 @@ export function initDossierGlobalPlus(root = document) {
         });
         referenceForm.addEventListener('submit', async event => {
             event.preventDefault();
-            const button = referenceForm.querySelector('button');
+            const button = referenceForm.querySelector('[type="submit"]');
             if (button.disabled) return;
             button.disabled = true;
             try {
@@ -133,6 +134,13 @@ export function initDossierGlobalPlus(root = document) {
                 referenceForm.reset();
             } catch (error) { showError(error); }
             finally { button.disabled = false; }
+        });
+        recoverReference.addEventListener('click', async () => {
+            if (recoverReference.disabled) return;
+            recoverReference.disabled = true;
+            try { render(await request(panel.dataset.recoverReferenceUrl, csrf, 'POST')); }
+            catch (error) { showError(error); }
+            finally { recoverReference.disabled = false; }
         });
     });
 }

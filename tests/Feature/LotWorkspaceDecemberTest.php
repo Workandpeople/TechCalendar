@@ -258,7 +258,7 @@ it('removes completed lots from the queue without archiving them and restores th
         ->assertSee('data-lot-appointment-row="'.$remaining->id.'"', false);
 })->with([Lot::TYPE_SAMPLE_CONTROL, Lot::TYPE_SAMPLE_CONTACT_CONTROL, Lot::TYPE_HYBRID_LOCATION_CONTACT]);
 
-it('excludes a problem row from the fast queue and keeps it available for explicit replanning and filtering in the lot', function () {
+it('shows a problem row beside a placeable row without allowing fast placement or counting it', function () {
     config(['crm.v2_enabled' => true, 'services.mapbox.token' => null]);
     Http::fake();
     $actor = User::factory()->create(['role' => 0, 'admin' => false]);
@@ -266,7 +266,8 @@ it('excludes a problem row from the fast queue and keeps it available for explic
     $lot = Lot::create(['name' => 'Lot problème', 'type' => Lot::TYPE_FULL_CONTROL, 'service_id' => $service->id, 'created_by' => $actor->id]);
     $problem = $lot->appointments()->create(['customer_name' => 'Ligne à rappeler', 'address' => '12 rue Test', 'postal_code' => '75012',
         'city' => 'Paris', 'department_code' => '75', 'latitude' => 48.84, 'longitude' => 2.39, 'status' => LotAppointment::STATUS_PENDING]);
-    $other = $lot->appointments()->create(['customer_name' => 'Ligne dans la file', 'status' => LotAppointment::STATUS_PENDING]);
+    $other = $lot->appointments()->create(['customer_name' => 'Ligne dans la file', 'address' => '18 rue Test', 'postal_code' => '75012',
+        'city' => 'Paris', 'department_code' => '75', 'latitude' => 48.84, 'longitude' => 2.39, 'status' => LotAppointment::STATUS_PENDING]);
     $operation = app(LotDossiers::class)->ensure($problem);
     $dossier = $operation->dossier;
     $this->actingAs($actor)->post(route('v2.dossiers.operations.problem', [$dossier, $operation]), [
@@ -274,9 +275,22 @@ it('excludes a problem row from the fast queue and keeps it available for explic
         'problem_type' => collect(app(CoffracAppointmentService::class)->problemTypes(allowRemote: false))->firstWhere('requires_recall', false)['value'],
     ])->assertSessionHas('booking_queue_changed', true)->assertRedirect();
     expect(app(BookingPendingCounts::class)->snapshot()['sources']['lots'])->toBe(1);
-    $this->get(route('planner.book', ['lot_q' => $lot->name]))->assertOk()
-        ->assertDontSee('data-lot-appointment-row="'.$problem->id.'"', false)
+    $booking = $this->get(route('planner.book', ['lot_q' => $lot->name]))->assertOk()
+        ->assertSee('1 en problème RDV')
+        ->assertSee('data-lot-appointment-row="'.$problem->id.'"', false)
         ->assertSee('data-lot-appointment-row="'.$other->id.'"', false);
+    $bookingLot = $booking->viewData('lotRequests')->first();
+    expect($bookingLot['placeable_count'])->toBe(1)
+        ->and($bookingLot['appointments']->firstWhere('id', $problem->id)['can_search'])->toBeFalse()
+        ->and($bookingLot['appointments']->firstWhere('id', $problem->id)['can_contact'])->toBeFalse()
+        ->and($bookingLot['appointments']->firstWhere('id', $other->id)['can_search'])->toBeTrue();
+    $document = new DOMDocument;
+    @$document->loadHTML('<?xml encoding="utf-8" ?>'.$booking->getContent(), LIBXML_NONET);
+    $xpath = new DOMXPath($document);
+    $problemRow = $xpath->query('//*[@data-lot-appointment-row="'.$problem->id.'" and @data-lot-filter-status="problem"]')->item(0);
+    expect($problemRow)->not->toBeNull()
+        ->and($xpath->query('.//a[@data-booking-dossier-link]', $problemRow)->length)->toBe(1)
+        ->and($xpath->query('.//button[contains(@class, "lot-appointment-book-button")]', $problemRow)->length)->toBe(0);
     $this->postJson(route('planner.book.analyze'), ['lot_appointment_id' => $problem->id])->assertNotFound();
     $this->get(route('manager.lots.show', ['lot' => $lot, 'appointment_dossier_status' => 'problem']))->assertOk()
         ->assertViewHas('appointments', fn ($page) => $page->total() === 1 && $page->first()['id'] === $problem->id)

@@ -8,6 +8,7 @@
             data-references-url="{{ route('v2.dossiers.global-plus.references', $params, false) }}"
             data-store-url="{{ route('v2.dossiers.global-plus.store', $params, false) }}"
             data-reference-url="{{ route('v2.dossiers.global-plus.reference', $params, false) }}"
+            data-recover-reference-url="{{ route('v2.dossiers.global-plus.reference.recover', $params, false) }}"
             data-documents-url="{{ route('v2.dossiers.global-plus.documents', $params, false) }}">
             <summary class="cursor-pointer font-semibold">{{ $operation->service?->name ?? 'Prestation sans fiche' }}</summary>
             <p class="mt-2 text-sm" role="status" data-global-plus-status>Ouvrez pour consulter le suivi.</p>
@@ -17,9 +18,10 @@
                 <button class="gc-btn-secondary" type="button" data-global-plus-refresh>Actualiser</button>
             </div>
             <form class="mt-3 flex flex-wrap items-end gap-2" data-global-plus-reference-form hidden>
+                <button class="gc-btn-secondary" type="button" data-global-plus-recover-reference>Récupérer le numéro dans Global+</button>
                 <label class="flex-1"><span class="gc-label">Numéro visible dans Global+ (XX-XXXX)</span><input name="number" class="gc-input" maxlength="26" required></label>
-                <button class="gc-btn-secondary">Ajouter en commentaire privé</button>
-                <p class="w-full text-xs text-slate-600">Global+ n’a pas renvoyé ce numéro. Copiez le numéro affiché sur son dossier.</p>
+                <button class="gc-btn-secondary" type="submit">Ajouter en commentaire privé</button>
+                <p class="w-full text-xs text-slate-600">La recherche ne recrée pas le dossier. Si elle ne trouve rien, vous pouvez copier le numéro affiché dans Global+.</p>
             </form>
             <form class="mt-4 space-y-3" data-global-plus-form hidden>
                 <fieldset class="grid gap-3 md:grid-cols-2" data-global-plus-creation>

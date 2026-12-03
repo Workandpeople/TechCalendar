@@ -95,6 +95,26 @@ class GlobalPlusClient
         return $payload;
     }
 
+    public function demandNumber(string $demandId, ?string $expectedInterventionId = null): ?string
+    {
+        try {
+            $payload = $this->demand($demandId);
+        } catch (GlobalPlusApiException|ConnectionException) {
+            // This read is optional: its failure must not undo a successful creation.
+            return null;
+        }
+
+        if ($expectedInterventionId !== null && ! collect($payload['interventions'] ?? [])->contains(
+            fn ($item): bool => is_array($item)
+                && (string) ($item['id'] ?? '') === $expectedInterventionId
+                && (string) ($item['idDemande'] ?? '') === $demandId,
+        )) {
+            return null;
+        }
+
+        return GlobalPlusDossierReference::extract(['numero' => $payload['numero'] ?? null]);
+    }
+
     public function intervention(string $interventionId): array
     {
         $payload = $this->get('Intervention/'.rawurlencode($interventionId));

@@ -87,6 +87,7 @@ class AppointmentEditor
             $appointment->fill(collect($data)->except(['updated_at', 'force_placement', 'force_confirmed'])->all());
             $commentChanged = $appointment->isDirty('comment');
             $appointment->forceFill(['technician_id' => $technicianId, 'service_id' => $serviceId, 'starts_at' => $start, 'ends_at' => $end]);
+            $bookingChanged = AppointmentConfirmation::bookingChanged($appointment);
 
             if ($operation = $appointment->dossierOperation) {
                 $dossier = Dossier::query()->lockForUpdate()->findOrFail($operation->dossier_id);
@@ -104,6 +105,9 @@ class AppointmentEditor
                 }
             }
             $appointment->save();
+            if ($bookingChanged) {
+                app(AppointmentConfirmation::class)->schedule($appointment, $actor);
+            }
             if ($forced) {
                 app(AppointmentSlotAvailability::class)->recordForcedPlacement($actor, $appointment,
                     [...$checks, 'conflicts' => $conflicts, 'previous_technician_id' => $oldTechnician]);

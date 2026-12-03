@@ -17,6 +17,7 @@ test('lot filters compose accent-insensitive search, department, workflow and th
         make('Établissements Test', '75', 'placed', 'physical'),
         make('Établissements Test', '77', 'pending', 'contact'),
         make('Autre site', '75', 'pending', 'physical'),
+        make('Établissements Test', '75', 'problem', 'physical'),
     ];
     const controls = { search: { value: ' ETABLISSEMENTS ' }, department: { value: '75' },
         status: { value: 'pending' }, processing: { value: 'physical' } };
@@ -29,12 +30,15 @@ test('lot filters compose accent-insensitive search, department, workflow and th
     };
     const apply = runInNewContext(`${filters}\n() => applyBookingLotFilters(details, { persist: false });`, { details });
     apply();
-    assert.deepEqual(rows.map(row => row.hidden), [false, true, true, true]);
-    assert.match(summary.textContent, /^1 dossier/);
+    assert.deepEqual(rows.map(row => row.hidden), [false, true, true, true, false]);
+    assert.match(summary.textContent, /^2 dossier/);
     controls.status.value = 'all';
     apply();
-    assert.deepEqual(rows.map(row => row.hidden), [false, false, true, true]);
+    assert.deepEqual(rows.map(row => row.hidden), [false, false, true, true, false]);
     controls.status.value = 'problem';
     apply();
-    assert.deepEqual(rows.map(row => row.hidden), [false, true, true, true]);
+    assert.deepEqual(rows.map(row => row.hidden), [true, true, true, true, false]);
+    controls.status.value = 'pending_only';
+    apply();
+    assert.deepEqual(rows.map(row => row.hidden), [false, true, true, true, true]);
 });

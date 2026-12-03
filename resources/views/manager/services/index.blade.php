@@ -82,7 +82,10 @@
                                             data-service-type="{{ $service->type }}"
                                             data-service-name="{{ $service->name }}"
                                             data-service-duration="{{ $service->average_duration_minutes }}"
-                                            @if (config('crm.v2_enabled')) data-global-plus-mapping-url="{{ route('manager.services.global-plus', $service, false) }}" @endif
+                                            @if (config('crm.v2_enabled'))
+                                                data-global-plus-mapping-url="{{ route('manager.services.global-plus', $service, false) }}"
+                                                data-booking-confirmation-template="{{ $service->booking_confirmation_template_id }}"
+                                            @endif
                                             data-service-aliases='@json($service->externalAliases->map(fn ($alias) => $alias->external_type && $alias->external_type !== \App\Models\Service::TYPE_COFFRAC ? $alias->external_type." | ".$alias->external_name : $alias->external_name)->values())'
                                         >Modifier</button>
 
@@ -220,6 +223,11 @@
                 document.getElementById('edit_type').value = button.dataset.serviceType || '';
                 document.getElementById('edit_name').value = button.dataset.serviceName || '';
                 document.getElementById('edit_average_duration_minutes').value = button.dataset.serviceDuration || '';
+                const confirmationTemplate = document.getElementById('edit_booking_confirmation_template_id');
+                if (confirmationTemplate) {
+                    confirmationTemplate.value = button.dataset.bookingConfirmationTemplate || '';
+                    if (confirmationTemplate.selectedIndex < 0) confirmationTemplate.value = '';
+                }
                 if (document.getElementById('edit_external_aliases')) document.getElementById('edit_external_aliases').value = JSON.parse(button.dataset.serviceAliases || '[]').join('\n');
                 form.parentElement.querySelector('[data-global-plus-mapping]')?.dispatchEvent(new CustomEvent('global-plus-mapping:target', {
                     detail: { url: button.dataset.globalPlusMappingUrl },

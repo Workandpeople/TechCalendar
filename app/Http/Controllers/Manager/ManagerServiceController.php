@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Manager;
 
 use App\Http\Controllers\Controller;
 use App\Models\ExternalServiceAlias;
+use App\Models\MailTemplate;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\CoffracAppointmentService;
@@ -58,6 +59,9 @@ class ManagerServiceController extends Controller
             'services' => $services,
             'types' => Service::TYPES,
             'technicians' => $technicians,
+            'bookingConfirmationTemplates' => config('crm.v2_enabled')
+                ? MailTemplate::query()->where('is_active', true)->orderBy('name')->get(['id', 'name'])
+                : collect(),
             'filters' => [
                 'q' => $validated['q'] ?? '',
                 'type' => $validated['type'] ?? '',
@@ -107,7 +111,7 @@ class ManagerServiceController extends Controller
     }
 
     /**
-     * @return array{type:string,name:string,average_duration_minutes:int}
+     * @return array{type:string,name:string,average_duration_minutes:int,booking_confirmation_template_id?:int|null}
      */
     private function validatePayload(Request $request, ?int $serviceId = null): array
     {
@@ -115,6 +119,8 @@ class ManagerServiceController extends Controller
             'type' => ['required', Rule::in(Service::TYPES)],
             'name' => ['required', 'string', 'max:190'],
             'average_duration_minutes' => ['required', 'integer', 'min:5', 'max:1440'],
+            'booking_confirmation_template_id' => ['sometimes', Rule::prohibitedIf(! config('crm.v2_enabled')), 'nullable',
+                'integer', Rule::exists('mail_templates', 'id')->where('is_active', true)->whereNull('deleted_at')],
         ]);
 
         $payload['name'] = CofracText::normalize($payload['name']);
@@ -132,6 +138,7 @@ class ManagerServiceController extends Controller
             'type' => $payload['type'],
             'name' => $payload['name'],
             'average_duration_minutes' => (int) $payload['average_duration_minutes'],
+            ...array_intersect_key($payload, ['booking_confirmation_template_id' => true]),
         ];
     }
 

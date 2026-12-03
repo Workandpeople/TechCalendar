@@ -19,6 +19,7 @@ use App\Services\AppointmentMailTemplateData;
 use App\Services\AppointmentTechnicianMailService;
 use App\Services\CoffracAppointmentService;
 use App\Services\Crm\AppointmentComments;
+use App\Services\Crm\AppointmentConfirmation;
 use App\Services\Crm\AppointmentDateTime;
 use App\Services\Crm\AppointmentProblemReport;
 use App\Services\Crm\AppointmentSlotAvailability;
@@ -630,8 +631,11 @@ class PlannerBookingController extends Controller
                     'external_payload' => $crmAppointment['external_payload'] ?? null,
                 ];
 
+                $notifyBeneficiary = true;
                 if ($replacementAppointment) {
-                    $replacementAppointment->update($appointmentAttributes);
+                    $replacementAppointment->fill($appointmentAttributes);
+                    $notifyBeneficiary = AppointmentConfirmation::bookingChanged($replacementAppointment);
+                    $replacementAppointment->save();
                     $appointment = $replacementAppointment->refresh();
                 } else {
                     $appointment = Appointment::query()->create([
@@ -678,6 +682,10 @@ class PlannerBookingController extends Controller
                     }
 
                     $this->refreshLotStatus($lotAppointment->lot);
+                }
+
+                if (config('crm.v2_enabled') && $notifyBeneficiary) {
+                    app(AppointmentConfirmation::class)->schedule($appointment, $request->user());
                 }
 
                 return $appointment;
@@ -1481,8 +1489,8 @@ class PlannerBookingController extends Controller
                 $contactTarget = (int) ($lot->contact_appointment_target_count ?? $contactDefaultTarget);
                 $physicalOpen = $lot->supportsPhysicalProcessing() && (! $native || $physicalProcessedAppointments->count() < $physicalTarget);
                 $contactOpen = $lot->supportsContactProcessing() && (! $native || $contactProcessedAppointments->count() < $contactTarget);
-                $visibleAppointments = $lot->appointments->reject($problem)->filter(fn (LotAppointment $row): bool =>
-                    $this->isPlacedLotAppointment($row) || $this->isContactProcessedLotAppointment($row)
+                $visibleAppointments = $lot->appointments->filter(fn (LotAppointment $row): bool => $problem($row)
+                    || $this->isPlacedLotAppointment($row) || $this->isContactProcessedLotAppointment($row)
                     || in_array($row->status, [LotAppointment::STATUS_PENDING, LotAppointment::STATUS_NEEDS_REVIEW], true));
 
                 return [
@@ -1526,6 +1534,7 @@ class PlannerBookingController extends Controller
                     ],
                     'appointments_count' => $lot->appointments->count(),
                     'placeable_count' => $placeableAppointments->count(),
+                    'problem_count' => $statsAppointments->filter($problem)->count(),
                     'target_remaining_count' => $autoCompletionData['remaining_count'] ?? $placeableAppointments->count(),
                     'target_count' => $autoCompletionData['target_count'] ?? $lot->appointments->count(),
                     'completed_target_count' => $autoCompletionData['completed_count'] ?? ($physicalProcessedAppointments->count() + $contactProcessedAppointments->count()),
@@ -1575,9 +1584,9 @@ class PlannerBookingController extends Controller
                             ? $appointment->appointment->service->display_type.' - '.$appointment->appointment->service->name
                             : null,
                         'tracking_url' => $this->trackingUrlForLotAppointment($appointment, 'planner.tracking'),
-                        'can_contact' => $this->isPlaceableLotAppointment($appointment) && $contactOpen,
+                        'can_contact' => ! $problem($appointment) && $this->isPlaceableLotAppointment($appointment) && $contactOpen,
                         'contact_url' => route('planner.book.lots.appointments.contact', $appointment),
-                        'can_search' => $this->isPlaceableLotAppointment($appointment)
+                        'can_search' => ! $problem($appointment) && $this->isPlaceableLotAppointment($appointment)
                             && $physicalOpen
                             && ($appointment->service_id !== null || $lot->service_id !== null)
                             && filled($appointment->address)

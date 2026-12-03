@@ -581,6 +581,9 @@
                                     <span>{{ $lot['appointments_count'] }} dossier(s)</span>
                                     <span>{{ $lotCompletedCount }} / {{ $lotTargetCount }} objectif</span>
                                     <span>{{ $lot['placeable_count'] }} à traiter</span>
+                                    @if ($lot['problem_count'])
+                                        <span class="rounded-md bg-orange-200 px-2 py-1 font-semibold text-orange-950">{{ $lot['problem_count'] }} en problème RDV</span>
+                                    @endif
                                 </div>
                             </div>
 
@@ -677,7 +680,11 @@
                                             style="border-color:var(--gc-border);color:var(--gc-text);"
                                             data-lot-filter="status"
                                         >
-                                            <option value="pending">À placer</option>
+                                            <option value="pending">{{ config('crm.v2_enabled') ? 'À placer et problèmes RDV' : 'À placer' }}</option>
+                                            @if (config('crm.v2_enabled'))
+                                                <option value="pending_only">À placer uniquement</option>
+                                                <option value="problem">Problème RDV</option>
+                                            @endif
                                             <option value="all">Tous les traitements</option>
                                             <option value="placed">RDV placé</option>
                                             <option value="contact_processed">Contact traité</option>
@@ -707,6 +714,7 @@
                             <div class="booking-lot-appointments-grid gc-booking-request-list p-3">
                             @foreach ($lot['appointments'] as $appointment)
                                 @php
+                                    $isProblem = ($appointment['dossier_status']['key'] ?? null) === 'problem';
                                     $isPlaced = (bool) $appointment['is_placed'];
                                     $isContactProcessed = (bool) ($appointment['is_contact_processed'] ?? false);
                                     $canContact = (bool) ($appointment['can_contact'] ?? false);
@@ -737,6 +745,7 @@
                                         $appointment['service_label'] ?? null,
                                     ])));
                                     $lotAppointmentFilterStatus = match (true) {
+                                        $isProblem => 'problem',
                                         $isPlaced => 'placed',
                                         $isContactProcessed => 'contact_processed',
                                         default => 'pending',
@@ -748,7 +757,7 @@
                                 @endphp
                                 <article
                                     class="lot-appointment-row gc-booking-request-row {{ config('crm.v2_enabled') ? 'gc-booking-lot-row' : '' }}"
-                                    style="border-color:{{ $isPlaced ? '#fde68a' : ($isContactProcessed ? '#bae6fd' : 'var(--gc-border)') }};background:{{ $isPlaced ? '#fefce8' : ($isContactProcessed ? '#f0f9ff' : '#ffffff') }};"
+                                    style="border-color:{{ $isProblem ? '#fdba74' : ($isPlaced ? '#fde68a' : ($isContactProcessed ? '#bae6fd' : 'var(--gc-border)')) }};background:{{ $isProblem ? '#ffedd5' : ($isPlaced ? '#fefce8' : ($isContactProcessed ? '#f0f9ff' : '#ffffff')) }};"
                                     data-lot-appointment-row="{{ $appointment['id'] }}"
                                     data-lot-filter-search="{{ str($lotAppointmentSearchText)->lower() }}"
                                     data-lot-filter-department="{{ $appointment['department_code'] }}"
@@ -778,7 +787,7 @@
                                                 RDV lot #{{ $appointment['id'] }}
                                             @endif
                                         </p>
-                                        @if ($isPlaced || $isContactProcessed)
+                                        @if (! $isProblem && ($isPlaced || $isContactProcessed))
                                             <span class="gc-booking-request-postal">{{ $isPlaced ? 'RDV placé' : 'Contact traité' }}</span>
                                         @endif
                                     </div>
@@ -803,7 +812,7 @@
                                     <div class="gc-booking-request-service">
                                         <span class="gc-booking-request-service-type">LOT</span>
                                         <span class="gc-booking-request-service-name">{{ $appointment['service_label'] ?: 'Prestation non renseignée' }}</span>
-                                        @unless ($isPlaced || $isContactProcessed)
+                                        @unless ($isProblem || $isPlaced || $isContactProcessed)
                                             @php
                                                 $defaultProcessingMode = $canSearch ? 'physical' : ($canContact ? 'contact' : 'physical');
                                             @endphp
@@ -836,7 +845,9 @@
                                         </div>
                                     @endif
 
-                                    @if ($isPlaced)
+                                    @if ($isProblem)
+                                        <div class="gc-booking-request-actions text-xs font-medium text-orange-900">À suivre depuis la fiche CRM.</div>
+                                    @elseif ($isPlaced)
                                         <div class="gc-booking-request-actions">
                                             @if ($appointment['tracking_url'])
                                                 <a href="{{ $appointment['tracking_url'] }}" class="gc-booking-request-action">
@@ -6322,6 +6333,8 @@
         const bookingLotAllowedStatusFilters = new Set([
             'all',
             bookingLotDefaultStatusFilter,
+            'pending_only',
+            'problem',
             'placed',
             'contact_processed',
         ]);
@@ -6392,9 +6405,12 @@
                 const rowDepartment = row.dataset.lotFilterDepartment || '';
                 const rowStatus = row.dataset.lotFilterStatus || '';
                 const rowProcessing = row.dataset.lotFilterProcessing || '';
+                const matchesStatus = filters.status === 'all' || rowStatus === filters.status
+                    || (filters.status === bookingLotDefaultStatusFilter && rowStatus === 'problem')
+                    || (filters.status === 'pending_only' && rowStatus === 'pending');
                 const matches = (!filters.search || rowSearch.includes(filters.search))
                     && (!filters.department || rowDepartment === filters.department)
-                    && (filters.status === 'all' || rowStatus === filters.status)
+                    && matchesStatus
                     && (!filters.processing || rowProcessing.split(' ').includes(filters.processing));
 
                 row.hidden = !matches;

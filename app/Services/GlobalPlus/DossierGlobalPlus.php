@@ -40,7 +40,7 @@ final class DossierGlobalPlus
         $ready = $row ? $row->appointment !== null && $row->processing_mode === LotAppointment::PROCESSING_MODE_PHYSICAL
             : $operation->source !== 'lot' && $this->appointment($operation) !== null;
 
-        return ['status' => $status, 'reference' => $reference ?? $state['reference'] ?? null, 'demand_id' => $demand,
+        return ['status' => $status, 'reference' => $reference, 'demand_id' => $demand,
             'error' => $row ? $row->global_plus_error_message : ($state['error'] ?? null),
             'pending' => in_array($status, ['creation_pending', 'appointment_pending', 'documents_pending'], true),
             'can_send' => $ready && (in_array($status, [null, 'failed'], true) && ! $demand || $status === 'appointment_failed' && $demand),
@@ -54,6 +54,30 @@ final class DossierGlobalPlus
 
         return [...$references, 'installer_name' => $projection->installer_name, 'installer_siren' => $projection->installer_siren,
             'default_title' => Str::limit($projection->internalReference() ?? '', 50, ''), 'default_sub_title' => Str::limit($projection->lot?->name ?? '', 255, '')];
+    }
+
+    public function recoverReference(DossierOperation $operation, ?LotAppointment $row, User $actor): array
+    {
+        $current = $this->view($operation, $row);
+        if (blank($current['demand_id']) || $current['pending']) {
+            throw new RuntimeException('Le dossier doit déjà être créé dans Global+ pour récupérer son numéro.');
+        }
+        if (filled($current['reference'])) {
+            return $current;
+        }
+
+        $state = $operation->global_plus_export ?? [];
+        $demandId = (string) $current['demand_id'];
+        $interventionId = (string) ($row ? $row->global_plus_intervention_id : ($state['intervention_id'] ?? ''));
+        $savedNumber = $row ? null : GlobalPlusDossierReference::extract(['numero' => $state['reference'] ?? null]);
+        $number = $savedNumber ?? ($interventionId !== '' ? $this->client->demandNumber($demandId, $interventionId) : null);
+        if ($number === null) {
+            throw new RuntimeException('Le numéro n’a pas pu être vérifié dans Global+. Copiez le numéro affiché sur son dossier.');
+        }
+
+        GlobalPlusDossierReference::record($operation, $number, $demandId, $actor->id);
+
+        return $this->view($operation, $row);
     }
 
     public function queue(DossierOperation $operation, User $actor, array $choices, bool $documentsOnly = false): void
@@ -112,7 +136,8 @@ final class DossierGlobalPlus
                 $this->save($operation, $state = [...$state, 'attempted' => true]);
                 $receipt = $this->client->createDemandReceipt($payload);
                 $this->save($operation, $state = [...$state, 'demand_id' => $receipt['id'], 'reference' => $receipt['reference'], 'status' => 'appointment_pending']);
-                GlobalPlusDossierReference::record($operation, $receipt['reference'], $receipt['id'], $actor->id);
+                $state['reference'] ??= $this->client->demandNumber($receipt['id']);
+                GlobalPlusDossierReference::record($operation, $state['reference'], $receipt['id'], $actor->id);
             }
             $projection = $this->projection($operation, $appointment);
             $projection->forceFill(['global_plus_demand_id' => $state['demand_id'], 'global_plus_intervention_id' => $state['intervention_id'] ?? null]);
@@ -121,8 +146,12 @@ final class DossierGlobalPlus
             $number = $state['reference'] ?? GlobalPlusDossierReference::extract($intervention);
             $this->save($operation, $state = [...$state, 'intervention_id' => (string) $intervention['id'], 'reference' => $number]);
             GlobalPlusDossierReference::record($operation, $number, $state['demand_id'], $actor->id);
-            $confirmed = $this->lots->patchAndVerify($projection, (string) $intervention['id'], (int) $choices['controller_id']);
-            $this->save($operation, [...$state, 'status' => $confirmed ? 'created' : 'appointment_sent']);
+            $verification = $this->lots->patchAndVerify($projection, (string) $intervention['id'], (int) $choices['controller_id']);
+            if ($number === null && $verification['reference'] !== null) {
+                $state['reference'] = $verification['reference'];
+                GlobalPlusDossierReference::record($operation, $state['reference'], $state['demand_id'], $actor->id);
+            }
+            $this->save($operation, [...$state, 'status' => $verification['confirmed'] ? 'created' : 'appointment_sent']);
         } catch (Throwable $error) {
             $knownRejection = $error instanceof GlobalPlusApiException && in_array($error->statusCode(), [400, 401, 403, 404, 422], true);
             $this->save($operation, [...$state,
