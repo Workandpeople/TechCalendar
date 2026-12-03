@@ -5297,7 +5297,9 @@
             placementConfirmationSection?.classList.remove('hidden');
 
             placementConfirmationSection.querySelector('h2').textContent = data.linked_appointment_id
-                ? (isReplacement ? 'Les deux rendez-vous ont bien été replacés' : 'Les deux rendez-vous ont bien été placés')
+                ? (isReplacement
+                    ? (data.linked_lot_offer?.move ? 'Les deux rendez-vous ont bien été replacés' : 'Le rendez-vous a été replacé et le dossier voisin planifié')
+                    : 'Les deux rendez-vous ont bien été placés')
                 : (isReplacement ? 'Le rendez-vous a bien été replacé' : 'Le rendez-vous a bien été placé');
             placementConfirmationSection.querySelector('span').textContent = data.forced_placement
                 ? (isReplacement ? 'Replacement forcé confirmé' : 'Placement forcé confirmé')

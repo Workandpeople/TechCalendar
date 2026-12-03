@@ -8,6 +8,7 @@ use App\Models\Service;
 use App\Models\User;
 use App\Services\Crm\DossierLocation;
 use App\Services\Crm\LotDossiers;
+use App\Services\LotImportLocation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -81,6 +82,78 @@ it('groups adjacent numbered surnames without overwriting their imported names',
     expect($this->first->fresh()->customer_last_name)->toBe('Laurent 1')
         ->and($this->second->fresh()->customer_last_name)->toBe('Laurent 2')
         ->and(Appointment::count())->toBe(2);
+});
+
+it('allows an identical numbered street address to be grouped when only the commune was geocoded', function () {
+    foreach ([$this->first, $this->second] as $index => $row) {
+        $surname = 'Laurent '.($index + 1);
+        $row->update(['customer_first_name' => 'Camille', 'customer_last_name' => $surname, 'customer_name' => 'Camille '.$surname,
+            'raw_payload' => ['location_review' => LotImportLocation::review('city', $row->getAttributes(), $this->actor->id)]]);
+    }
+
+    $offer = ($this->place)()->assertCreated()->assertJsonPath('linked_lot_offer.location_warning', LotImportLocation::CITY_WARNING)
+        ->json('linked_lot_offer');
+    expect(Appointment::count())->toBe(1);
+    ($this->confirmPair)($offer['token'])->assertOk();
+    $first = $this->first->fresh()->appointment;
+    $second = $this->second->fresh()->appointment;
+    expect($second->starts_at->equalTo($first->starts_at))->toBeTrue()
+        ->and($second->technician_id)->toBe($first->technician_id)
+        ->and(data_get($second->external_payload, 'location_precision'))->toBe('city');
+
+    $operation = $first->dossierOperation;
+    $next = $this->patchJson(route('v2.dossiers.appointments.reschedule', [$operation->dossier, $operation]), [
+        ...$this->slot, 'starts_at' => '2026-12-08T11:00:00+01:00',
+        'appointment_id' => $first->id, 'version' => $operation->dossier->version,
+        'updated_at' => $first->updated_at->toIso8601String(),
+    ])->assertOk()->assertJsonPath('linked_lot_offer.move', true)->json('linked_lot_offer');
+    ($this->confirmPair)($next['token'])->assertOk();
+    expect($second->fresh()->starts_at->equalTo($first->fresh()->starts_at))->toBeTrue()
+        ->and(Appointment::count())->toBe(2);
+});
+
+it('offers to place an unbooked neighbor when replacing its paired appointment', function (bool $viaCalendar) {
+    ($this->place)()->assertCreated()->assertJsonPath('linked_lot_offer.move', false);
+    $first = $this->first->fresh()->appointment;
+    $operation = $first->dossierOperation;
+    $slot = [...$this->slot, 'starts_at' => '2026-12-08T11:00:00+01:00'];
+    if ($viaCalendar) {
+        $request = ['crm_appointment_id' => 'rebook-'.$operation->id];
+        $context = $this->postJson(route('planner.book.analyze'), $request)->assertOk()->json('crm_appointment.reschedule_context');
+        $response = $this->postJson(route('planner.book.appointments.store'), $slot + $request + ['reschedule_context' => $context]);
+    } else {
+        $response = $this->patchJson(route('v2.dossiers.appointments.reschedule', [$operation->dossier, $operation]), $slot + [
+            'appointment_id' => $first->id, 'version' => $operation->dossier->version, 'updated_at' => $first->updated_at->toIso8601String(),
+        ]);
+    }
+    $next = $response->assertOk()->assertJsonPath('linked_lot_offer.move', false)->assertJsonPath('linked_lot_offer.additional', true)
+        ->json('linked_lot_offer');
+
+    expect($this->second->fresh()->appointment_id)->toBeNull();
+    ($this->confirmPair)($next['token'])->assertOk();
+    expect($this->second->fresh()->appointment->starts_at->equalTo($first->fresh()->starts_at))->toBeTrue();
+})->with(['quick replacement' => [false], 'calendar replacement' => [true]]);
+
+it('does not group two rows that share only a town or an approximate position', function (bool $sameTownOnly) {
+    $this->first->address = $sameTownOnly ? '75012 Paris' : '12 rue Test';
+    $this->second->address = $sameTownOnly ? '75012 Paris' : '14 rue Test';
+    foreach ([$this->first, $this->second] as $row) {
+        $row->update(['raw_payload' => ['location_review' => LotImportLocation::review('city', $row->getAttributes(), $this->actor->id)]]);
+    }
+    ($this->place)()->assertCreated()->assertJsonPath('linked_lot_offer', null);
+})->with([true, false]);
+
+it('still rejects overlap with a third visit at a different location after offering a pair', function () {
+    $token = ($this->place)()->assertCreated()->json('linked_lot_offer.token');
+    $first = $this->first->fresh()->appointment;
+    Appointment::forceCreate([
+        ...$first->only(['technician_id', 'service_id', 'created_by', 'customer_first_name', 'customer_last_name', 'customer_phone',
+            'starts_at', 'ends_at', 'duration_minutes', 'status']),
+        'address' => '150 avenue différente, 75020 Paris', 'latitude' => 48.88, 'longitude' => 2.45,
+    ]);
+
+    ($this->confirmPair)($token)->assertUnprocessable()->assertJsonValidationErrors('starts_at');
+    expect($this->second->fresh()->appointment_id)->toBeNull();
 });
 
 it('places a single-row full-control lot and persists its already corrected CRM address', function (bool $quick) {

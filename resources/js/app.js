@@ -63,6 +63,7 @@ window.TechCalendarDateTime = appointmentDateTime;
 window.TechCalendarBookingCompanies = { filter: filterBookingCompanies, renderOptions: renderCompanyOptions };
 window.TechCalendarLot = createLotWorkspace();
 window.TechCalendarGlobalPlus = { updateSubmit: updateGlobalPlusSubmit };
+window.TechCalendarLinkedLotBooking = offerLinkedLotBooking;
 document.querySelectorAll('[data-lot-follow-up-preview]').forEach(panel => {
     window.TechCalendarLot.open(panel, { follow_up_url: panel.dataset.url, notes_only: panel.hasAttribute('data-notes-only') });
 });
@@ -87,7 +88,6 @@ initFilterLists();
 initPortalDossierProcessing();
 initDossierDetail();
 initLotFollowUpPreviews();
-window.TechCalendarLinkedLotBooking = offerLinkedLotBooking;
 initDossierDocuments();
 initDocumentUploadLimits();
 initBookingDossierSummary();

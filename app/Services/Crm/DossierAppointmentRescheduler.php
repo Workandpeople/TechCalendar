@@ -79,7 +79,7 @@ final class DossierAppointmentRescheduler
         ];
     }
 
-    public function reschedule(User $actor, Dossier $dossier, DossierOperation $operation, array $data, bool $allowAdditionalLotRow = false): Appointment
+    public function reschedule(User $actor, Dossier $dossier, DossierOperation $operation, array $data, bool $allowAdditionalLotRow = false, ?int $confirmedLotNeighborId = null): Appointment
     {
         $this->authorize($actor, $dossier, $operation);
         $forced = (bool) ($data['force_placement'] ?? false);
@@ -97,7 +97,7 @@ final class DossierAppointmentRescheduler
         $location = empty($data['appointment_id'])
             ? app(DossierMapPreview::class)->coordinates($actor, $dossier, forPlanning: true) : null;
 
-        return DB::transaction(function () use ($actor, $dossier, $operation, $data, $forced, $start, $end, $location, $allowAdditionalLotRow): Appointment {
+        return DB::transaction(function () use ($actor, $dossier, $operation, $data, $forced, $start, $end, $location, $allowAdditionalLotRow, $confirmedLotNeighborId): Appointment {
             $dossier = Dossier::query()->lockForUpdate()->findOrFail($dossier->id);
             $operation = $dossier->operations()->lockForUpdate()->findOrFail($operation->id);
             $this->authorize($actor, $dossier, $operation);
@@ -130,7 +130,8 @@ final class DossierAppointmentRescheduler
             }
             // Present every overridable constraint together; uncertain MAR writes remain non-overridable.
             $checks = app(AppointmentSlotAvailability::class)->assertAvailable($technician, $start, $end,
-                ['address' => $address, ...($point ?? []), 'location_precision' => $precision], $appointment?->id, $forced, $conflicts);
+                ['address' => $address, ...($point ?? []), 'location_precision' => $precision], $appointment?->id, $forced, $conflicts,
+                confirmedLotNeighborId: $confirmedLotNeighborId);
             if ($appointment) {
                 $appointment = app(AppointmentEditor::class)->update($appointment->id, [
                     'technician_id' => $technician->id, 'updated_at' => $data['updated_at'],

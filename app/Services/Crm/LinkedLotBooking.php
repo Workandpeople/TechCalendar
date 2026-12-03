@@ -26,13 +26,13 @@ final class LinkedLotBooking
             return null;
         }
         [$origin, $target] = $pair;
-        $additional = ! $move && ! app(LotBookingQueue::class)->canProcess($target, 'physical');
+        $additional = $target->appointment === null && ! app(LotBookingQueue::class)->canProcess($target, 'physical');
 
         return [
             'url' => route('planner.book.lots.pair', absolute: false),
             'token' => Crypt::encryptString(json_encode([$actor->id, $anchor->id, $move, $additional, $target->id,
                 $this->proof($origin, $target, $anchor), now()->addMinutes(5)->timestamp], JSON_THROW_ON_ERROR)),
-            'move' => $move,
+            'move' => $target->appointment !== null,
             'additional' => $additional,
             'customer' => $target->customer_name,
             'address' => $this->address($target),
@@ -42,6 +42,8 @@ final class LinkedLotBooking
             'technician' => $anchor->technician?->full_name,
             'previous_start' => AppointmentDateTime::formatStored($target->appointment?->starts_at),
             'previous_technician' => $target->appointment?->technician?->full_name,
+            'location_warning' => $this->usesCityLocation($origin, $anchor) || $this->usesCityLocation($target, $target->appointment)
+                ? LotImportLocation::CITY_WARNING : null,
         ];
     }
 
@@ -75,11 +77,11 @@ final class LinkedLotBooking
                 'version' => $dossier->version, 'appointment_id' => $existing?->id, 'updated_at' => $existing?->updated_at?->toIso8601String(),
                 'technician_id' => $anchor->technician_id, 'starts_at' => AppointmentDateTime::formatStored($anchor->starts_at),
                 'duration_minutes' => $existing?->duration_minutes ?? $anchor->duration_minutes,
-            ], allowAdditionalLotRow: $additional);
+            ], allowAdditionalLotRow: $additional, confirmedLotNeighborId: $anchor->id);
             $dossier->activities()->create([
                 'author_id' => $actor->id, 'kind' => 'appointment_grouped',
                 'body' => 'Créneau de la ligne voisine confirmé avec le RDV #'.$anchor->id,
-                'changed_fields' => ['anchor_appointment_id' => $anchor->id, 'appointment_id' => $appointment->id, 'move' => $move],
+                'changed_fields' => ['anchor_appointment_id' => $anchor->id, 'appointment_id' => $appointment->id, 'move' => $existing !== null],
                 'client_visible' => false, 'delegataire_visible' => false,
             ]);
 
@@ -98,10 +100,10 @@ final class LinkedLotBooking
         $relations = ['lot', 'crmOperation.dossier', 'appointment.dossierOperation.dossier'];
         $originRows = $anchor->lotAppointments()->with($relations)->when($lock, fn ($query) => $query->lockForUpdate())->limit(2)->get();
         $origin = $originRows->first();
-        if ($originRows->count() !== 1 || ! $origin->row_number || ! $this->mutable($origin) || ! $this->precise($origin, $anchor)) {
+        if ($originRows->count() !== 1 || ! $origin->row_number || ! $this->mutable($origin) || ! $this->confirmedStreet($origin, $anchor)) {
             return null;
         }
-        $address = $this->normalized($this->address($origin));
+        $address = $this->siteKey($origin);
         $name = $this->name($origin);
         if ($name === '') {
             return null;
@@ -118,17 +120,16 @@ final class LinkedLotBooking
                     return false;
                 }
                 $state = $operation ? DossierStatusCatalog::describe($operation->legacy_status)['key'] : null;
-                if ($move ? (! $row->appointment || $row->appointment->status !== Appointment::STATUS_SCHEDULED
-                    || ! $row->appointment->starts_at?->isFuture() || $state !== 'awaiting_visit')
+                if ($row->appointment ? (! $move || $row->appointment->status !== Appointment::STATUS_SCHEDULED
+                    || ! $row->appointment->starts_at?->isFuture() || $state !== 'awaiting_visit'
+                    || in_array($row->appointment->external_source, ['mar', 'mymar'], true)
+                    || ($row->appointment->technician_id === $anchor->technician_id && $row->appointment->starts_at->equalTo($anchor->starts_at)))
                     : (! LotDossiers::canPrepare($row, $row->lot) || ($operation ? $state !== 'pending' : ! Gate::forUser($actor)->allows('create', Dossier::class)))) {
-                    return false;
-                }
-                if ($row->appointment && in_array($row->appointment->external_source, ['mar', 'mymar'], true)) {
                     return false;
                 }
                 $serviceId = $operation?->service_id ?? $row->service_id ?? $row->lot->service_id;
 
-                return $this->precise($row, $row->appointment) && $this->normalized($this->address($row)) === $address && $this->sameBeneficiary($origin, $row)
+                return $this->confirmedStreet($row, $row->appointment) && $this->siteKey($row) === $address && $this->sameBeneficiary($origin, $row)
                     && $serviceId && $anchor->technician?->services()->whereKey($serviceId)->exists();
             })->values();
 
@@ -143,15 +144,20 @@ final class LinkedLotBooking
             && $row->processing_mode !== LotAppointment::PROCESSING_MODE_CONTACT;
     }
 
-    private function precise(LotAppointment $row, ?Appointment $appointment): bool
+    private function confirmedStreet(LotAppointment $row, ?Appointment $appointment): bool
     {
         $dossier = ($appointment?->dossierOperation ?? $row->crmOperation)?->dossier;
         if ($dossier && ! $dossier->trashed()) {
             LotImportLocation::applyDossierAddress($row, $dossier);
         }
-        if (! filled($row->address) || ! filled($row->city) || ! preg_match('/^[0-9]{5}$/D', $row->postal_code ?? '')
-            || $this->normalized($row->address) === $this->normalized($row->city)
-            || LotImportLocation::planningMetadata($row)['location_precision'] !== 'address') {
+        if (! filled($row->city) || ! preg_match('/^[0-9]{5}$/D', $row->postal_code ?? '')) {
+            return false;
+        }
+        $street = $this->streetKey($row->address ?? '', $row);
+        if ($street === '' || ! preg_match('/[a-z]/', $street)
+            || ($this->usesCityLocation($row, $appointment) && ! preg_match('/\b[0-9]+[a-z]?\b/', $street))
+            || DossierLocation::point($row->latitude, $row->longitude) === null
+            || LotImportLocation::planningMetadata($row)['location_precision'] === 'unverified') {
             return false;
         }
         if ($appointment === null) {
@@ -159,13 +165,40 @@ final class LinkedLotBooking
         }
 
         return DossierLocation::point($appointment->latitude, $appointment->longitude) !== null
-            && ! in_array($appointment->external_payload['location_precision'] ?? null, ['city', 'unverified'], true)
-            && in_array($this->normalized($appointment->address), [$this->normalized($row->address), $this->normalized($this->address($row))], true);
+            && ($appointment->external_payload['location_precision'] ?? null) !== 'unverified'
+            && $this->streetKey($appointment->address ?? '', $row) === $street;
     }
 
     private function address(LotAppointment $row): string
     {
-        return trim($row->address.', '.trim($row->postal_code.' '.$row->city));
+        $locality = trim($row->postal_code.' '.$row->city);
+        $address = trim($row->address ?? '');
+
+        return str_ends_with(' '.$this->normalized($address), ' '.$this->normalized($locality))
+            ? $address : trim($address.', '.$locality, ', ');
+    }
+
+    private function streetKey(string $address, LotAppointment $row): string
+    {
+        $city = $this->normalized($row->city ?? '');
+        $locality = $this->normalized($row->postal_code.' '.$row->city);
+        $street = $this->normalized($address);
+        while ($locality !== '' && str_ends_with($street, ' '.$locality)) {
+            $street = substr($street, 0, -strlen($locality) - 1);
+        }
+
+        return in_array($street, [$city, $row->postal_code, $locality], true) ? '' : $street;
+    }
+
+    private function siteKey(LotAppointment $row): string
+    {
+        return $this->streetKey($row->address ?? '', $row).'|'.$row->postal_code.'|'.$this->normalized($row->city ?? '');
+    }
+
+    private function usesCityLocation(LotAppointment $row, ?Appointment $appointment): bool
+    {
+        return ($appointment?->external_payload['location_precision'] ?? null) === 'city'
+            || LotImportLocation::planningMetadata($row)['location_precision'] === 'city';
     }
 
     private function normalized(string $value): string
@@ -200,9 +233,12 @@ final class LinkedLotBooking
 
     private function proof(LotAppointment $origin, LotAppointment $target, Appointment $anchor): string
     {
-        $slot = fn (?Appointment $appointment) => $appointment?->only(['id', 'status', 'technician_id', 'starts_at', 'ends_at', 'updated_at']);
+        $slot = fn (?Appointment $appointment) => $appointment ? [
+            $appointment->only(['id', 'status', 'technician_id', 'starts_at', 'ends_at', 'updated_at', 'address']),
+            $appointment->external_payload['location_precision'] ?? null,
+        ] : null;
         $row = fn (LotAppointment $row) => [$row->id, $row->row_number, $row->updated_at, $this->address($row), $this->name($row),
-            $row->crmOperation?->dossier?->version, $row->crmOperation?->legacy_status];
+            $row->crmOperation?->dossier?->version, $row->crmOperation?->legacy_status, LotImportLocation::planningMetadata($row)['location_precision']];
 
         return hash('sha256', json_encode([$row($origin), $row($target), $slot($anchor), $slot($target->appointment)], JSON_THROW_ON_ERROR));
     }

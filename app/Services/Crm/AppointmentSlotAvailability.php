@@ -48,9 +48,9 @@ class AppointmentSlotAvailability
     }
 
     /** Called after locking the technician, inside the booking/edit transaction. */
-    public function assertAvailable(User $technician, CarbonInterface $start, CarbonInterface $end, array $location, ?int $ignoreId = null, bool $forced = false, array $additionalConflicts = []): array
+    public function assertAvailable(User $technician, CarbonInterface $start, CarbonInterface $end, array $location, ?int $ignoreId = null, bool $forced = false, array $additionalConflicts = [], ?int $confirmedLotNeighborId = null): array
     {
-        $checks = $this->inspect($technician, $start, $end, $location, $ignoreId);
+        $checks = $this->inspect($technician, $start, $end, $location, $ignoreId, $confirmedLotNeighborId);
         $checks['conflicts'] = [...$checks['conflicts'], ...$additionalConflicts, ...app(MymarSlotGuard::class)->liveConflicts($technician->id, $start, $end)];
         // An uncertain external COMMIT cannot safely be overridden, even by force.
         if (collect($checks['conflicts'])->contains(fn ($conflict) => in_array($conflict['type'], ['mymar_pending', 'mymar_unknown'], true))) {
@@ -63,7 +63,7 @@ class AppointmentSlotAvailability
         return $checks;
     }
 
-    public function inspect(User $technician, CarbonInterface $start, CarbonInterface $end, array $location, ?int $ignoreId = null): array
+    public function inspect(User $technician, CarbonInterface $start, CarbonInterface $end, array $location, ?int $ignoreId = null, ?int $confirmedLotNeighborId = null): array
     {
         $overlaps = $this->overlaps($technician->id, $start, $end, $ignoreId);
         $absences = $technician->absences()->where('starts_at', '<', $end)->where('ends_at', '>', $start)->get(['id']);
@@ -71,7 +71,8 @@ class AppointmentSlotAvailability
         if ($absences->isNotEmpty()) {
             $conflicts[] = ['field' => 'starts_at', 'type' => 'absence', 'message' => 'Le technicien est absent sur ce créneau.'];
         }
-        if ($overlaps->contains(fn (Appointment $appointment): bool => ! $this->sameSite($location, $appointment))) {
+        // A confirmed lot pair proves only its one neighbor's co-location, not that of other visits.
+        if ($overlaps->contains(fn (Appointment $appointment): bool => $appointment->id !== $confirmedLotNeighborId && ! $this->sameSite($location, $appointment))) {
             $conflicts[] = ['field' => 'starts_at', 'type' => 'overlap', 'message' => 'Ce technicien a déjà un RDV sur ce créneau à une autre adresse (distance non vérifiée ou supérieure ou égale à 1 km).'];
         }
 

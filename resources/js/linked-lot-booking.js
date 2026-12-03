@@ -20,6 +20,7 @@ export async function offerLinkedLotBooking(offer, root = document, browser = wi
         element('p', [formatAppointmentDateTime(offer.start, { dateStyle: 'short', timeStyle: 'short' }), offer.technician].filter(Boolean).join(' · ')),
         element('p', 'Le premier RDV est déjà enregistré. Le second ne sera modifié que si tu confirmes.', 'text-sm text-slate-600'));
     if (offer.previous_start) body.append(element('p', `Créneau actuel du dossier voisin : ${formatAppointmentDateTime(offer.previous_start, { dateStyle: 'short', timeStyle: 'short' })}${offer.previous_technician ? ` · ${offer.previous_technician}` : ''}`, 'text-sm text-slate-600'));
+    if (offer.location_warning) body.append(element('p', offer.location_warning, 'text-sm font-semibold text-amber-900'));
     if (offer.additional) body.append(element('p', 'L’objectif du lot est atteint. Confirmer ajoute une visite supplémentaire.', 'text-sm font-semibold text-amber-900'));
     const footer = element('footer', '', 'gc-dialog-actions');
     const no = element('button', 'Non, garder uniquement le premier', 'gc-btn-secondary'); no.type = 'button'; no.autofocus = true;
