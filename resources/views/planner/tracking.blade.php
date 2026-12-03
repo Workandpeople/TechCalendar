@@ -2950,7 +2950,8 @@ if (payload.event) {
     openTrackingAppointmentModal(refreshed);
     if (!document.getElementById('tracking-list-panel')?.classList.contains('hidden')) runTrackingAppointmentSearch(trackingSearchPage);
 }
-setTrackingDetailsStatus('Rendez-vous mis à jour.');
+                const paired = await window.TechCalendarLinkedLotBooking?.(payload.linked_lot_offer);
+                setTrackingDetailsStatus(paired?.message || 'Rendez-vous mis à jour.');
 
                 refetchCalendar();
             } catch (error) {

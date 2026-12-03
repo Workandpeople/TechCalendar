@@ -49,6 +49,8 @@ import { readApiJson } from './api-response';
 import { createBookingPlacementForm } from './booking-placement-form';
 import { filterBookingCompanies, renderCompanyOptions } from './booking-company-filter';
 import { createLotWorkspace } from './lot-workspace';
+import { initLotFollowUpPreviews } from './lot-follow-up-preview';
+import { offerLinkedLotBooking } from './linked-lot-booking';
 
 window.TechCalendarHttp = { readJson: readApiJson };
 window.TechCalendarLabels = { cofrac: cofracLabel };
@@ -84,6 +86,8 @@ initCapceeOrganisation();
 initFilterLists();
 initPortalDossierProcessing();
 initDossierDetail();
+initLotFollowUpPreviews();
+window.TechCalendarLinkedLotBooking = offerLinkedLotBooking;
 initDossierDocuments();
 initDocumentUploadLimits();
 initBookingDossierSummary();

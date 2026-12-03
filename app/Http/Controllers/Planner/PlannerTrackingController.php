@@ -469,6 +469,8 @@ class PlannerTrackingController extends Controller
             $event = $this->appointmentEvents(collect([$record]), app(AppointmentMailTemplateData::class))->first();
 
             return response()->json(['message' => 'Rendez-vous mis à jour.', 'event' => $event,
+                'linked_lot_offer' => $updated->wasChanged(['starts_at', 'ends_at', 'technician_id'])
+                    ? rescue(fn () => app(\App\Services\Crm\LinkedLotBooking::class)->offer($request->user(), $updated, true)) : null,
                 'appointment' => ['id' => $record->id, 'start' => $event['start'], 'end' => $event['end'], ...$event['extendedProps']]]);
         }
 

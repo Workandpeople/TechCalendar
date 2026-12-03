@@ -2,14 +2,27 @@
     @php
         $planningRoute = (auth()->user()->admin || auth()->user()->role === 0) ? 'manager.appointments' : 'planner.tracking';
         $documentCount = $documents->total() + $legacyDocuments->total() + $lotDocuments->total();
-        $quickOperations = $dossier->operations->filter(fn ($operation) => $operation->service_id);
     @endphp
     <div class="gc-dossier-detail space-y-5" data-dossier-id="{{ $dossier->id }}" @if(session('booking_queue_changed')) data-booking-queue-changed @endif>
         <a href="{{ route('v2.dossiers.index') }}" class="gc-link text-sm">← Tous les dossiers</a>
         <x-workspace-heading :title="$dossier->beneficiaryLabel()" eyebrow="Détail du dossier" :description="'Créé le '.$dossier->created_at?->format('d/m/Y').($dossier->legacy_lot_name ? ' · Lot '.$dossier->legacy_lot_name : '')">
-            @if ($quickOperations->count() === 1)
-                @include('crm.dossiers.detail.booking-actions', ['bookingOperation' => $quickOperations->first()])
+            @if ($bookingActions->count() === 1)
+                @include('crm.dossiers.detail.booking-actions', ['bookingAction' => $bookingActions->first()])
             @endif
+            @can('update', $dossier)
+                @if ($dossier->operations->count() === 1)
+                    <a class="gc-btn-success" href="#changer-etat-{{ $dossier->operations->first()->id }}"><x-nav-icon name="edit" /> Changer l’état</a>
+                @elseif ($dossier->operations->isNotEmpty())
+                    <details>
+                        <summary class="gc-btn-success"><x-nav-icon name="edit" /> Changer l’état</summary>
+                        <div class="mt-2 grid gap-2">
+                            @foreach ($dossier->operations as $operation)
+                                <a class="gc-link text-sm" href="#changer-etat-{{ $operation->id }}">{{ $operation->service?->name ?: $operation->legacy_service_name ?: 'Fiche #'.$operation->id }}</a>
+                            @endforeach
+                        </div>
+                    </details>
+                @endif
+            @endcan
             @if ($smsUnavailable === null)<a class="gc-btn-secondary" href="#composer-sms"><x-nav-icon name="comment" /> SMS</a>@endif
             <a class="gc-btn-secondary" href="{{ route('v2.dossiers.edit', $dossier) }}" data-dialog-target="modifier-dossier"><x-nav-icon name="edit" /> Modifier les informations</a>
         </x-workspace-heading>

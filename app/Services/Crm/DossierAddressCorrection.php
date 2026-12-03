@@ -83,6 +83,7 @@ final class DossierAddressCorrection
             }
             $locked->fill(['address' => $street ?: $result['city'], 'postal_code' => $result['postal_code'] ?? null, 'city' => $result['city']]);
             $locked->forceFill(['inspection_geocode' => DossierLocation::metadata($locked, $result), 'version' => $locked->version + 1])->save();
+            app(LotDossiers::class)->syncInspectionAddress($locked);
             $locked->activities()->create(['author_id' => $actor->id, 'kind' => 'address_corrected',
                 'body' => ($approximate ? 'Localisation approximative sur la commune / code postal ; voie conservée pour affichage, non utilisée pour le calcul de position.' : 'Adresse d’intervention validée et position recalculée avec Mapbox.').' Rendez-vous existants conservés.',
                 'changed_fields' => ['before' => $before, 'after' => $locked->only(array_keys($before))],

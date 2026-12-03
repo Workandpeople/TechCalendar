@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Dossier;
 use App\Models\LotAppointment;
 use App\Services\Crm\DossierLocation;
 use Illuminate\Validation\ValidationException;
@@ -127,6 +128,27 @@ final class LotImportLocation
     public static function appointmentRow(LotAppointment $appointment): array
     {
         return [...($appointment->raw_payload ?? []), ...$appointment->only(['address', 'postal_code', 'city', 'latitude', 'longitude'])];
+    }
+
+    public static function applyDossierAddress(LotAppointment $row, Dossier $dossier): void
+    {
+        $address = $dossier->only(['address', 'postal_code', 'city']);
+        $point = DossierLocation::coordinates($dossier);
+        if ($point === null && $row->only(array_keys($address)) === $address) {
+            return;
+        }
+
+        $row->forceFill([...$address,
+            'department_code' => DossierLocation::departmentCode($dossier->postal_code) ?: null,
+            'latitude' => $point['latitude'] ?? null,
+            'longitude' => $point['longitude'] ?? null,
+            'raw_payload' => [...($row->raw_payload ?? []), ...$address,
+                'location_review' => null,
+                'mapbox_id' => $point ? ($dossier->inspection_geocode['mapbox_id'] ?? null) : null,
+                'location_auto_city_hash' => $point && ($dossier->inspection_geocode['precision'] ?? null) === 'city'
+                    ? self::addressHash($address) : null,
+            ],
+        ]);
     }
 
     public static function canPlan(LotAppointment $appointment): bool

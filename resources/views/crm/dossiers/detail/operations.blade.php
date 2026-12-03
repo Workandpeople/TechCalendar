@@ -10,7 +10,7 @@
                 @php
                     $state = \App\Services\Crm\DossierStatusCatalog::describe($operation->legacy_status)['key'];
                     $linkedAppointment = $operation->appointments->first();
-                    $canReplan = $quickOperations->contains('id', $operation->id);
+                    $bookingAction = $bookingActions->get($operation->id);
                 @endphp
                 <li id="fiche-{{ $operation->id }}" class="gc-dossier-operation space-y-3 py-4">
                     <div><p class="font-medium" data-operation-label="{{ $operation->id }}">{{ ($operation->service?->name ?: $operation->legacy_service_name ?: 'Prestation à rapprocher') }}</p>
@@ -29,11 +29,11 @@
                     <div class="gc-dossier-operation-booking">
                         @if ($linkedAppointment)
                             <a data-operation-planning href="{{ route($planningRoute, ['appointment_id' => $linkedAppointment->id, 'technician_id' => $linkedAppointment->technician_id, 'date' => $linkedAppointment->starts_at?->toDateString()]) }}" target="_top" class="gc-link text-sm">Voir le RDV dans le planning</a>
-                        @elseif (! $canReplan && $state === 'pending' && $operation->lotAppointments->isEmpty())
+                        @elseif (! $bookingAction && $state === 'pending' && $operation->lotAppointments->isEmpty())
                             <a data-operation-booking href="{{ route('planner.book', ['crm_appointment_id' => 'dossier-'.$operation->id]) }}" target="_top" class="gc-btn-primary">Planifier le RDV</a>
                         @endif
-                        @if ($canReplan)
-                            @include('crm.dossiers.detail.booking-actions', ['bookingOperation' => $operation])
+                        @if ($bookingAction)
+                            @include('crm.dossiers.detail.booking-actions')
                             @unless ($linkedAppointment)<a data-operation-planning target="_top" class="gc-link text-sm" hidden>Voir le RDV dans le planning</a>@endunless
                         @endif
                     </div>
@@ -41,7 +41,7 @@
                     @if (in_array($state, ['pending', 'problem', 'awaiting_visit']))
                         @include('crm.dossiers.detail.problem')
                     @endif
-                    <details class="gc-operation-workflow" @if (old('_operation') == $operation->id) open @endif>
+                    <details id="changer-etat-{{ $operation->id }}" class="gc-operation-workflow" @if (old('_operation') == $operation->id) open @endif>
                         <summary class="gc-btn-success"><x-nav-icon name="edit" />Changer l’état</summary>
                         <div class="mt-3">@include('crm.dossiers.detail.control-actions')</div>
                     </details>

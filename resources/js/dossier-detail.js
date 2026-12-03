@@ -33,6 +33,19 @@ export function initDossierDetail(root = document, view = window) {
     });
     page.addEventListener('click', event => {
         if (event.defaultPrevented || event.button > 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        const copy = event.target.closest('[data-dossier-copy]');
+        if (copy?.dataset?.dossierCopy) {
+            const status = page.querySelector('[data-dossier-copy-status]');
+            const announce = message => { if (status) status.textContent = message; };
+            const write = view.navigator?.clipboard?.writeText(copy.dataset.dossierCopy);
+            if (!write) { announce('Copie indisponible dans ce navigateur.'); return; }
+            write.then(() => {
+                announce('Copié dans le presse-papiers.');
+                copy.textContent = 'Copié';
+                view.setTimeout(() => { copy.textContent = 'Copier'; }, 1800);
+            }, () => announce('Copie refusée par le navigateur.'));
+            return;
+        }
         const link = event.target.closest('a[href^="#"], [data-dialog-target]');
         if (!link) return;
         const hash = link.dataset.dialogTarget ? `#${link.dataset.dialogTarget}` : link.getAttribute('href');

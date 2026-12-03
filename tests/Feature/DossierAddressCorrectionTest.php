@@ -2,6 +2,8 @@
 
 use App\Models\Appointment;
 use App\Models\Dossier;
+use App\Models\Lot;
+use App\Models\LotAppointment;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\Crm\DossierBooking;
@@ -66,6 +68,24 @@ it('queries Mapbox for suggestions without exposing the token or mutating the do
     Http::assertSent(fn ($request) => $request['autocomplete'] === 'true' && $request['types'] === 'address,postcode,place,locality'
         && $request['access_token'] === 'fixture-mapbox-token');
     expect($this->dossier->fresh()->getAttributes())->toBe($before);
+});
+
+it('uses an already corrected CRM address even before a legacy lot line has been synchronized', function () {
+    $lot = Lot::create(['name' => 'Lot 1261 test', 'type' => Lot::TYPE_FULL_CONTROL, 'service_id' => $this->service->id, 'created_by' => $this->actor->id]);
+    $row = $lot->appointments()->create(['customer_name' => 'Nom fictif', 'address' => 'Erreur ancienne', 'postal_code' => '75012',
+        'city' => 'Paris', 'department_code' => '75', 'status' => LotAppointment::STATUS_PENDING]);
+    $row->forceFill(['dossier_operation_id' => $this->operation->id])->save();
+    $this->dossier->forceFill(['inspection_geocode' => DossierLocation::metadata($this->dossier, ['latitude' => 48.86, 'longitude' => 2.35])])->save();
+    $this->get(route('planner.book', ['lot_q' => $lot->name]))->assertOk()->assertSee('1 rue Exemple');
+    $this->postJson(route('planner.book.analyze'), ['lot_appointment_id' => $row->id])->assertOk()
+        ->assertJsonPath('crm_appointment.address', '1 rue Exemple')->assertJsonPath('crm_appointment.latitude', 48.86);
+    expect($row->fresh()->address)->toBe('Erreur ancienne');
+
+    Http::fake(['api.mapbox.com/*' => Http::response(['features' => [$this->feature]])]);
+    $this->patch($this->url, $this->data)->assertSessionHasNoErrors();
+    expect($row->fresh()->address)->toBe('8 rue Corrigée')->and($row->fresh()->postal_code)->toBe('69001')
+        ->and($row->fresh()->department_code)->toBe('69');
+    expect(Appointment::count())->toBe(0);
 });
 
 it('stores the server resolved address and durable point with private audit and no status or appointment change', function () {

@@ -1,5 +1,6 @@
 import { requestAppointmentPlacement } from './appointment-placement.js';
 import { formatAppointmentInput, formatAppointmentDateTime, serializeAppointmentInput } from './appointment-date-time.js';
+import { offerLinkedLotBooking } from './linked-lot-booking.js';
 
 export function reschedulePayload(context, fields) {
     return {
@@ -157,6 +158,8 @@ export function initAppointmentReschedule(root = document, browser = window) {
             resultLink.href = result.planning_url; resultLink.hidden = false;
             applyRescheduledAppointment(result, root);
             root.dispatchEvent(new browser.CustomEvent('techcalendar:appointment-rescheduled', { detail: result }));
+            const paired = await offerLinkedLotBooking(result.linked_lot_offer, root, browser);
+            if (paired?.message) feedback.textContent += ` ${paired.message}`;
         } catch (error) { feedback.textContent = error.message; feedback.classList.add('text-rose-700'); }
         finally {
             pending = false; fieldset.disabled = false;

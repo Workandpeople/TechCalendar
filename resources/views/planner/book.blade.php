@@ -684,6 +684,7 @@
                                             @if (config('crm.v2_enabled'))
                                                 <option value="pending_only">À placer uniquement</option>
                                                 <option value="problem">Problème RDV</option>
+                                                <option value="cancelled">Dossier annulé</option>
                                             @endif
                                             <option value="all">Tous les traitements</option>
                                             <option value="placed">RDV placé</option>
@@ -715,6 +716,8 @@
                             @foreach ($lot['appointments'] as $appointment)
                                 @php
                                     $isProblem = ($appointment['dossier_status']['key'] ?? null) === 'problem';
+                                    $isCancelled = ($appointment['dossier_status']['key'] ?? null) === 'cancelled'
+                                        || ($appointment['appointment_status'] ?? null) === \App\Models\Appointment::STATUS_CANCELLED;
                                     $isPlaced = (bool) $appointment['is_placed'];
                                     $isContactProcessed = (bool) ($appointment['is_contact_processed'] ?? false);
                                     $canContact = (bool) ($appointment['can_contact'] ?? false);
@@ -746,14 +749,19 @@
                                     ])));
                                     $lotAppointmentFilterStatus = match (true) {
                                         $isProblem => 'problem',
+                                        $isCancelled => 'cancelled',
                                         $isPlaced => 'placed',
                                         $isContactProcessed => 'contact_processed',
                                         default => 'pending',
                                     };
-                                    $lotAppointmentFilterProcessing = trim(implode(' ', array_filter([
-                                        ($isPlaced || (!$isContactProcessed && $lot['physical_open'])) ? 'physical' : null,
-                                        ($isContactProcessed || $canContact) ? 'contact' : null,
-                                    ])));
+                                    $lotAppointmentFilterProcessing = $appointment['processing_mode'] ?: match (true) {
+                                        $isPlaced => 'physical',
+                                        $isContactProcessed => 'contact',
+                                        default => trim(implode(' ', array_filter([
+                                            $lot['supports_physical'] ? 'physical' : null,
+                                            $lot['supports_contact'] ? 'contact' : null,
+                                        ]))),
+                                    };
                                 @endphp
                                 <article
                                     class="lot-appointment-row gc-booking-request-row {{ config('crm.v2_enabled') ? 'gc-booking-lot-row' : '' }}"
@@ -774,7 +782,7 @@
                                                 ! empty($appointment['installer_name']) ? 'Installateur : '.$appointment['installer_name'] : null,
                                             ])));
                                         @endphp
-                                        <h4 class="gc-booking-request-name">{{ $appointment['company_name'] ?: $appointment['customer_name'] }}</h4>
+                                        <h4 class="gc-booking-request-name" @if (config('crm.v2_enabled')) tabindex="0" data-lot-follow-up-preview="{{ route('planner.book.lots.appointments.follow-up-preview', $appointment['id'], absolute: false) }}" @endif>{{ $appointment['company_name'] ?: $appointment['customer_name'] }}</h4>
                                         @if ($lotAppointmentBusiness !== '')
                                             <p class="gc-booking-request-meta">{{ $lotAppointmentBusiness }}</p>
                                         @endif
@@ -787,7 +795,7 @@
                                                 RDV lot #{{ $appointment['id'] }}
                                             @endif
                                         </p>
-                                        @if (! $isProblem && ($isPlaced || $isContactProcessed))
+                                        @if (! $isProblem && ! $isCancelled && ($isPlaced || $isContactProcessed))
                                             <span class="gc-booking-request-postal">{{ $isPlaced ? 'RDV placé' : 'Contact traité' }}</span>
                                         @endif
                                     </div>
@@ -812,7 +820,7 @@
                                     <div class="gc-booking-request-service">
                                         <span class="gc-booking-request-service-type">LOT</span>
                                         <span class="gc-booking-request-service-name">{{ $appointment['service_label'] ?: 'Prestation non renseignée' }}</span>
-                                        @unless ($isProblem || $isPlaced || $isContactProcessed)
+                                        @unless ($isProblem || $isCancelled || $isPlaced || $isContactProcessed)
                                             @php
                                                 $defaultProcessingMode = $canSearch ? 'physical' : ($canContact ? 'contact' : 'physical');
                                             @endphp
@@ -845,7 +853,7 @@
                                         </div>
                                     @endif
 
-                                    @if ($isProblem)
+                                    @if ($isProblem || $isCancelled)
                                         <div class="gc-booking-request-actions text-xs font-medium text-orange-900">À suivre depuis la fiche CRM.</div>
                                     @elseif ($isPlaced)
                                         <div class="gc-booking-request-actions">
@@ -5291,14 +5299,14 @@
             manualBookingToggle?.classList.add('hidden');
             placementConfirmationSection?.classList.remove('hidden');
 
-            placementConfirmationSection.querySelector('h2').textContent = isReplacement
-                ? 'Le rendez-vous a bien été replacé'
-                : 'Le rendez-vous a bien été placé';
+            placementConfirmationSection.querySelector('h2').textContent = data.linked_appointment_id
+                ? (isReplacement ? 'Les deux rendez-vous ont bien été replacés' : 'Les deux rendez-vous ont bien été placés')
+                : (isReplacement ? 'Le rendez-vous a bien été replacé' : 'Le rendez-vous a bien été placé');
             placementConfirmationSection.querySelector('span').textContent = data.forced_placement
                 ? (isReplacement ? 'Replacement forcé confirmé' : 'Placement forcé confirmé')
                 : (isReplacement ? 'Replacement confirmé' : 'Placement confirmé');
             document.getElementById('booking_confirmation_reference').textContent = data.appointment_id
-                ? `RDV #${data.appointment_id}`
+                ? `RDV #${data.appointment_id}${data.linked_appointment_id ? ` et #${data.linked_appointment_id}` : ''}`
                 : (isReplacement ? 'RDV replacé' : 'RDV créé');
             document.getElementById('booking_confirmation_date').textContent = formatDateTimeForConfirmation(startsAt);
             document.getElementById('booking_confirmation_customer').textContent = props.customer_name || '-';
@@ -6335,6 +6343,7 @@
             bookingLotDefaultStatusFilter,
             'pending_only',
             'problem',
+            'cancelled',
             'placed',
             'contact_processed',
         ]);
@@ -7305,6 +7314,8 @@
                 } else {
                     document.dispatchEvent(new CustomEvent('techcalendar:booking-pending-changed'));
                 }
+                const paired = await window.TechCalendarLinkedLotBooking?.(data.linked_lot_offer);
+                if (paired?.appointment_id) data.linked_appointment_id = paired.appointment_id;
                 showPlacementConfirmation(data, payload, confirmedEvent);
             } catch (error) {
                 reportStatus(error.message || (bookingIsReplacementMode ? 'Replacement impossible.' : 'Création impossible.'), 'error');

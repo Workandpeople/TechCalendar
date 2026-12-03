@@ -12,12 +12,12 @@ use App\Models\Dossier;
 use App\Models\DossierActivity;
 use App\Models\DossierDocument;
 use App\Models\DossierSms;
-use App\Models\Lot;
 use App\Models\TechnicianIncident;
 use App\Models\User;
 use App\Services\Capcee\CapceeReports;
 use App\Services\Crm\CollectedDossierDocuments;
 use App\Services\Crm\ContentAudience;
+use App\Services\Crm\DossierAppointmentRescheduler;
 use App\Services\Crm\DossierDocumentIntake;
 use App\Services\Crm\DossierLinkedDocuments;
 use App\Services\Crm\DossierListFacets;
@@ -28,7 +28,6 @@ use App\Services\Crm\DossierMapPreview;
 use App\Services\Crm\DossierPlanningAssignment;
 use App\Services\Crm\DossierRegistry;
 use App\Services\Crm\DossierTable;
-use App\Services\LotBookingQueue;
 use App\Services\Sms\DossierSmsService;
 use App\Services\Sms\SmsConfiguration;
 use Illuminate\Http\JsonResponse;
@@ -119,9 +118,6 @@ class DossierController extends Controller
                 'lotAppointments' => fn ($rows) => $rows->whereNull('appointment_id')->with('lot')->orderBy('id')->limit(2),
             ])
             ->withCount('appointments')]);
-        $unplacedLotIds = $dossier->operations->flatMap(fn ($operation) => $operation->lotAppointments->pluck('lot_id'))->unique();
-        $openPhysicalLotIds = $unplacedLotIds->isEmpty() ? collect()
-            : app(LotBookingQueue::class)->eligible(Lot::query()->whereKey($unplacedLotIds->all()), 'physical')->pluck('id');
         if ($request->user()->can('reviewBilling', TechnicianIncident::class)) {
             $dossier->loadCount(['technicianIncidents as travel_review_count' => fn ($query) => $query->whereIn('billing_status', ['review', 'billable'])]);
         }
@@ -135,7 +131,7 @@ class DossierController extends Controller
         return view('crm.dossiers.show', [
             ...app(DossierRegistry::class)->references(),
             'dossier' => $dossier,
-            'openPhysicalLotIds' => $openPhysicalLotIds,
+            'bookingActions' => app(DossierAppointmentRescheduler::class)->availableActions($request->user(), $dossier),
             'mailTemplates' => app(DossierMail::class)->templates(),
             'mailDeliveries' => $request->user()->can('update', $dossier) ? app(DossierMailDelivery::class)->recent($dossier) : [],
             'technicians' => User::query()->where('role', 2)->where('admin', false)->with('services:id')->orderBy('last_name')->get(['id', 'first_name', 'last_name']),

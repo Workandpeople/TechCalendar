@@ -26,6 +26,7 @@ use App\Services\Crm\AppointmentSlotAvailability;
 use App\Services\Crm\DossierBooking;
 use App\Services\Crm\DossierLocation;
 use App\Services\Crm\DossierMapPreview;
+use App\Services\Crm\LinkedLotBooking;
 use App\Services\Crm\LotDossierStatus;
 use App\Services\Crm\LotDossiers;
 use App\Services\Crm\NativeAppointmentPlacement;
@@ -514,6 +515,8 @@ class PlannerBookingController extends Controller
                     'end' => AppointmentDateTime::formatStored($appointment->ends_at), 'duration_minutes' => $appointment->duration_minutes],
                 'forced_placement' => (bool) ($payload['force_placement'] ?? false),
                 'mail_recipient_email' => $appointmentMailData->defaultRecipientEmail($appointment), 'global_plus' => null,
+                'linked_lot_offer' => $appointment->wasRecentlyCreated || $appointment->wasChanged(['starts_at', 'ends_at', 'technician_id', 'status'])
+                    ? rescue(fn () => app(LinkedLotBooking::class)->offer($request->user(), $appointment, ! $appointment->wasRecentlyCreated)) : null,
             ]);
         }
         $crmAppointment = DossierLocation::planningRequest($crmAppointment);
@@ -743,6 +746,7 @@ class PlannerBookingController extends Controller
             'forced_placement' => (bool) ($payload['force_placement'] ?? false),
             'mail_recipient_email' => $appointmentMailData->defaultRecipientEmail($appointment),
             'global_plus' => $globalPlus,
+            'linked_lot_offer' => rescue(fn () => app(LinkedLotBooking::class)->offer($request->user(), $appointment, $replacementAppointment !== null)),
         ], $replacementAppointment ? 200 : 201);
     }
 
@@ -1423,11 +1427,15 @@ class PlannerBookingController extends Controller
         ]);
     }
 
-    public function prepareLotDossier(LotAppointment $lotAppointment, LotDossiers $dossiers): RedirectResponse
+    public function prepareLotDossier(Request $request, LotAppointment $lotAppointment, LotDossiers $dossiers): RedirectResponse|JsonResponse
     {
         abort_unless(config('crm.v2_enabled'), 404);
         Gate::authorize('create', Dossier::class);
         $operation = $dossiers->prepare($lotAppointment);
+
+        if ($request->expectsJson()) {
+            return response()->json(['dossier_url' => route('v2.dossiers.show', $operation->dossier_id, absolute: false)]);
+        }
 
         return to_route('v2.dossiers.show', $operation->dossier_id);
     }
@@ -1454,7 +1462,8 @@ class PlannerBookingController extends Controller
                 'appointments' => fn ($query) => $query
                     ->with([
                         'appointment:id,technician_id,service_id,starts_at,ends_at,dossier_operation_id,status',
-                        ...($native ? ['appointment.dossierOperation:id,dossier_id,legacy_status', 'crmOperation:id,dossier_id,legacy_status'] : []),
+                        ...($native ? ['appointment.dossierOperation:id,dossier_id,legacy_status', 'crmOperation:id,dossier_id,legacy_status',
+                            'crmOperation.dossier:id,address,postal_code,city,inspection_geocode,deleted_at'] : []),
                         'appointment.service:id,type,name',
                         'appointment.technician:id,first_name,last_name,department_code,role',
                         'appointment.technician.departments:code',
@@ -1471,10 +1480,19 @@ class PlannerBookingController extends Controller
 
         return $lots->through(
             function (Lot $lot) use ($autoCompletion, $native): array {
+                if ($native) {
+                    foreach ($lot->appointments as $row) {
+                        if ($row->appointment_id === null && ($dossier = $row->crmOperation?->dossier) && ! $dossier->trashed()) {
+                            LotImportLocation::applyDossierAddress($row, $dossier);
+                        }
+                    }
+                }
                 $statsAppointments = $lot->appointments->reject(fn (LotAppointment $appointment): bool => $this->isExcludedFromLotStats($appointment));
                 $physicalProcessedAppointments = $statsAppointments->filter(fn (LotAppointment $appointment): bool => $this->isPhysicalProcessedLotAppointment($appointment));
                 $problem = fn (LotAppointment $appointment): bool => $native && (LotDossierStatus::forRow($appointment)['key'] ?? null) === 'problem';
-                $placeableAppointments = $statsAppointments->filter(fn (LotAppointment $appointment): bool => $this->isPlaceableLotAppointment($appointment) && ! $problem($appointment));
+                $blocked = fn (LotAppointment $appointment): bool => $native
+                    && in_array(LotDossierStatus::forRow($appointment)['key'] ?? null, ['problem', 'cancelled'], true);
+                $placeableAppointments = $statsAppointments->filter(fn (LotAppointment $appointment): bool => $this->isPlaceableLotAppointment($appointment) && ! $blocked($appointment));
                 $contactProcessedAppointments = $statsAppointments->filter(fn (LotAppointment $appointment): bool => $this->isContactProcessedLotAppointment($appointment));
                 $status = Lot::normalizedStatus($lot->status);
                 $statusMeta = $this->lotStatusMeta($status);
@@ -1571,6 +1589,8 @@ class PlannerBookingController extends Controller
                         'status' => $appointment->status,
                         'status_label' => $appointment->statusLabel(),
                         'dossier_status' => $native ? LotDossierStatus::forRow($appointment) : null,
+                        'appointment_status' => $appointment->appointment?->status,
+                        'processing_mode' => $appointment->processing_mode,
                         'appointment_id' => $appointment->appointment_id,
                         'is_placed' => $this->isPlacedLotAppointment($appointment),
                         'is_contact_processed' => $this->isContactProcessedLotAppointment($appointment),
@@ -1584,9 +1604,9 @@ class PlannerBookingController extends Controller
                             ? $appointment->appointment->service->display_type.' - '.$appointment->appointment->service->name
                             : null,
                         'tracking_url' => $this->trackingUrlForLotAppointment($appointment, 'planner.tracking'),
-                        'can_contact' => ! $problem($appointment) && $this->isPlaceableLotAppointment($appointment) && $contactOpen,
+                        'can_contact' => ! $blocked($appointment) && $this->isPlaceableLotAppointment($appointment) && $contactOpen,
                         'contact_url' => route('planner.book.lots.appointments.contact', $appointment),
-                        'can_search' => ! $problem($appointment) && $this->isPlaceableLotAppointment($appointment)
+                        'can_search' => ! $blocked($appointment) && $this->isPlaceableLotAppointment($appointment)
                             && $physicalOpen
                             && ($appointment->service_id !== null || $lot->service_id !== null)
                             && filled($appointment->address)
@@ -1698,10 +1718,18 @@ class PlannerBookingController extends Controller
                 'lot.coffracServiceAlias:id,service_id,source,external_name',
                 'service:id,type,name,average_duration_minutes',
                 'service.externalAliases:id,service_id,source,external_name',
+                ...(config('crm.v2_enabled') ? ['crmOperation.dossier'] : []),
             ])
             ->whereNull('appointment_id')
             ->whereKey($id)
             ->first();
+
+        if (config('crm.v2_enabled') && ($dossier = $lotAppointment?->crmOperation?->dossier)) {
+            if ($dossier->trashed()) {
+                return null;
+            }
+            LotImportLocation::applyDossierAddress($lotAppointment, $dossier);
+        }
 
         if (! $lotAppointment
             || ! $lotAppointment->lot?->supportsPhysicalProcessing()

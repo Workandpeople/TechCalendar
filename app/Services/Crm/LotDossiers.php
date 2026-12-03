@@ -174,7 +174,38 @@ final class LotDossiers
             'phone' => $row->customer_phone, 'address' => $row->address ?? '', 'city' => $row->city ?? ''];
     }
 
-    public function attachPlacement(DossierOperation $operation, Appointment $appointment): void
+    public function syncInspectionAddress(Dossier $dossier): void
+    {
+        if (! config('crm.v2_enabled') || mb_strlen($dossier->address ?? '') > 255 || mb_strlen($dossier->city ?? '') > 120) {
+            return;
+        }
+        $operations = $dossier->operations()->pluck('id');
+        if ($operations->isEmpty()) {
+            return;
+        }
+        $rows = LotAppointment::query()->whereIn('dossier_operation_id', $operations)
+            ->whereHas('lot', fn ($query) => $query->where('status', '!=', Lot::STATUS_ARCHIVED))
+            ->with('appointment:id,dossier_operation_id')->orderBy('id')->lockForUpdate()->get();
+        foreach ($rows as $row) {
+            if ($row->appointment?->dossier_operation_id && $row->appointment->dossier_operation_id !== $row->dossier_operation_id) {
+                continue;
+            }
+            LotImportLocation::applyDossierAddress($row, $dossier);
+            if ($row->isDirty()) {
+                $row->save();
+            }
+        }
+    }
+
+    public static function applyVerifiedInspectionAddress(LotAppointment $row, Dossier $dossier): void
+    {
+        if (mb_strlen($dossier->address ?? '') <= 255 && mb_strlen($dossier->city ?? '') <= 120
+            && DossierLocation::coordinates($dossier) !== null) {
+            LotImportLocation::applyDossierAddress($row, $dossier);
+        }
+    }
+
+    public function attachPlacement(Dossier $dossier, DossierOperation $operation, Appointment $appointment): void
     {
         if ($operation->source !== 'lot' || ! ctype_digit((string) $operation->source_reference)) {
             return;
@@ -191,6 +222,9 @@ final class LotDossiers
         $previous = $row->appointment_id ? Appointment::withTrashed()->find($row->appointment_id) : null;
         if ($previous && $previous->dossier_operation_id !== $operation->id) {
             throw ValidationException::withMessages(['lot_appointment_id' => 'Cette ligne est désormais liée à un autre rendez-vous. Aucun lien modifié.']);
+        }
+        if ($row->appointment_id === null) {
+            self::applyVerifiedInspectionAddress($row, $dossier);
         }
         $row->forceFill(['appointment_id' => $appointment->id, 'dossier_operation_id' => $operation->id,
             'status' => LotAppointment::STATUS_PLACED, 'processing_mode' => LotAppointment::PROCESSING_MODE_PHYSICAL])->save();

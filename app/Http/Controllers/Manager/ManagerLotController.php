@@ -27,6 +27,7 @@ use App\Services\GlobalPlus\GlobalPlusApiException;
 use App\Services\GlobalPlus\GlobalPlusAppointmentService;
 use App\Services\LotAppointmentUpdateService;
 use App\Services\LotAutoCompletionCalculator;
+use App\Services\LotDeletion;
 use App\Services\LotExcelImportService;
 use App\Services\LotImportConfirmationService;
 use App\Services\LotImportLocation;
@@ -111,7 +112,7 @@ class ManagerLotController extends Controller
             'service_id' => ['nullable', 'integer'],
             'dossier_status' => ['nullable', Rule::in(array_keys(DossierStatusCatalog::manualStates()))],
         ]);
-        $rows = LotAppointment::query()->with(['lot:id,name,service_id', 'lot.service', 'service', 'appointment.dossierOperation', 'crmOperation'])
+        $rows = LotAppointment::query()->with(['lot:id,name,service_id', 'lot.service', 'service', 'appointment.dossierOperation', 'crmOperation.dossier:id,address,postal_code,city,inspection_geocode,deleted_at'])
             ->when($filters['q'] ?? null, fn (Builder $query, string $search) => $query->where(fn (Builder $query) => $query
                 ->where(fn (Builder $query) => $this->applySearchFilter($query, $search))
                 ->orWhereHas('lot', fn (Builder $lot) => $lot->where('name', 'like', '%'.$search.'%'))))
@@ -352,62 +353,19 @@ class ManagerLotController extends Controller
         return (int) $payload[$key];
     }
 
-    public function destroy(Request $request, Lot $lot): RedirectResponse
+    public function destroy(Request $request, Lot $lot, LotDeletion $deletion): RedirectResponse
     {
         abort_unless($this->canAccess($request), 403);
 
-        $canForceDelete = $this->canForceDeleteStartedLots($request);
-        $placedAppointmentsCount = $lot->appointments()
-            ->where(function (Builder $query): void {
-                $query
-                    ->whereNotNull('appointment_id')
-                    ->orWhere('status', LotAppointment::STATUS_PLACED)
-                    ->orWhere('status', LotAppointment::STATUS_CONTACT_PROCESSED);
-            })
-            ->count();
-
-        if ($placedAppointmentsCount > 0 && ! $canForceDelete) {
-            return back()->withErrors([
-                'lot' => sprintf(
-                    'Impossible de supprimer ce lot: %d RDV est/sont déjà placé(s).',
-                    $placedAppointmentsCount,
-                ),
-            ]);
-        }
-
-        $lotName = $lot->name;
-        $originalFileDisk = $lot->original_file_disk;
-        $originalFilePath = $lot->original_file_path;
-        $appointmentIds = $canForceDelete
-            ? $lot->appointments()
-                ->whereNotNull('appointment_id')
-                ->pluck('appointment_id')
-                ->filter()
-                ->unique()
-                ->values()
-            : collect();
-
-        $synthesis = DB::transaction(function () use ($lot, $appointmentIds): ?array {
-            if ($appointmentIds->isNotEmpty()) {
-                Appointment::query()
-                    ->whereKey($appointmentIds->all())
-                    ->delete();
-            }
-
-            $current = Lot::query()->lockForUpdate()->findOrFail($lot->id);
-            $current->delete();
-
-            return $current->synthesis;
-        });
-
-        app(LotSynthesis::class)->delete($synthesis);
-        if (filled($originalFileDisk) && filled($originalFilePath)) {
-            Storage::disk($originalFileDisk)->delete($originalFilePath);
+        $deleted = $deletion->delete($request->user(), $lot);
+        app(LotSynthesis::class)->delete($deleted->synthesis);
+        if (filled($deleted->original_file_disk) && filled($deleted->original_file_path)) {
+            Storage::disk($deleted->original_file_disk)->delete($deleted->original_file_path);
         }
 
         return redirect()
             ->route('manager.lots')
-            ->with('status', sprintf('Lot "%s" supprimé.', $lotName));
+            ->with('status', sprintf('Lot "%s" supprimé.', $deleted->name));
     }
 
     public function startImport(Request $request, LotImportPreviewService $imports): JsonResponse
@@ -1330,7 +1288,8 @@ class ManagerLotController extends Controller
     {
         return [
             'appointment:id,technician_id,service_id,starts_at,ends_at,dossier_operation_id,status',
-            ...((bool) config('crm.v2_enabled') ? ['appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,control_outcome,control_submitted_at,control_validated_at', 'crmOperation'] : []),
+            ...((bool) config('crm.v2_enabled') ? ['appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,control_outcome,control_submitted_at,control_validated_at',
+                'crmOperation.dossier:id,address,postal_code,city,inspection_geocode,deleted_at'] : []),
             'service:id,type,name,average_duration_minutes',
             'appointment.service:id,type,name',
             'appointment.technician:id,first_name,last_name,department_code,role',
@@ -1771,8 +1730,12 @@ class ManagerLotController extends Controller
      */
     private function serializeLotAppointment(LotAppointment $appointment, Lot $lot): array
     {
-        $rawPayload = $appointment->raw_payload ?? [];
         $operation = config('crm.v2_enabled') ? ($appointment->appointment?->dossierOperation ?? $appointment->crmOperation) : null;
+        if ($appointment->appointment_id === null && ($dossier = $operation?->dossier) && ! $dossier->trashed()) {
+            $appointment = clone $appointment;
+            LotImportLocation::applyDossierAddress($appointment, $dossier);
+        }
+        $rawPayload = $appointment->raw_payload ?? [];
 
         return [
             'id' => $appointment->id,

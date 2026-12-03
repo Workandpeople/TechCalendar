@@ -79,6 +79,7 @@ class NativeAppointmentPlacement
         $previousStatus = $operation->legacy_status;
         $operation->forceFill(['service_id' => $appointment->service_id, 'legacy_status' => 'RDV ATTENTE VISITE'])->save();
         if ($row) {
+            LotDossiers::applyVerifiedInspectionAddress($row, $dossier);
             $row->forceFill(['appointment_id' => $appointment->id, 'service_id' => $appointment->service_id,
                 'dossier_operation_id' => $operation->id,
                 'status' => LotAppointment::STATUS_PLACED, 'processing_mode' => LotAppointment::PROCESSING_MODE_PHYSICAL])->save();

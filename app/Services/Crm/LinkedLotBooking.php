@@ -1,0 +1,214 @@
+<?php
+
+namespace App\Services\Crm;
+
+use App\Models\Appointment;
+use App\Models\Dossier;
+use App\Models\Lot;
+use App\Models\LotAppointment;
+use App\Models\User;
+use App\Services\LotBookingQueue;
+use App\Services\LotImportLocation;
+use App\Support\LotBeneficiaryName;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+final class LinkedLotBooking
+{
+    public function offer(User $actor, Appointment $anchor, bool $move): ?array
+    {
+        $pair = $this->pair($actor, $anchor, $move);
+        if ($pair === null) {
+            return null;
+        }
+        [$origin, $target] = $pair;
+        $additional = ! $move && ! app(LotBookingQueue::class)->canProcess($target, 'physical');
+
+        return [
+            'url' => route('planner.book.lots.pair', absolute: false),
+            'token' => Crypt::encryptString(json_encode([$actor->id, $anchor->id, $move, $additional, $target->id,
+                $this->proof($origin, $target, $anchor), now()->addMinutes(5)->timestamp], JSON_THROW_ON_ERROR)),
+            'move' => $move,
+            'additional' => $additional,
+            'customer' => $target->customer_name,
+            'address' => $this->address($target),
+            'reference' => $target->internalReference(),
+            'service' => ($target->crmOperation?->service ?? $target->service ?? $target->lot->service)?->name,
+            'start' => AppointmentDateTime::formatStored($anchor->starts_at),
+            'technician' => $anchor->technician?->full_name,
+            'previous_start' => AppointmentDateTime::formatStored($target->appointment?->starts_at),
+            'previous_technician' => $target->appointment?->technician?->full_name,
+        ];
+    }
+
+    public function confirm(User $actor, string $token): Appointment
+    {
+        try {
+            $data = json_decode(Crypt::decryptString($token), true, flags: JSON_THROW_ON_ERROR);
+        } catch (DecryptException|\JsonException) {
+            throw $this->stale();
+        }
+        if (! is_array($data) || count($data) !== 7) {
+            throw $this->stale();
+        }
+        [$userId, $anchorId, $move, $additional, $targetId, $proof, $expires] = $data;
+        if ($userId !== $actor->id || now()->timestamp >= $expires) {
+            throw $this->stale();
+        }
+
+        return DB::transaction(function () use ($actor, $anchorId, $move, $additional, $targetId, $proof): Appointment {
+            $anchor = Appointment::query()->lockForUpdate()->find($anchorId);
+            $pair = $anchor ? $this->pair($actor, $anchor, $move, lock: true) : null;
+            if ($pair === null || $pair[1]->id !== $targetId || ! hash_equals($proof, $this->proof($pair[0], $pair[1], $anchor))) {
+                throw $this->stale();
+            }
+            $target = $pair[1];
+            $existing = $target->appointment;
+            $operation = $existing?->dossierOperation ?? $target->crmOperation ?? app(LotDossiers::class)->prepare($target);
+            $dossier = $operation->dossier;
+
+            $appointment = app(DossierAppointmentRescheduler::class)->reschedule($actor, $dossier, $operation, [
+                'version' => $dossier->version, 'appointment_id' => $existing?->id, 'updated_at' => $existing?->updated_at?->toIso8601String(),
+                'technician_id' => $anchor->technician_id, 'starts_at' => AppointmentDateTime::formatStored($anchor->starts_at),
+                'duration_minutes' => $existing?->duration_minutes ?? $anchor->duration_minutes,
+            ], allowAdditionalLotRow: $additional);
+            $dossier->activities()->create([
+                'author_id' => $actor->id, 'kind' => 'appointment_grouped',
+                'body' => 'Créneau de la ligne voisine confirmé avec le RDV #'.$anchor->id,
+                'changed_fields' => ['anchor_appointment_id' => $anchor->id, 'appointment_id' => $appointment->id, 'move' => $move],
+                'client_visible' => false, 'delegataire_visible' => false,
+            ]);
+
+            return $appointment;
+        }, 3);
+    }
+
+    /** @return array{LotAppointment,LotAppointment}|null */
+    private function pair(User $actor, Appointment $anchor, bool $move, bool $lock = false): ?array
+    {
+        if (! config('crm.v2_enabled') || ! $anchor->dossier_operation_id || ! $anchor->starts_at?->isFuture()
+            || $anchor->status !== Appointment::STATUS_SCHEDULED || in_array($anchor->external_source, ['mar', 'mymar'], true)
+            || ! $anchor->dossierOperation?->dossier || ! Gate::forUser($actor)->allows('update', $anchor->dossierOperation->dossier)) {
+            return null;
+        }
+        $relations = ['lot', 'crmOperation.dossier', 'appointment.dossierOperation.dossier'];
+        $originRows = $anchor->lotAppointments()->with($relations)->when($lock, fn ($query) => $query->lockForUpdate())->limit(2)->get();
+        $origin = $originRows->first();
+        if ($originRows->count() !== 1 || ! $origin->row_number || ! $this->mutable($origin) || ! $this->precise($origin, $anchor)) {
+            return null;
+        }
+        $address = $this->normalized($this->address($origin));
+        $name = $this->name($origin);
+        if ($name === '') {
+            return null;
+        }
+
+        $matches = $origin->lot->appointments()->whereIn('row_number', [$origin->row_number - 1, $origin->row_number + 1])
+            ->with($relations)->orderBy('id')->when($lock, fn ($query) => $query->lockForUpdate())->limit(8)->get()
+            ->filter(function (LotAppointment $row) use ($anchor, $actor, $move, $address, $origin): bool {
+                if (! $this->mutable($row) || $row->appointment_id === $anchor->id) {
+                    return false;
+                }
+                $operation = $row->appointment?->dossierOperation ?? $row->crmOperation;
+                if ($operation?->id === $anchor->dossier_operation_id || ($operation && (! $operation->dossier || ! Gate::forUser($actor)->allows('update', $operation->dossier)))) {
+                    return false;
+                }
+                $state = $operation ? DossierStatusCatalog::describe($operation->legacy_status)['key'] : null;
+                if ($move ? (! $row->appointment || $row->appointment->status !== Appointment::STATUS_SCHEDULED
+                    || ! $row->appointment->starts_at?->isFuture() || $state !== 'awaiting_visit')
+                    : (! LotDossiers::canPrepare($row, $row->lot) || ($operation ? $state !== 'pending' : ! Gate::forUser($actor)->allows('create', Dossier::class)))) {
+                    return false;
+                }
+                if ($row->appointment && in_array($row->appointment->external_source, ['mar', 'mymar'], true)) {
+                    return false;
+                }
+                $serviceId = $operation?->service_id ?? $row->service_id ?? $row->lot->service_id;
+
+                return $this->precise($row, $row->appointment) && $this->normalized($this->address($row)) === $address && $this->sameBeneficiary($origin, $row)
+                    && $serviceId && $anchor->technician?->services()->whereKey($serviceId)->exists();
+            })->values();
+
+        return $matches->count() === 1 ? [$origin, $matches->first()] : null;
+    }
+
+    private function mutable(LotAppointment $row): bool
+    {
+        return $row->lot?->supportsPhysicalProcessing() && ! Lot::isArchivedStatus($row->lot->status)
+            && ! $row->excluded_from_lot_stats && $row->physical_satisfaction === null
+            && $row->contact_satisfaction === null && $row->contact_processed_at === null
+            && $row->processing_mode !== LotAppointment::PROCESSING_MODE_CONTACT;
+    }
+
+    private function precise(LotAppointment $row, ?Appointment $appointment): bool
+    {
+        $dossier = ($appointment?->dossierOperation ?? $row->crmOperation)?->dossier;
+        if ($dossier && ! $dossier->trashed()) {
+            LotImportLocation::applyDossierAddress($row, $dossier);
+        }
+        if (! filled($row->address) || ! filled($row->city) || ! preg_match('/^[0-9]{5}$/D', $row->postal_code ?? '')
+            || $this->normalized($row->address) === $this->normalized($row->city)
+            || LotImportLocation::planningMetadata($row)['location_precision'] !== 'address') {
+            return false;
+        }
+        if ($appointment === null) {
+            return true;
+        }
+
+        return DossierLocation::point($appointment->latitude, $appointment->longitude) !== null
+            && ! in_array($appointment->external_payload['location_precision'] ?? null, ['city', 'unverified'], true)
+            && in_array($this->normalized($appointment->address), [$this->normalized($row->address), $this->normalized($this->address($row))], true);
+    }
+
+    private function address(LotAppointment $row): string
+    {
+        return trim($row->address.', '.trim($row->postal_code.' '.$row->city));
+    }
+
+    private function normalized(string $value): string
+    {
+        return Str::squish(preg_replace('/[^a-z0-9]+/', ' ', strtolower(Str::ascii($value))) ?? '');
+    }
+
+    private function name(LotAppointment $row): string
+    {
+        return $this->normalized(trim($row->customer_first_name.' '.$row->customer_last_name) ?: ($row->customer_name ?? ''));
+    }
+
+    private function sameBeneficiary(LotAppointment $origin, LotAppointment $target): bool
+    {
+        $company = LotBeneficiaryName::normalize($origin->company_name ?? '');
+        if ($company !== LotBeneficiaryName::normalize($target->company_name ?? '')) {
+            return false;
+        }
+        if ($this->name($origin) === $this->name($target)) {
+            return true;
+        }
+
+        [$originSurname, $originNumber] = LotBeneficiaryName::splitNumber($origin->customer_last_name ?? '');
+        [$targetSurname, $targetNumber] = LotBeneficiaryName::splitNumber($target->customer_last_name ?? '');
+        $firstName = LotBeneficiaryName::normalize($origin->customer_first_name ?? '');
+
+        return $originNumber !== null && $targetNumber !== null && $originNumber !== $targetNumber
+            && ($firstName !== '' || $company !== '')
+            && $firstName === LotBeneficiaryName::normalize($target->customer_first_name ?? '')
+            && LotBeneficiaryName::normalize($originSurname) === LotBeneficiaryName::normalize($targetSurname);
+    }
+
+    private function proof(LotAppointment $origin, LotAppointment $target, Appointment $anchor): string
+    {
+        $slot = fn (?Appointment $appointment) => $appointment?->only(['id', 'status', 'technician_id', 'starts_at', 'ends_at', 'updated_at']);
+        $row = fn (LotAppointment $row) => [$row->id, $row->row_number, $row->updated_at, $this->address($row), $this->name($row),
+            $row->crmOperation?->dossier?->version, $row->crmOperation?->legacy_status];
+
+        return hash('sha256', json_encode([$row($origin), $row($target), $slot($anchor), $slot($target->appointment)], JSON_THROW_ON_ERROR));
+    }
+
+    private function stale(): ValidationException
+    {
+        return ValidationException::withMessages(['pair' => 'Le dossier voisin ou le créneau a changé. Aucun second RDV modifié.']);
+    }
+}

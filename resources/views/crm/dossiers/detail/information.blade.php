@@ -10,8 +10,8 @@
         <h3 class="gc-dossier-subtitle"><x-nav-icon name="users" />Bénéficiaire</h3>
         <dl class="gc-dossier-information">
             <div><dt>Raison sociale</dt><dd>{{ $dossier->company_name ?: $dossier->legacy_label ?: 'Non renseignée' }}</dd></div>
-            <div><dt>Nom et prénom</dt><dd>{{ trim($dossier->first_name.' '.$dossier->last_name) ?: 'Non renseignés' }}</dd></div>
-            <div><dt>Téléphone</dt><dd>{{ $dossier->phone ?: 'Non renseigné' }}</dd></div>
+            <div><dt>Nom et prénom</dt><dd class="flex flex-wrap items-center gap-2">{{ trim($dossier->first_name.' '.$dossier->last_name) ?: 'Non renseignés' }} <x-dossier-copy :value="trim($dossier->first_name.' '.$dossier->last_name)" label="le nom et le prénom" /></dd></div>
+            <div><dt>Téléphone</dt><dd class="flex flex-wrap items-center gap-2">{{ $dossier->phone ?: 'Non renseigné' }} <x-dossier-copy :value="$dossier->phone" label="le téléphone" /></dd></div>
             <div><dt>Email</dt><dd>{{ $dossier->email ?: 'Non renseigné' }}</dd></div>
             @if ($dossier->beneficiary_address)<div class="gc-dossier-information-wide"><dt>Adresse administrative</dt><dd>{{ $dossier->beneficiary_address }} {{ $dossier->beneficiary_postal_code }} {{ $dossier->beneficiary_city }}</dd></div>@endif
         </dl>
@@ -19,9 +19,11 @@
         <dl class="gc-dossier-information">
             <div><dt>Nom du site</dt><dd>{{ $dossier->site_name ?: 'Non renseigné' }}</dd></div>
             <div class="gc-dossier-information-wide"><dt>Adresse de l’intervention</dt><dd class="gc-dossier-address-row"><span>{{ $dossier->address }}<span class="block">{{ $dossier->postal_code }} {{ $dossier->city }}</span><x-dossier-location-warning :dossier="$dossier" /></span>
+                <x-dossier-copy :value="\App\Services\Crm\DossierLocation::address($dossier)" label="l’adresse complète" />
                 @can('update', $dossier)<button type="button" class="gc-btn-secondary gc-address-edit" data-dialog-target="corriger-adresse"><x-nav-icon name="edit" />Modifier l’adresse</button>@endcan
             </dd></div>
         </dl>
+        <p data-dossier-copy-status class="mt-2 text-xs text-slate-600 empty:hidden" role="status" aria-live="polite"></p>
     </div>
 </section>
 @can('update', $dossier)

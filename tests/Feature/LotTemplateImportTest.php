@@ -84,6 +84,29 @@ it('rejects shifted template columns rather than guessing them', function () {
     Http::assertNothingSent();
 });
 
+it('numbers only pairs for the same beneficiary and full address without changing original cells', function () {
+    $appointments = app(LotTemplateMapper::class)->normalize(app(LotSpreadsheetExtractor::class)->extract(LotTemplateFile::upload([
+        LotTemplateFile::row([0 => 'PAIR-1', 8 => '']),
+        LotTemplateFile::row([0 => 'PAIR-2', 4 => '60 110', 8 => '']),
+        LotTemplateFile::row([0 => 'OTHER-ADDRESS', 3 => '15 rue Exemple', 8 => '']),
+        LotTemplateFile::row([0 => 'OTHER-PERSON', 2 => 'Dominique', 8 => '']),
+        LotTemplateFile::row([0 => 'NUMBERED-1', 1 => 'COLIN 1']),
+        LotTemplateFile::row([0 => 'NUMBERED-2', 1 => 'COLIN 2']),
+        LotTemplateFile::row([0 => 'PARTIAL-1', 1 => 'ORION 2']),
+        LotTemplateFile::row([0 => 'PARTIAL-2', 1 => 'ORION']),
+        LotTemplateFile::row([0 => 'TRIPLE-1', 1 => 'GABIN']),
+        LotTemplateFile::row([0 => 'TRIPLE-2', 1 => 'GABIN']),
+        LotTemplateFile::row([0 => 'TRIPLE-3', 1 => 'GABIN']),
+    ])))['appointments'];
+
+    expect(array_column($appointments, 'customer_last_name'))->toBe([
+        'MARTIN 1', 'MARTIN 2', 'MARTIN', 'MARTIN', 'COLIN 1', 'COLIN 2', 'ORION 2', 'ORION 1', 'GABIN', 'GABIN', 'GABIN',
+    ])->and($appointments[0]['customer_name'])->toBe('Camille MARTIN 1')
+        ->and($appointments[0]['internal_reference'])->toBe('PAIR-1')
+        ->and($appointments[0]['raw_payload'][LotTemplateMapper::HEADERS[1]])->toBe('MARTIN');
+    Http::assertNothingSent();
+});
+
 it('sends only unique addresses to AI and preserves every other field', function () {
     config(['services.openai.api_key' => 'fake-key']);
     $appointments = app(LotTemplateMapper::class)->normalize(app(LotSpreadsheetExtractor::class)->extract(
@@ -153,6 +176,7 @@ it('previews and confirms a template with deduplicated inspection geocoding and 
     $lot = app(LotImportConfirmationService::class)->confirm($preview, [2, 3]);
     $appointment = $lot->appointments()->orderBy('row_number')->first();
     expect($lot->appointments()->count())->toBe(2)
+        ->and($lot->appointments()->orderBy('row_number')->pluck('customer_last_name')->all())->toBe(['MARTIN 1', 'MARTIN 2'])
         ->and($lot->delegataire)->toBe('Delegataire choisi')
         ->and($appointment->internal_reference)->toBe('ALVEA-ACT-1616542/OP-2261616')
         ->and($appointment->customer_email)->toBe('beneficiaire@example.test')

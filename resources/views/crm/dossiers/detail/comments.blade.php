@@ -11,7 +11,15 @@
                         <p>{{ $comment->authorLabel() }}</p>
                         <time datetime="{{ $comment->created_at?->toIso8601String() }}">{{ $comment->created_at?->format('d/m/Y H:i') }}</time>
                     </div>
-                    <x-comment-excerpt :body="$comment->body" />
+                    @php($globalNumber = $comment->changed_fields['global_plus_reference'] ?? null)
+                    @if (is_string($globalNumber) && in_array($comment->body, ['Dossier créé dans Global+ : '.$globalNumber, 'Dossier créé dans Global+ : '.$globalNumber.'.'], true))
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span>Dossier créé dans Global+ : {{ $globalNumber }}</span>
+                            <x-dossier-copy :value="$globalNumber" label="le numéro Global+" />
+                        </div>
+                    @else
+                        <x-comment-excerpt :body="$comment->body" />
+                    @endif
                     <div class="gc-dossier-comment-sharing">
                         <x-dossier-sharing :action="route('v2.dossiers.comments.sharing', [$dossier, $comment->id])"
                             :visible="app(\App\Services\Crm\ClientAccess::class)->commentVisibleToClient($comment, 'client')"

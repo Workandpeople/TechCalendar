@@ -59,6 +59,25 @@ test('opens a dialog without navigating away and keeps the opener for focus rest
     assert.equal(f.target.open, false);
 });
 
+test('copies exactly the field value and announces the result', async () => {
+    const f = fixture();
+    const copy = { dataset: { dossierCopy: '12-3456' }, textContent: 'Copier' };
+    const status = {};
+    let value;
+    let reset;
+    f.page.querySelector = selector => selector === '[data-dossier-copy-status]' ? status : null;
+    f.view.navigator = { clipboard: { writeText: async text => { value = text; } } };
+    f.view.setTimeout = cb => { reset = cb; };
+    initDossierDetail({ querySelector: () => f.page }, f.view);
+    f.handlers.click({ target: { closest: () => copy } });
+    await Promise.resolve();
+    assert.equal(value, '12-3456');
+    assert.equal(status.textContent, 'Copié dans le presse-papiers.');
+    assert.equal(copy.textContent, 'Copié');
+    reset();
+    assert.equal(copy.textContent, 'Copier');
+});
+
 test('reopens validation errors and supports close buttons, Escape close and focus return', () => {
     const f = fixture(true);
     const callbacks = {};

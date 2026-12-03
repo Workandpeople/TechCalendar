@@ -202,13 +202,46 @@ it('rejects a stale quick form after a sample lot reaches its objective or the r
     } else {
         $lot->update(['physical_appointment_target_count' => 0]);
     }
-    $this->patchJson($quickUrl, [
+    $payload = [
         'version' => $draft['version'], 'appointment_id' => null, 'updated_at' => null, 'technician_id' => $tech->id,
         'starts_at' => now()->addWeekdays(2)->setTime(10, 0)->format('Y-m-d\TH:i:s'), 'duration_minutes' => 60,
-    ])->assertUnprocessable()->assertJsonValidationErrors('lot_appointment_id');
+    ];
+    $response = $this->patchJson($quickUrl, $payload)->assertUnprocessable();
+    if ($reassigned) {
+        $response->assertJsonValidationErrors('lot_appointment_id');
+    } else {
+        $response->assertJsonPath('conflicts.0.type', 'lot_target')->assertJsonPath('can_force', true);
+    }
     expect(Appointment::count())->toBe(0)->and($row->fresh()->appointment_id)->toBeNull()
         ->and($row->fresh()->dossier_operation_id)->toBe($otherOperation?->id ?? $operation->id);
+    if (! $reassigned) {
+        $this->patchJson($quickUrl, $payload + ['force_placement' => true, 'force_confirmed' => true])->assertOk()->assertJsonPath('created', true);
+        expect($row->fresh()->appointment_id)->toBe(Appointment::sole()->id);
+    }
 })->with([false, true]);
+
+it('prepares a CRM fiche from an active lot objective already reached and previews notes privately', function () {
+    config(['crm.v2_enabled' => true]);
+    $actor = User::factory()->create(['role' => 0, 'admin' => false]);
+    $service = Service::create(['name' => 'Fiche fictive', 'type' => 'COFFRAC', 'average_duration_minutes' => 60]);
+    $lot = Lot::create(['name' => 'Lot objectif atteint', 'type' => Lot::TYPE_SAMPLE_CONTROL, 'service_id' => $service->id,
+        'created_by' => $actor->id, 'physical_appointment_target_count' => 1]);
+    $lot->appointments()->create(['customer_name' => 'Déjà placé', 'status' => LotAppointment::STATUS_PLACED]);
+    $row = $lot->appointments()->create(['customer_name' => 'Client voisin', 'status' => LotAppointment::STATUS_PENDING]);
+    $row->activities()->create(['author_id' => $actor->id, 'body' => '<p>Rappel du client</p>', 'recall_at' => now()->addDay()]);
+    $apercu = route('planner.book.lots.appointments.follow-up-preview', $row);
+    $suivi = route('manager.lots.appointments.follow-up', $row);
+    $this->actingAs($actor)->getJson($suivi)->assertOk()
+        ->assertJsonPath('prepare_url', route('planner.book.lots.appointments.dossier.prepare', $row));
+    $this->getJson($apercu)->assertOk()->assertJsonPath('items.0.text', 'Rappel du client')->assertDontSee('<p>');
+    $this->postJson(route('planner.book.lots.appointments.dossier.prepare', $row))->assertOk();
+    $operation = $row->fresh()->crmOperation;
+    $this->getJson($suivi)->assertOk()->assertJsonPath('prepare_url', null)
+        ->assertJsonPath('reschedule_url', route('v2.dossiers.appointments.reschedule', [$operation->dossier, $operation]));
+    $this->getJson($apercu)->assertOk()->assertJsonCount(1, 'items');
+    $this->actingAs(User::factory()->create(['role' => 2]))->getJson($apercu)->assertForbidden();
+    expect(Appointment::count())->toBe(0);
+});
 
 it('refuses to materialize an excluded sample row or allow a technician to prepare a fiche', function () {
     config(['crm.v2_enabled' => true]);

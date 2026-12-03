@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\LotBeneficiaryName;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -80,10 +81,50 @@ class LotTemplateMapper
 
         return [
             'lot_name' => $requestedLotName,
-            'appointments' => $appointments,
+            'appointments' => $this->numberBeneficiaryPairs($appointments),
             'rejected_rows' => [],
             'summary' => 'Import du modèle TechCalendar : correspondance fixe des colonnes.',
         ];
+    }
+
+    private function numberBeneficiaryPairs(array $appointments): array
+    {
+        $groups = [];
+        foreach ($appointments as $index => $appointment) {
+            [$surname, $number] = LotBeneficiaryName::splitNumber($appointment['customer_last_name'] ?? '');
+            $firstName = $appointment['customer_first_name'];
+            $company = $appointment['company_name'];
+            $address = $appointment['address'];
+            $postalCode = $appointment['postal_code'];
+            $city = $appointment['city'];
+            if ($surname === '' || (! $firstName && ! $company) || ! $address || ! $city
+                || ! preg_match('/^[0-9]{5}$/D', $postalCode ?? '')
+                || in_array(LotBeneficiaryName::normalize($address), array_map(LotBeneficiaryName::normalize(...), [$city, $postalCode, $postalCode.' '.$city]), true)
+                || ($number === null && mb_strlen($surname) > 118)) {
+                continue;
+            }
+            $key = serialize(array_map(LotBeneficiaryName::normalize(...), [$surname, $firstName ?? '', $company ?? '', $address, $postalCode, $city]));
+            $groups[$key][] = [$index, $surname, $number];
+        }
+
+        foreach ($groups as $rows) {
+            if (count($rows) !== 2) {
+                continue;
+            }
+            foreach ($rows as $position => [$index, $surname, $number]) {
+                if ($number !== null) {
+                    continue;
+                }
+                $otherNumber = $rows[1 - $position][2];
+                $surname .= ' '.($otherNumber === null ? $position + 1 : 3 - $otherNumber);
+                $appointments[$index]['customer_last_name'] = $surname;
+                if (! $appointments[$index]['company_name']) {
+                    $appointments[$index]['customer_name'] = trim($appointments[$index]['customer_first_name'].' '.$surname);
+                }
+            }
+        }
+
+        return $appointments;
     }
 
     public function warningsFor(array $appointment): array

@@ -112,6 +112,20 @@ export function createLotWorkspace(root = document, browser = window) {
         const { context, actions, history, form } = state;
         actions.replaceChildren(); history.replaceChildren();
         if (context.dossier_url) actions.append(link('Ouvrir la fiche CRM', context.dossier_url));
+        if (context.prepare_url) {
+            const prepare = button('Créer la fiche CRM', async () => {
+                prepare.disabled = true;
+                state.feedback.textContent = 'Création de la fiche…';
+                try {
+                    await request(context.prepare_url, {});
+                    if (panels.get(state.container) === state) await load(state);
+                } catch (error) {
+                    state.feedback.textContent = error.message;
+                    prepare.disabled = false;
+                }
+            }, 'gc-btn-primary');
+            actions.append(prepare);
+        }
         if (context.reschedule_url) {
             const quick = button('Replacer rapidement', () => {}, 'gc-btn-primary');
             quick.dataset.quickRescheduleUrl = localUrl(context.reschedule_url); actions.append(quick);
@@ -163,7 +177,7 @@ export function createLotWorkspace(root = document, browser = window) {
         const feedback = element('p', '', 'text-sm'); feedback.setAttribute('role', 'status');
         const history = element('div', '', 'mt-4 space-y-2');
         form.append(fields); container.append(actions, form, feedback, history);
-        const state = { row, form, fields, feedback, history, actions, context: null, generation: 0, saving: false };
+        const state = { row, form, fields, feedback, history, actions, container, context: null, generation: 0, saving: false };
         panels.set(container, state);
         form.addEventListener('submit', async event => {
             event.preventDefault(); if (!state.context || state.saving || !form.reportValidity()) return;

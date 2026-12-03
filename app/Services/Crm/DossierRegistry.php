@@ -289,6 +289,9 @@ class DossierRegistry
                 if ($changed !== []) {
                     $locked->version++;
                     $locked->save();
+                    if (array_intersect($changed, ['address', 'postal_code', 'city', 'inspection_geocode']) !== []) {
+                        app(LotDossiers::class)->syncInspectionAddress($locked);
+                    }
                     $locked->activities()->create([
                         'author_id' => $actor->id, 'kind' => 'updated',
                         'body' => 'Informations du dossier mises à jour.', 'changed_fields' => $changed,
@@ -296,7 +299,7 @@ class DossierRegistry
                 }
 
                 return $locked;
-            });
+            }, 3);
         } catch (UniqueConstraintViolationException $exception) {
             $this->reportDuplicateReference($data['reference'] ?? $dossier->reference, $exception);
         }

@@ -223,10 +223,14 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/planner/book/technicians/search', [PlannerBookingController::class, 'searchTechnicians'])->name('planner.book.technicians.search');
     Route::post('/planner/book/calendar-window', [PlannerBookingController::class, 'calendarWindow'])->name('planner.book.calendar-window');
     Route::post('/planner/book/lots/appointments/{lotAppointment}/contact', [PlannerBookingController::class, 'processLotContactAppointment'])->name('planner.book.lots.appointments.contact');
+    Route::post('/planner/book/lots/pair', \App\Http\Controllers\Planner\LinkedLotBookingController::class)
+        ->middleware('throttle:10,1,linked-lot-booking')->name('planner.book.lots.pair');
     Route::get('/planner/book/lots/appointments/{lotAppointment}/dossier', [PlannerBookingController::class, 'lotDossier'])->name('planner.book.lots.appointments.dossier');
     Route::post('/planner/book/lots/appointments/{lotAppointment}/dossier', [PlannerBookingController::class, 'prepareLotDossier'])
         ->middleware('throttle:30,1,lot-dossier-prepare')->name('planner.book.lots.appointments.dossier.prepare');
     Route::get('/planner/book/lots/appointments/{lotAppointment}/notes', [LotFollowUpController::class, 'planningNotes'])->name('planner.book.lots.appointments.notes');
+    Route::get('/planner/book/lots/appointments/{lotAppointment}/apercu-suivi', [LotFollowUpController::class, 'preview'])
+        ->middleware('throttle:60,1,lot-follow-up-preview')->name('planner.book.lots.appointments.follow-up-preview');
     Route::post('/planner/book/lots/appointments/{lotAppointment}/notes', [LotFollowUpController::class, 'storePlanningNote'])->middleware('throttle:30,1');
     Route::get('/planner/book/lots/{lot}', [PlannerBookingController::class, 'lotOverview'])->name('planner.book.lots.show');
     Route::get('/planner/book/lots/appointments/{lotAppointment}/global-plus', [PlannerBookingController::class, 'globalPlusStatus'])->name('planner.book.lots.appointments.global-plus.status');

@@ -8,6 +8,7 @@ use App\Models\DossierOperation;
 use App\Services\Crm\AppointmentDateTime;
 use App\Services\Crm\DossierAppointmentRescheduler;
 use App\Services\Crm\DossierLocation;
+use App\Services\Crm\LinkedLotBooking;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -45,6 +46,8 @@ final class DossierAppointmentRescheduleController extends Controller
             'starts_at' => AppointmentDateTime::formatStored($appointment->starts_at),
             'ends_at' => AppointmentDateTime::formatStored($appointment->ends_at),
             'duration_minutes' => $appointment->duration_minutes,
+            'linked_lot_offer' => $appointment->wasRecentlyCreated || $appointment->wasChanged(['starts_at', 'ends_at', 'technician_id', 'status'])
+                ? rescue(fn () => app(LinkedLotBooking::class)->offer($request->user(), $appointment, $data['appointment_id'] !== null)) : null,
             'planning_url' => route('planner.tracking', ['appointment_id' => $appointment->id,
                 'technician_id' => $appointment->technician_id, 'date' => $appointment->starts_at->toDateString()], absolute: false),
         ])->header('Cache-Control', 'private, no-store');

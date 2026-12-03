@@ -12,12 +12,45 @@ use App\Models\User;
 use App\Services\LotBookingQueue;
 use App\Support\CommentContent;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 final class DossierAppointmentRescheduler
 {
+    public function availableActions(User $actor, Dossier $dossier): Collection
+    {
+        if (! $actor->can('update', $dossier)) {
+            return collect();
+        }
+
+        $operations = $dossier->operations->filter(fn (DossierOperation $operation) => $operation->service);
+        $lotIds = $operations->flatMap(fn (DossierOperation $operation) => $operation->lotAppointments->pluck('lot_id'))->unique();
+        $openLots = $lotIds->isEmpty() ? collect()
+            : app(LotBookingQueue::class)->eligible(Lot::query()->whereKey($lotIds->all()), 'physical')->pluck('id');
+
+        return $operations->mapWithKeys(function (DossierOperation $operation) use ($dossier, $openLots): array {
+            $state = DossierStatusCatalog::describe($operation->legacy_status)['key'];
+            $firstLotBooking = $state !== 'problem' && $operation->appointments->isEmpty() && $operation->lotAppointments->isNotEmpty();
+            $row = $operation->lotAppointments->count() === 1 ? $operation->lotAppointments->first() : null;
+            if ($firstLotBooking && ($state !== 'pending' || ! $row?->lot || ! LotDossiers::canPrepare($row, $row->lot))) {
+                return [];
+            }
+
+            $openLot = $firstLotBooking && $openLots->contains($row->lot_id);
+            $rebookUrl = route('planner.book', ['crm_appointment_id' => 'rebook-'.$operation->id]);
+
+            return [$operation->id => [
+                'quick_url' => route('v2.dossiers.appointments.reschedule', [$dossier, $operation], absolute: false),
+                'planning_url' => $openLot ? route('planner.book', ['lot_appointment_id' => $row->id]) : $rebookUrl,
+                'first_lot_operation_id' => $openLot ? $operation->id : null,
+                'rebook_url' => $rebookUrl,
+                'additional_lot_booking' => $firstLotBooking && ! $openLot,
+            ]];
+        });
+    }
+
     public function context(User $actor, Dossier $dossier, DossierOperation $operation, bool $includeTechnicians = true): array
     {
         $this->authorize($actor, $dossier, $operation);
@@ -46,7 +79,7 @@ final class DossierAppointmentRescheduler
         ];
     }
 
-    public function reschedule(User $actor, Dossier $dossier, DossierOperation $operation, array $data): Appointment
+    public function reschedule(User $actor, Dossier $dossier, DossierOperation $operation, array $data, bool $allowAdditionalLotRow = false): Appointment
     {
         $this->authorize($actor, $dossier, $operation);
         $forced = (bool) ($data['force_placement'] ?? false);
@@ -64,7 +97,7 @@ final class DossierAppointmentRescheduler
         $location = empty($data['appointment_id'])
             ? app(DossierMapPreview::class)->coordinates($actor, $dossier, forPlanning: true) : null;
 
-        return DB::transaction(function () use ($actor, $dossier, $operation, $data, $forced, $start, $end, $location): Appointment {
+        return DB::transaction(function () use ($actor, $dossier, $operation, $data, $forced, $start, $end, $location, $allowAdditionalLotRow): Appointment {
             $dossier = Dossier::query()->lockForUpdate()->findOrFail($dossier->id);
             $operation = $dossier->operations()->lockForUpdate()->findOrFail($operation->id);
             $this->authorize($actor, $dossier, $operation);
@@ -87,10 +120,17 @@ final class DossierAppointmentRescheduler
             if (! $technician->services()->whereKey($operation->service_id)->exists()) {
                 $conflicts[] = ['field' => 'technician_id', 'type' => 'qualification', 'message' => 'Ce technicien ne couvre pas cette prestation.'];
             }
+            $rows = $this->lotRows($operation, $appointment);
+            if (! $allowAdditionalLotRow && $appointment === null && $rows->isNotEmpty()
+                && ! $operation->appointments()->withTrashed()->exists()
+                && DossierStatusCatalog::describe($operation->legacy_status)['key'] === 'pending'
+                && ! app(LotBookingQueue::class)->canProcess($rows->first(), 'physical')) {
+                $conflicts[] = ['field' => 'starts_at', 'type' => 'lot_target',
+                    'message' => 'L’objectif physique du lot est déjà atteint. Confirmez le placement de cette ligne supplémentaire.'];
+            }
             // Present every overridable constraint together; uncertain MAR writes remain non-overridable.
             $checks = app(AppointmentSlotAvailability::class)->assertAvailable($technician, $start, $end,
                 ['address' => $address, ...($point ?? []), 'location_precision' => $precision], $appointment?->id, $forced, $conflicts);
-            $rows = $this->lotRows($operation, $appointment);
             if ($appointment) {
                 $appointment = app(AppointmentEditor::class)->update($appointment->id, [
                     'technician_id' => $technician->id, 'updated_at' => $data['updated_at'],
@@ -122,6 +162,9 @@ final class DossierAppointmentRescheduler
                 $dossier->increment('version');
             }
             foreach ($rows as $row) {
+                if ($row->appointment_id === null && $appointment->wasRecentlyCreated) {
+                    LotDossiers::applyVerifiedInspectionAddress($row, $dossier);
+                }
                 $row->forceFill(['appointment_id' => $appointment->id, 'dossier_operation_id' => $operation->id,
                     'status' => LotAppointment::STATUS_PLACED, 'processing_mode' => LotAppointment::PROCESSING_MODE_PHYSICAL])->save();
             }
@@ -189,11 +232,10 @@ final class DossierAppointmentRescheduler
         foreach ($rows as $row) {
             $lot = Lot::query()->lockForUpdate()->findOrFail($row->lot_id);
             $row->setRelation('lot', $lot);
-            if ($firstBooking && $lot->type === Lot::TYPE_SAMPLE_CONTROL
-                && ($rows->count() !== 1 || (int) $row->dossier_operation_id !== (int) $operation->id
-                    || ! LotDossiers::canPrepare($row, $lot) || ! app(LotBookingQueue::class)->canProcess($row, 'physical'))) {
+            if ($firstBooking && ($rows->count() !== 1 || (int) $row->dossier_operation_id !== (int) $operation->id
+                || ! LotDossiers::canPrepare($row, $lot))) {
                 throw ValidationException::withMessages([
-                    'lot_appointment_id' => 'Cette ligne du lot ne peut plus être placée. Vérifie son état, son rattachement et l’objectif du lot.',
+                    'lot_appointment_id' => 'Cette ligne du lot ne peut plus être placée. Vérifie son état et son rattachement.',
                 ]);
             }
             if ($this->isLotProof($row)) {

@@ -907,7 +907,10 @@
                 return;
             }
 
-            if (!window.confirm(`Supprimer définitivement le lot "${currentLotAction?.title || ''}" ?`)) {
+            const consequence = @json(config('crm.v2_enabled'))
+                ? ' Les dossiers CRM liés seront aussi retirés des listes actives ; leurs documents, leur historique et leur facturation seront conservés.'
+                : '';
+            if (!window.confirm(`Supprimer définitivement le lot "${currentLotAction?.title || ''}" ?${consequence}`)) {
                 event.preventDefault();
             }
         });
@@ -1053,6 +1056,9 @@
                     ? `${placedCount} RDV placé(s) et ${contactProcessedCount} contact(s) traité(s) sur ${appointmentsCount}. Suppression locale autorisée pour admin, sans modification Cofrac.`
                     : `${placedCount} RDV placé(s) et ${contactProcessedCount} contact(s) traité(s) sur ${appointmentsCount}. Suppression bloquée pour conserver la traçabilité.`)
                 : `${appointmentsCount} RDV non placé(s) seront supprimés avec ce lot.`;
+            if (@json(config('crm.v2_enabled')) && !lotActionDeleteSubmit.disabled) {
+                lotActionDeleteNote.textContent += ' Les dossiers CRM liés seront également retirés des listes actives.';
+            }
 
             lotActionModal?.classList.remove('hidden');
             lotActionModal?.classList.add('flex');

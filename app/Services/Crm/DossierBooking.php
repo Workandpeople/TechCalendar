@@ -134,6 +134,7 @@ class DossierBooking
                     'city' => isset($parts[2]) ? trim($parts[2]) : $dossier->city,
                 ]);
                 $dossier->forceFill(['inspection_geocode' => DossierLocation::metadata($dossier, $geocoded)])->save();
+                app(LotDossiers::class)->syncInspectionAddress($dossier);
             }
             if (filled($data['comment'] ?? null)) {
                 $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'comment', 'body' => CommentContent::forStorage($data['comment'], 'comment')]);
@@ -183,7 +184,7 @@ class DossierBooking
         $appointment->forceFill(['dossier_operation_id' => $operation->id])->save();
         $previousStatus = $operation->legacy_status;
         $operation->forceFill(['service_id' => $appointment->service_id, 'legacy_status' => 'RDV ATTENTE VISITE'])->save();
-        app(LotDossiers::class)->attachPlacement($operation, $appointment);
+        app(LotDossiers::class)->attachPlacement($dossier, $operation, $appointment);
         $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'appointment_linked',
             'body' => 'RDV #'.$appointment->id.' placé le '.$appointment->starts_at->format('d/m/Y H:i').' : RDV en attente de visite.',
             'changed_fields' => ['operation_id' => $operation->id, 'appointment_id' => $appointment->id,

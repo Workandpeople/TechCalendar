@@ -27,7 +27,7 @@
                         @if ($appointment->comment)<details class="mt-3 text-sm"><summary class="cursor-pointer text-slate-600">Commentaire du rendez-vous</summary><x-comment-body :body="$appointment->comment" class="mt-2 max-h-48 overflow-y-auto" /></details>@endif
                     </div>
                     <div class="space-y-3">
-                        @if ($quickOperations->contains('id', $appointment->dossier_operation_id))
+                        @if ($bookingActions->has($appointment->dossier_operation_id))
                             <button type="button" class="gc-btn-warning" data-quick-reschedule-url="{{ route('v2.dossiers.appointments.reschedule', [$dossier, $appointment->dossier_operation_id], absolute: false) }}">Replacer rapidement</button>
                         @endif
                         @unless ($appointment->trashed())

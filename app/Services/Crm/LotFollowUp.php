@@ -14,6 +14,29 @@ use Illuminate\Validation\ValidationException;
 
 final class LotFollowUp
 {
+    public function preview(User $actor, LotAppointment $row): array
+    {
+        Gate::forUser($actor)->authorize('viewAny', Dossier::class);
+        $row->load(['crmOperation.dossier', 'appointment.dossierOperation.dossier']);
+        $dossier = ($row->appointment?->dossierOperation ?? $row->crmOperation)?->dossier;
+        if ($dossier) {
+            Gate::forUser($actor)->authorize('view', $dossier);
+        }
+        $lotNotes = $row->activities()->when($dossier, fn ($query) => $query->whereNull('dossier_activity_id'))
+            ->latest('id')->limit(4)->get(['body', 'created_at', 'recall_at']);
+        $comments = $dossier?->comments()->latest('id')->limit(4)->get(['body', 'created_at']);
+        $items = collect($lotNotes)->concat($comments ?? [])->sortByDesc('created_at')->take(4)->map(fn ($item) => [
+            'text' => \Illuminate\Support\Str::limit(CommentContent::text($item->body), 400),
+            'date' => $item->created_at?->format('d/m/Y H:i'),
+            'recall' => $item->recall_at?->format('d/m/Y H:i'),
+        ])->values();
+        if ($items->isEmpty() && filled($row->comment)) {
+            $items->push(['text' => \Illuminate\Support\Str::limit(CommentContent::text($row->comment), 400), 'date' => null, 'recall' => null]);
+        }
+
+        return ['items' => $items];
+    }
+
     public function authorize(User $actor): void
     {
         abort_unless(config('crm.v2_enabled') && ! $actor->trashed() && ! $actor->isExternal()
@@ -44,10 +67,12 @@ final class LotFollowUp
             'edit_version' => hash('sha256', json_encode($row->getRawOriginal(), JSON_THROW_ON_ERROR)), 'edit_values' => $editValues,
             'read_only' => Lot::isArchivedStatus($row->lot->status) || ($dossier && ($notesOnly || $dossier->trashed())),
             'dossier_url' => $dossier ? route('v2.dossiers.show', $dossier) : null,
+            'prepare_url' => ! $notesOnly && ! $dossier && Gate::forUser($actor)->allows('create', Dossier::class) && LotDossiers::canPrepare($row, $row->lot)
+                ? route('planner.book.lots.appointments.dossier.prepare', $row) : null,
             'status' => $operation ? DossierStatusCatalog::describe($operation->legacy_status)['key'] : null,
             'status_options' => $editable ? collect(DossierStatusCatalog::manualStates())->map(fn ($value) => $value['label'])->all() : [],
-            'reschedule_url' => $editable && ! $row->excluded_from_lot_stats ? route('v2.dossiers.appointments.reschedule', [$dossier, $operation]) : null,
-            'planning_url' => $editable && ! $row->excluded_from_lot_stats ? route('planner.book', ['crm_appointment_id' => 'rebook-'.$operation->id]) : null,
+            'reschedule_url' => $editable && $operation->service_id && ! $row->excluded_from_lot_stats ? route('v2.dossiers.appointments.reschedule', [$dossier, $operation]) : null,
+            'planning_url' => $editable && $operation->service_id && ! $row->excluded_from_lot_stats ? route('planner.book', ['crm_appointment_id' => 'rebook-'.$operation->id]) : null,
             'message' => $operation ? null : 'Cette ligne reste dans le lot. Sa fiche CRM sera créée lors de sa planification physique.',
             'activities' => $row->activities()->with('author')->latest('id')->limit(100)->get()->map(fn ($activity) => [
                 'id' => $activity->id, 'body' => $activity->body, 'author' => $activity->author?->full_name ?: 'Utilisateur supprimé',

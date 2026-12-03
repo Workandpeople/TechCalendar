@@ -35,7 +35,7 @@ final class GlobalPlusDossierReference
                 return;
             }
             $dossier->activities()->create(['author_id' => $authorId, 'kind' => 'comment',
-                'body' => 'Dossier créé dans Global+ : '.$number.'.', 'client_visible' => false, 'delegataire_visible' => false,
+                'body' => 'Dossier créé dans Global+ : '.$number, 'client_visible' => false, 'delegataire_visible' => false,
                 'changed_fields' => ['global_plus_demand_id' => $demandId, 'global_plus_reference' => $number]]);
         }, 3);
     }

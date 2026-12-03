@@ -14,6 +14,13 @@ use Illuminate\Validation\Rule;
 
 final class LotFollowUpController extends Controller
 {
+    public function preview(Request $request, LotAppointment $lotAppointment, LotFollowUp $followUp): JsonResponse
+    {
+        abort_unless(config('crm.v2_enabled'), 404);
+
+        return response()->json($followUp->preview($request->user(), $lotAppointment))->header('Cache-Control', 'private, no-store');
+    }
+
     public function planningNotes(Request $request, LotAppointment $lotAppointment, LotFollowUp $followUp): JsonResponse
     {
         return response()->json($followUp->context($request->user(), $lotAppointment, notesOnly: true))->header('Cache-Control', 'no-store');
