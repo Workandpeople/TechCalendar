@@ -78,6 +78,24 @@ test('paginates an implicit default filter and keeps pending search values on ca
     assert.equal(category.searchParams.get('q'), 'Pending search');
 });
 
+test('lets view switches navigate normally even when they share the filter form pathname', () => {
+    const handlers = {}, requests = [];
+    const action = 'https://example.test/manager/lots';
+    const form = { action, elements: [], after() {}, addEventListener() {} };
+    const listing = { dataset: { ajaxList: 'lots' }, querySelector: () => form, setAttribute() {},
+        addEventListener: (name, handler) => { handlers[name] = handler; } };
+    const root = { querySelectorAll: () => [listing], createElement: () => ({ setAttribute() {} }) };
+    const browser = { location: new URL(action), addEventListener() {},
+        FormData: class { *[Symbol.iterator]() {} },
+        fetch(href) { requests.push(href); } };
+    initFilterLists(root, browser);
+    for (const href of [action + '?view=dossiers', action]) {
+        const link = { href, hasAttribute: attribute => attribute === 'data-ajax-list-native' };
+        handlers.click({ button: 0, target: { closest: () => link }, preventDefault() { assert.fail('Navigation intercepted'); } });
+    }
+    assert.deepEqual(requests, []);
+});
+
 test('keeps the CEE multiselect synchronized on category links reset and browser history without extra submissions', () => {
     const handlers = {}, browserHandlers = {}, requests = [], syncEvents = [];
     const select = { name: 'service_ids[]', tagName: 'SELECT', multiple: true,

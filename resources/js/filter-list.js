@@ -146,7 +146,7 @@ export function initFilterLists(root = document, browser = window) {
         listing.addEventListener('click', event => {
             const link = event.target.closest('a[href]');
             if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
-                || link.target || link.hasAttribute('download')) return;
+                || link.target || link.hasAttribute('download') || link.hasAttribute('data-ajax-list-native')) return;
             let url = new URL(link.href);
             if (url.origin !== action.origin || url.pathname !== action.pathname || url.hash) return;
             const paginated = link.closest('.gc-pagination');
