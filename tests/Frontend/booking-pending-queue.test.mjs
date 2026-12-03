@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 const source = readFileSync(new URL('../../resources/views/planner/book.blade.php', import.meta.url), 'utf8');
 const counts = source.slice(source.indexOf('const updateNativeBookingCount ='), source.indexOf('let nativeBookingQueueRefresh ='));
 const refresh = source.slice(source.indexOf('let nativeBookingQueueRefresh ='), source.indexOf('const refreshBookingCrmAppointments ='));
-const selection = source.slice(source.indexOf('const analyzeCrmAppointment ='), source.indexOf('const lotProcessingSelectFor ='));
+const selection = source.slice(source.indexOf('const analyzeCrmAppointment ='), source.indexOf('const lotBookButtonFor ='));
 
 test('updates the Cofrac dossier summary without replacing the global source counts', () => {
     const summary = {};

@@ -85,6 +85,40 @@ test('lot rows retain their workflow while using the shared row and action layou
     assert.match(lots, /\$appointment\['tracking_url'\]/);
 });
 
+test('lot booking dispatches the selected or fixed mode without depending on a select', async () => {
+    const calls = [];
+    const help = { classList: { toggle: (name, hidden) => calls.push(['help', name, hidden]) } };
+    const button = {
+        dataset: { processingMode: 'physical', canSearch: '1', canContact: '0' },
+        closest: () => ({ querySelector: () => help }),
+    };
+    const bindings = source.slice(source.indexOf('const lotBookButtonFor ='), source.indexOf("@if (config('crm.v2_enabled'))\n        window.addEventListener('cofrac:mymar:select'"));
+    const actions = source.slice(source.indexOf('const closeLotAppointmentDetails ='), source.indexOf('const manualAppointmentPayload ='));
+    const change = source.slice(source.indexOf('const setLotProcessingMode ='), source.indexOf("document.querySelectorAll('.lot-processing-mode-select')"));
+    const { analyzeLotAppointment, setLotProcessingMode } = runInNewContext(`${bindings}\n${actions}\n${change}\n({ analyzeLotAppointment, setLotProcessingMode });`, {
+        document: { querySelector: selector => selector.startsWith('.lot-appointment-book-button') ? button : null },
+        analyzeAppointment: payload => { calls.push(['physical', payload.lot_appointment_id]); return true; },
+        openLotContactModal: opener => { assert.equal(opener, button); calls.push(['contact']); },
+    });
+
+    assert.equal(await analyzeLotAppointment('17'), true);
+    button.dataset = { processingMode: 'contact', canSearch: '0', canContact: '1' };
+    assert.equal(await analyzeLotAppointment('17'), true);
+    button.dataset.canSearch = '1';
+    setLotProcessingMode('17', 'physical');
+    assert.equal(button.disabled, false);
+    assert.equal(await analyzeLotAppointment('17'), true);
+    setLotProcessingMode('17', 'contact');
+    assert.equal(button.disabled, false);
+    assert.equal(button.textContent, 'Traiter le RDV téléphonique');
+    assert.equal(await analyzeLotAppointment('17'), true);
+    button.dataset.canContact = '0';
+    assert.equal(await analyzeLotAppointment('17'), false);
+    assert.deepEqual(calls, [
+        ['physical', 17], ['contact'], ['help', 'hidden', true], ['physical', 17], ['help', 'hidden', false], ['contact'],
+    ]);
+});
+
 test('missing services and legacy GPS warnings keep compact accessible labels', () => {
     const html = render({ id: 'coffrac-1' }, true);
     assert.match(html, /title="Service non renseigné"/);

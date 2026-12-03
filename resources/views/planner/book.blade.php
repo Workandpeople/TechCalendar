@@ -722,6 +722,7 @@
                                     $isContactProcessed = (bool) ($appointment['is_contact_processed'] ?? false);
                                     $canContact = (bool) ($appointment['can_contact'] ?? false);
                                     $canSearch = (bool) ($appointment['can_search'] ?? false);
+                                    $defaultProcessingMode = $canSearch ? 'physical' : ($canContact ? 'contact' : null);
                                     $appointmentPostalCity = trim(implode(' ', array_filter([
                                         $appointment['postal_code'] ?? null,
                                         $appointment['city'] ?? null,
@@ -821,27 +822,21 @@
                                         <span class="gc-booking-request-service-type">LOT</span>
                                         <span class="gc-booking-request-service-name">{{ $appointment['service_label'] ?: 'Prestation non renseignée' }}</span>
                                         @unless ($isProblem || $isCancelled || $isPlaced || $isContactProcessed)
-                                            @php
-                                                $defaultProcessingMode = $canSearch ? 'physical' : ($canContact ? 'contact' : 'physical');
-                                            @endphp
-                                            <label class="sr-only" for="lot_appointment_processing_{{ $appointment['id'] }}">Mode de traitement</label>
-                                            <select
-                                                id="lot_appointment_processing_{{ $appointment['id'] }}"
-                                                class="gc-input lot-processing-mode-select"
-                                                data-lot-appointment-id="{{ $appointment['id'] }}"
-                                                data-can-search="{{ $canSearch ? '1' : '0' }}"
-                                                data-can-contact="{{ $canContact ? '1' : '0' }}"
-                                            >
-                                                @if ($lot['supports_physical'])
-                                                    <option value="physical" @selected($defaultProcessingMode === 'physical') @disabled(! $canSearch)>RDV sur place</option>
-                                                @endif
-                                                @if ($lot['supports_contact'])
-                                                    <option value="contact" @selected($defaultProcessingMode === 'contact') @disabled(! $canContact)>RDV téléphonique</option>
-                                                @endif
-                                            </select>
-                                            @unless ($canSearch)
-                                                <p class="lot-processing-help lot-processing-physical-help {{ $defaultProcessingMode === 'physical' ? '' : 'hidden' }} mt-1 text-rose-700" data-lot-appointment-id="{{ $appointment['id'] }}">{{ $lot['supports_physical'] && ! $lot['physical_open'] ? 'Objectif de RDV physiques atteint.' : 'Adresse/GPS ou prestation incomplet : corrige le dossier avant placement sur place.' }}</p>
-                                            @endunless
+                                            @if ($canSearch && $canContact)
+                                                <label class="sr-only" for="lot_appointment_processing_{{ $appointment['id'] }}">Mode de traitement</label>
+                                                <select
+                                                    id="lot_appointment_processing_{{ $appointment['id'] }}"
+                                                    class="gc-input lot-processing-mode-select"
+                                                    data-lot-appointment-id="{{ $appointment['id'] }}"
+                                                >
+                                                    <option value="physical">RDV sur place</option>
+                                                    <option value="contact">RDV téléphonique</option>
+                                                </select>
+                                            @elseif ($canSearch)
+                                                <p class="gc-booking-request-meta">RDV sur place</p>
+                                            @elseif ($defaultProcessingMode === null && $lot['supports_physical'])
+                                                <p class="mt-1 text-rose-700">{{ ! $lot['physical_open'] ? 'Objectif de RDV physiques atteint.' : 'Adresse/GPS ou prestation incomplet : corrige le dossier avant placement sur place.' }}</p>
+                                            @endif
                                             @if ($canContact)
                                                 <p class="lot-processing-help lot-processing-contact-help {{ $defaultProcessingMode === 'contact' ? '' : 'hidden' }} mt-1" data-lot-appointment-id="{{ $appointment['id'] }}" style="color:var(--gc-text-soft);">Téléphonique : commentaire et résultat uniquement, sans création Cofrac.</p>
                                             @endif
@@ -882,12 +877,14 @@
                                                 type="button"
                                                 class="lot-appointment-book-button gc-booking-request-action gc-booking-request-action-primary"
                                                 data-lot-appointment-id="{{ $appointment['id'] }}"
+                                                data-processing-mode="{{ $defaultProcessingMode }}"
                                                 data-can-search="{{ $canSearch ? '1' : '0' }}"
                                                 data-can-contact="{{ $canContact ? '1' : '0' }}"
                                                 data-contact-url="{{ $appointment['contact_url'] }}"
                                                 data-customer-name="{{ $appointment['company_name'] ?: $appointment['customer_name'] }}"
+                                                @disabled($defaultProcessingMode === null)
                                             >
-                                                Placer le RDV
+                                                {{ $defaultProcessingMode === 'contact' ? 'Traiter le RDV téléphonique' : 'Placer le RDV' }}
                                             </button>
                                         </div>
                                     @endif
@@ -6075,8 +6072,9 @@
             return analyzeAppointment({ crm_appointment_id: crmId }, bookingConnectorsEnabled ? 'RDV Cofrac' : 'Dossier à placer');
         };
 
-        const lotProcessingSelectFor = (lotAppointmentId) => document.querySelector(`.lot-processing-mode-select[data-lot-appointment-id="${lotAppointmentId}"]`);
         const lotBookButtonFor = (lotAppointmentId) => document.querySelector(`.lot-appointment-book-button[data-lot-appointment-id="${lotAppointmentId}"]`);
+        const canBookLotMode = (button, mode) => mode === 'physical' ? button?.dataset.canSearch === '1'
+            : mode === 'contact' && button?.dataset.canContact === '1';
 
         @if (config('crm.v2_enabled'))
         window.addEventListener('cofrac:mymar:select', (event) => {
@@ -6085,43 +6083,20 @@
             void analyzeAppointment({ mymar_dossier_id: detail.dossier_id }, 'RDV MAR');
         });
         @endif
-        const updateLotBookButtonState = (lotAppointmentId) => {
-            const select = lotProcessingSelectFor(lotAppointmentId);
-            const button = lotBookButtonFor(lotAppointmentId);
-
-            if (!button) return;
-
-            const mode = select?.value || '';
-            const canSearch = button.dataset.canSearch === '1' && select?.dataset.canSearch === '1';
-            const canContact = button.dataset.canContact === '1' && select?.dataset.canContact === '1';
-
-            button.disabled = (mode === 'physical' && !canSearch)
-                || (mode === 'contact' && !canContact)
-                || !mode;
-        };
-
         const closeLotAppointmentDetails = (lotAppointmentId) => {
             const row = document.querySelector(`[data-lot-appointment-row="${lotAppointmentId}"]`);
             row?.closest('details.booking-lot-details')?.removeAttribute('open');
         };
 
         const analyzeLotAppointment = async (lotAppointmentId) => {
-            const select = lotProcessingSelectFor(lotAppointmentId);
-            const mode = select?.value;
+            const button = lotBookButtonFor(lotAppointmentId);
+            const mode = button?.dataset.processingMode;
 
-            if (!mode) {
-                select?.focus();
+            if (!canBookLotMode(button, mode)) {
                 return false;
             }
 
             if (mode === 'contact') {
-                const button = lotBookButtonFor(lotAppointmentId);
-
-                if (button?.dataset.canContact !== '1') {
-                    select?.focus();
-                    return false;
-                }
-
                 openLotContactModal(button);
                 return true;
             }
@@ -6505,15 +6480,14 @@
         });
 
         const setLotProcessingMode = (lotAppointmentId, mode) => {
-            const row = document.querySelector(`[data-lot-appointment-row="${lotAppointmentId}"]`);
+            const button = lotBookButtonFor(lotAppointmentId);
+            if (!button) return;
 
-            row?.querySelectorAll('.lot-processing-help').forEach((help) => {
-                const isPhysicalHelp = help.classList.contains('lot-processing-physical-help');
-                const shouldShow = mode === 'physical' ? isPhysicalHelp : !isPhysicalHelp;
-                help.classList.toggle('hidden', !shouldShow);
-            });
-
-            updateLotBookButtonState(lotAppointmentId);
+            button.dataset.processingMode = mode;
+            button.disabled = !canBookLotMode(button, mode);
+            button.textContent = mode === 'contact' ? 'Traiter le RDV téléphonique' : 'Placer le RDV';
+            button.closest('[data-lot-appointment-row]')?.querySelector('.lot-processing-contact-help')
+                ?.classList.toggle('hidden', mode !== 'contact');
         };
 
         document.querySelectorAll('.lot-processing-mode-select').forEach((select) => {

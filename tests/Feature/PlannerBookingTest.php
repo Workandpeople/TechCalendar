@@ -1676,6 +1676,44 @@ it('renders lot booking stats against the sampling objective', function () {
         ->assertSee('Client contact 1');
 });
 
+it('only renders the lot mode selector when both actions are currently available', function (string $type, bool $located, array $modes) {
+    config(['crm.v2_enabled' => true]);
+    $planner = User::factory()->create(['role' => 1, 'admin' => false]);
+    $service = Service::create(['type' => Service::TYPE_COFFRAC, 'name' => 'Contrôle test', 'average_duration_minutes' => 60]);
+    $lot = Lot::create(['name' => 'Lot modes', 'type' => $type, 'service_id' => $service->id, 'created_by' => $planner->id,
+        'physical_sampling_percentage' => 50, 'contact_sampling_percentage' => 50]);
+    $row = $lot->appointments()->create([
+        'customer_name' => 'Client Lot', 'status' => LotAppointment::STATUS_PENDING,
+        'address' => '20 Place Bellecour', 'postal_code' => '69002', 'city' => 'Lyon', 'department_code' => '69',
+        'latitude' => $located ? 45.7578 : null, 'longitude' => $located ? 4.832 : null,
+    ]);
+
+    $response = $this->actingAs($planner)->get(route('planner.book'))->assertOk();
+    $document = new DOMDocument;
+    @$document->loadHTML('<?xml encoding="utf-8" ?>'.$response->getContent(), LIBXML_NONET);
+    $xpath = new DOMXPath($document);
+    $scope = '//*[@data-lot-appointment-row="'.$row->id.'"]';
+    $select = $xpath->query($scope.'//select[contains(@class, "lot-processing-mode-select")]');
+    $button = $xpath->query($scope.'//button[contains(@class, "lot-appointment-book-button")]')->item(0);
+
+    expect($select->length)->toBe(count($modes) === 2 ? 1 : 0)
+        ->and($button)->not->toBeNull()
+        ->and($button->getAttribute('data-processing-mode'))->toBe($modes[0] ?? '')
+        ->and($button->hasAttribute('disabled'))->toBe($modes === []);
+    if ($select->length) {
+        expect($xpath->query('.//option[not(@disabled)]', $select->item(0))->length)->toBe(2);
+    }
+    if ($modes === ['contact']) {
+        expect(trim($button->textContent))->toBe('Traiter le RDV téléphonique');
+    }
+})->with([
+    'physical only' => [Lot::TYPE_FULL_CONTROL, true, ['physical']],
+    'contact only' => [Lot::TYPE_FULL_CONTACT_CONTROL, false, ['contact']],
+    'hybrid with both' => [Lot::TYPE_HYBRID_LOCATION_CONTACT, true, ['physical', 'contact']],
+    'hybrid without a usable location' => [Lot::TYPE_HYBRID_LOCATION_CONTACT, false, ['contact']],
+    'physical without a usable location' => [Lot::TYPE_FULL_CONTROL, false, []],
+]);
+
 it('does not render lot appointments excluded from lot statistics on the booking page', function () {
     $planner = User::factory()->create([
         'role' => 1,
