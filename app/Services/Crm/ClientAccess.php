@@ -17,12 +17,15 @@ class ClientAccess
 {
     public function __construct(private readonly PortalCategoryAccess $categories) {}
 
+    public const DELEGATAIRE_UPLOAD = 'upload_delegataire_documents';
+
     public const PERMISSIONS = [
         'create_dossiers' => 'Créer des dossiers en prise de RDV',
         'documents' => 'Consulter les documents partagés',
         'comments' => 'Lire les commentaires partagés',
         'add_comments' => 'Ajouter des commentaires',
         'upload_documents' => 'Ajouter des documents',
+        self::DELEGATAIRE_UPLOAD => 'Ajouter des documents',
         'upload_corrections' => 'Ajouter des justificatifs',
         'lots' => 'Consulter les lots attribués',
     ];
@@ -31,23 +34,27 @@ class ClientAccess
     {
         return ['create_dossiers' => $kind === 'client', 'documents' => true, 'comments' => true,
             'add_comments' => $kind === 'client', 'upload_documents' => $kind === 'client',
-            'upload_corrections' => $kind === 'client', 'lots' => true];
+            self::DELEGATAIRE_UPLOAD => false, 'upload_corrections' => $kind === 'client', 'lots' => true];
+    }
+
+    public static function configurablePermissions(?string $kind): array
+    {
+        return array_diff_key(self::PERMISSIONS, array_flip(match ($kind) {
+            'client' => [self::DELEGATAIRE_UPLOAD],
+            'delegataire' => ['create_dossiers', 'upload_documents', 'upload_corrections'],
+            default => ['create_dossiers', 'upload_documents', 'upload_corrections', self::DELEGATAIRE_UPLOAD],
+        }));
     }
 
     public function permissions(User $user): array
     {
         // Preserve explicit revocations; neither fallback grants document read access.
-        $client = $user->externalClient?->kind === 'client';
+        $kind = $user->externalClient?->kind;
+        $client = $kind === 'client';
         $permissions = ['create_dossiers' => $client,
             'upload_corrections' => $client, ...($user->portal_permissions ?? [])];
-        if (! $client) {
-            // Old forms and stored flags cannot enable a client-only action for a delegataire.
-            foreach (['create_dossiers', 'upload_documents', 'upload_corrections'] as $permission) {
-                $permissions[$permission] = false;
-            }
-        }
 
-        return $permissions;
+        return array_intersect_key($permissions, self::configurablePermissions($kind));
     }
 
     public function active(User $user): bool
@@ -60,7 +67,8 @@ class ClientAccess
     public function allows(User $user, string $permission): bool
     {
         $permissions = $this->permissions($user);
-        $readPermission = ['add_comments' => 'comments', 'upload_documents' => 'documents', 'upload_corrections' => 'documents'][$permission] ?? null;
+        $readPermission = ['add_comments' => 'comments', 'upload_documents' => 'documents',
+            'upload_corrections' => 'documents', self::DELEGATAIRE_UPLOAD => 'documents'][$permission] ?? null;
 
         return $this->active($user) && ! $user->must_change_password
             && in_array($permission, array_keys(self::PERMISSIONS), true)
@@ -70,20 +78,14 @@ class ClientAccess
 
     public function uploadDocument(User $user, Dossier $dossier): bool
     {
-        if (! $this->viewDossier($user, $dossier)) {
-            return false;
-        }
-        if (! $this->allows($user, 'upload_corrections') && ! $this->allows($user, 'upload_documents')) {
-            return false;
-        }
-
-        return $user->externalClient->kind === 'client';
+        return ($this->allows($user, self::DELEGATAIRE_UPLOAD) || $this->allows($user, 'upload_corrections')
+                || $this->allows($user, 'upload_documents')) && $this->viewDossier($user, $dossier);
     }
 
     public function removableDocuments(User $user, Dossier $dossier): Builder
     {
         $documents = $dossier->documents()->getQuery();
-        if (! $this->uploadDocument($user, $dossier)) {
+        if ($user->externalClient?->kind !== 'client' || ! $this->uploadDocument($user, $dossier)) {
             return $documents->whereRaw('1 = 0');
         }
 

@@ -4,9 +4,11 @@ namespace App\Services\Crm;
 
 use App\Models\Appointment;
 use App\Models\Dossier;
+use App\Models\LotAppointment;
 use App\Models\User;
 use App\Services\LotAutoCompletionCalculator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
@@ -167,12 +169,35 @@ class ClientPortal
             PortalDossierProfessional::filterLotRows($rows, $professional);
         }
 
+        $showUploads = $this->access->allows($actor, ClientAccess::DELEGATAIRE_UPLOAD);
+        $page = $rows->when($showUploads, fn ($query) => $query->with([
+            'crmOperation:id,dossier_id', 'appointment:id,dossier_operation_id', 'appointment.dossierOperation:id,dossier_id',
+        ]))->orderBy('row_number')->orderBy('id')->paginate(25, [
+            'id', 'customer_name', 'company_name', 'site_name', 'address', 'postal_code', 'city',
+            'status', 'processing_mode', 'physical_satisfaction', 'contact_satisfaction',
+            ...($showProfessional ? ['installer_name'] : []),
+            ...($showUploads ? ['appointment_id', 'dossier_operation_id'] : []),
+        ])->withQueryString();
+
         return ['lot' => $lot, 'stats' => $stats, 'restricted' => $restricted, 'showProfessional' => $showProfessional,
-            'professional' => $professional, 'rows' => $rows
-                ->orderBy('row_number')->orderBy('id')->paginate(25, [
-                    'id', 'customer_name', 'company_name', 'site_name', 'address', 'postal_code', 'city',
-                    'status', 'processing_mode', 'physical_satisfaction', 'contact_satisfaction',
-                    ...($showProfessional ? ['installer_name'] : []),
-                ])->withQueryString()];
+            'professional' => $professional, 'rows' => $page, 'showUploads' => $showUploads,
+            'uploadDossiers' => $showUploads ? $this->uploadDossiers($actor, $page->getCollection()) : []];
+    }
+
+    private function uploadDossiers(User $actor, Collection $rows): array
+    {
+        $dossiers = $rows->mapWithKeys(function (LotAppointment $row): array {
+            $placed = $row->appointment?->dossierOperation?->dossier_id;
+            $prepared = $row->crmOperation?->dossier_id;
+
+            return [$row->id => $placed && $prepared && $placed !== $prepared ? null : ($placed ?? $prepared)];
+        })->filter();
+        if ($dossiers->isEmpty()) {
+            return [];
+        }
+
+        $allowed = $this->access->dossiers($actor)->whereKey($dossiers->unique()->values()->all())->pluck('id')->flip();
+
+        return $dossiers->filter(fn ($id) => $allowed->has($id))->all();
     }
 }

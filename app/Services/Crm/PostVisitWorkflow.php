@@ -73,7 +73,7 @@ class PostVisitWorkflow
             Gate::forUser($actor)->authorize('comment', $dossier);
         }
         if ($file instanceof UploadedFile) {
-            Gate::forUser($actor)->authorize('uploadDocument', $dossier);
+            Gate::forUser($actor)->authorize('uploadCorrectionDocument', $dossier);
         }
 
         $document = null;
@@ -84,6 +84,7 @@ class PostVisitWorkflow
                 Gate::forUser($actor)->authorize('respondToNonConformity', $dossier);
                 // Store the correction while still non-compliant; the transition rolls back with it.
                 if ($file instanceof UploadedFile) {
+                    Gate::forUser($actor)->authorize('uploadCorrectionDocument', $dossier);
                     $document = app(DossierRegistry::class)->addDocument($actor, $dossier, $file,
                         filled($data['document_name'] ?? null) ? $data['document_name'] : Str::limit($file->getClientOriginalName(), 190, ''));
                 }

@@ -37,10 +37,10 @@
                     <input type="hidden" name="_operation" value="{{ $operation->id }}">
                     <div class="gc-portal-form-intro"><strong>{{ $serviceName }}</strong><p>Vos corrections sont prêtes ? Cette demande transmet la prestation à notre équipe pour une nouvelle vérification. Elle ne valide pas le contrôle.</p></div>
                     @if ($canComment)<div><label class="gc-label" for="{{ $prefix }}-comment">Votre réponse (facultatif)</label><x-comment-editor :id="$prefix.'-comment'" name="comment" :rows="4" :value="$failedResponse ? old('comment') : ''" /></div>@endif
-                    @if ($canUpload)
+                    @can('uploadCorrectionDocument', $dossier)
                         <div class="gc-portal-file-input"><label class="gc-label" for="{{ $prefix }}-document">Justificatif ({{ \App\Services\DocumentUpload::LIMIT_LABEL }} maximum)</label><input type="file" id="{{ $prefix }}-document" name="document" accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx" data-document-max-bytes="{{ \App\Services\DocumentUpload::MAX_BYTES }}"><p>Facultatif si vos pièces ont déjà été ajoutées au dossier.</p></div>
                         <div><label class="gc-label" for="{{ $prefix }}-name">Nom du document (facultatif)</label><input class="gc-input" id="{{ $prefix }}-name" name="document_name" maxlength="190" value="{{ $failedResponse ? old('document_name') : '' }}"></div>
-                    @endif
+                    @endcan
                     <p class="gc-portal-muted">Les éléments transmis sont partagés avec notre équipe et les comptes autorisés de votre organisation.</p>
                     <footer class="gc-dialog-actions"><button class="gc-btn-secondary" type="button" data-dialog-close>Pas encore</button><button class="gc-btn-warning" type="submit"><x-nav-icon name="check" />Transmettre pour recontrôle</button></footer>
                 </form>

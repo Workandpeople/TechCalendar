@@ -201,7 +201,7 @@ class DossierController extends Controller
 
     public function shareDocument(Request $request, DossierDocument $document, DossierRegistry $registry): RedirectResponse
     {
-        $request->validate(ContentAudience::rules(true));
+        $request->validate(ContentAudience::rules(true, delegataireOnly: true));
         $data = ContentAudience::fromRequest($request);
         $registry->shareDocument($request->user(), $document, $data['client_visible'], $data['delegataire_visible']);
 

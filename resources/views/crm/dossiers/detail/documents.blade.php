@@ -6,7 +6,7 @@
     <div class="gc-dossier-panel-body">
         @include('crm.dossiers.detail.document-upload')
         <div class="gc-document-legend" aria-label="Niveaux de partage">
-            <span data-audience="internal">Interne</span><span data-audience="client">Client</span><span data-audience="shared">Client + délégataire</span>
+            <span data-audience="internal">Interne</span><span data-audience="client">Client</span><span data-audience="delegataire">Délégataire</span><span data-audience="shared">Client + délégataire</span>
         </div>
         <div class="gc-dossier-documents-scroll mt-2">
             <table class="gc-dossier-documents-table">
@@ -23,7 +23,7 @@
                             'preview' => \App\Services\Crm\DocumentResponseHeaders::previewable($document->mime_type) ? route('v2.documents.download', ['document' => $document, 'preview' => 1]) : null,
                             'remove' => route('v2.documents.destroy', $document),
                             'sharing' => route('v2.documents.sharing', $document),
-                            'visible' => $document->client_visible, 'delegataireVisible' => $document->delegataire_visible,
+                            'visible' => $document->client_visible, 'delegataireVisible' => $document->delegataire_visible, 'delegataireOnly' => true,
                         ])
                     @endforeach
                     @foreach ($legacyDocuments as $record)

@@ -333,7 +333,7 @@ class DossierRegistry
                 $document = $dossier->documents()->create([
                     'author_id' => $actor->id, 'name' => $name, 'path' => $path,
                     'mime_type' => $file->getMimeType(), 'size' => $file->getSize(),
-                    'client_visible' => $actor->isExternal() || $clientVisible,
+                    'client_visible' => $actor->isExternal() ? $actor->externalClient->kind === 'client' : $clientVisible,
                     'delegataire_visible' => $actor->isExternal() ? $actor->externalClient->kind === 'delegataire' : ($clientVisible && ($delegataireVisible ?? $clientVisible)),
                     ...($actor->isExternal() ? ['document_type' => 'free'] : Arr::only($metadata, ['description', 'document_type', 'dossier_operation_id', 'control_reference', 'inspected_on', 'issued_on', 'control_outcome',
                         'capcee_emmy_reference', 'capcee_object_type', 'capcee_inspection_type'])),
@@ -378,9 +378,10 @@ class DossierRegistry
             $dossier = Dossier::query()->lockForUpdate()->findOrFail($document->dossier_id);
             Gate::forUser($actor)->authorize('update', $dossier);
             $document = $dossier->documents()->lockForUpdate()->findOrFail($document->id);
-            $document->update(['client_visible' => $visible, 'delegataire_visible' => $visible && ($delegataireVisible ?? $visible)]);
+            $document->update(['client_visible' => $visible, 'delegataire_visible' => $delegataireVisible ?? $visible]);
+            $audience = ContentAudience::key($document->client_visible, $document->delegataire_visible, delegataireOnly: true);
             $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'document_visibility',
-                'body' => 'Accès « '.ContentAudience::LABELS[ContentAudience::key($document->client_visible, $document->delegataire_visible)].' » : '.$document->name,
+                'body' => 'Accès « '.ContentAudience::labels(delegataireOnly: true)[$audience].' » : '.$document->name,
                 'changed_fields' => ['document_id' => $document->id, 'client_visible' => $document->client_visible, 'delegataire_visible' => $document->delegataire_visible]]);
         });
     }

@@ -2,6 +2,7 @@
 
 use App\Models\Dossier;
 use App\Models\ExternalDelegataire;
+use App\Models\Lot;
 use App\Models\User;
 use App\Services\Crm\ClientAccess;
 use App\Services\Crm\DossierRegistry;
@@ -92,10 +93,11 @@ it('atomically attaches a client correction with the explicit recontrol request'
     $this->get(route('client.documents.download', $document))->assertDownload();
 });
 
-it('refuses delegataire uploads in every state even with historical or forged grant flags', function (string $state) {
+it('refuses delegataire uploads in every state with only historical client grant flags', function (string $state) {
     $this->operation->forceFill(['legacy_status' => $state])->save();
     $account = $this->accounts['delegataire'];
-    $account->forceFill(['portal_permissions' => array_fill_keys(array_keys(ClientAccess::PERMISSIONS), true)])->save();
+    $account->forceFill(['portal_permissions' => array_fill_keys(array_diff(array_keys(ClientAccess::PERMISSIONS),
+        [ClientAccess::DELEGATAIRE_UPLOAD]), true)])->save();
     $this->actingAs($account)->get(route('client.dossiers.show', $this->dossier))->assertOk()
         ->assertDontSee('id="client-document-upload"', false)->assertDontSee('name="document"', false);
     $this->postJson($this->uploadUrl, [
@@ -106,6 +108,69 @@ it('refuses delegataire uploads in every state even with historical or forged gr
         UploadedFile::fake()->image('direct.jpg'), 'Interdit'))->toThrow(AuthorizationException::class);
     expect($this->dossier->documents()->count())->toBe(0)->and(Storage::disk('local')->allFiles())->toBe([]);
 })->with(['PRISE DE RDV', 'RDV ATTENTE VISITE', 'RDV VISITE', 'CONTROLE RT', 'NON CONFORMITES', 'RECONTROLE', 'RAPPORT GENIUS', 'DOSSIERS FACTURER', 'DOSSIER ANNULE']);
+
+it('allows opted-in delegataires to upload an assigned dossier document without sharing it with the installer', function () {
+    $account = $this->accounts['delegataire'];
+    $account->forceFill(['portal_permissions' => [...$account->portal_permissions, ClientAccess::DELEGATAIRE_UPLOAD => true]])->save();
+    $foreign = Dossier::create(['reference' => 'FOREIGN-UPLOAD', 'address' => 'Rue Test', 'city' => 'Paris',
+        'client_id' => $this->accounts['client']->external_client_id]);
+    $file = fn () => ['name' => 'Devis du délégataire', 'document' => UploadedFile::fake()->image('devis.jpg')];
+
+    $this->actingAs($account)->get(route('client.dossiers.show', $this->dossier))->assertOk()
+        ->assertSee('id="client-document-upload"', false)->assertDontSee('Justificatif (1 Go maximum)');
+    $this->postJson(route('client.dossiers.upload', $foreign), $file())->assertForbidden();
+    $this->postJson($this->responseUrl, ['version' => 1, ...$file()])->assertForbidden();
+    $this->postJson($this->uploadUrl, [...$file(), 'document_type' => 'report', 'audience' => 'shared',
+        'client_visible' => true, 'delegataire_visible' => false])->assertRedirect();
+
+    $document = $this->dossier->documents()->sole();
+    expect($document->author_id)->toBe($account->id)->and($document->document_type)->toBe('free')
+        ->and($document->client_visible)->toBeFalse()->and($document->delegataire_visible)->toBeTrue()
+        ->and($this->operation->fresh()->legacy_status)->toBe('NON CONFORMITES')
+        ->and($this->dossier->fresh()->version)->toBe(1);
+    Storage::disk('local')->assertExists($document->path);
+    $url = route('client.documents.download', $document);
+    $this->get($url)->assertDownload();
+    $this->deleteJson(route('client.documents.destroy', $document))->assertForbidden();
+    $this->actingAs($this->accounts['client'])->get($url)->assertNotFound();
+
+    $staff = User::factory()->create(['role' => 0, 'admin' => false]);
+    $this->actingAs($staff)->get(route('v2.dossiers.show', $this->dossier))->assertOk()
+        ->assertSee('Délégataire uniquement')->assertSee('value="delegataire" selected', false);
+    $this->patch(route('v2.documents.sharing', $document), ['audience' => 'internal'])->assertSessionHasNoErrors();
+    $this->patch(route('v2.documents.sharing', $document), ['audience' => 'delegataire'])->assertSessionHasNoErrors();
+    expect($document->fresh()->only(['client_visible', 'delegataire_visible']))
+        ->toBe(['client_visible' => false, 'delegataire_visible' => true]);
+});
+
+it('requires document read permission and ignores the delegataire upload grant for classic clients', function (string $kind, bool $read) {
+    $account = $this->accounts[$kind];
+    $account->forceFill(['portal_permissions' => [...$account->portal_permissions, 'documents' => $read,
+        'upload_documents' => false, 'upload_corrections' => false, ClientAccess::DELEGATAIRE_UPLOAD => true]])->save();
+    $this->actingAs($account)->postJson($this->uploadUrl, ['name' => 'Non autorisé',
+        'document' => UploadedFile::fake()->image('denied.jpg')])->assertForbidden();
+    expect($this->dossier->documents()->count())->toBe(0);
+})->with([['delegataire', false], ['client', true]]);
+
+it('links only accessible CRM dossiers from assigned lot rows when the delegataire can upload', function () {
+    $account = $this->accounts['delegataire'];
+    $lot = Lot::create(['name' => 'Lot dépôt test', 'type' => Lot::TYPE_SAMPLE_CONTROL, 'delegataire_id' => $account->external_client_id]);
+    $lot->appointments()->make(['customer_name' => 'Fiche visible'])->forceFill(['dossier_operation_id' => $this->operation->id])->save();
+    $lot->appointments()->create(['customer_name' => 'Sans fiche']);
+    $foreign = Dossier::create(['reference' => 'OTHER-LOT-DOSSIER', 'address' => 'Rue Test', 'city' => 'Paris']);
+    $operation = $foreign->operations()->create(['legacy_service_name' => 'Prestation test']);
+    $operation->forceFill(['legacy_status' => 'NON CONFORMITES'])->save();
+    $lot->appointments()->make(['customer_name' => 'Fiche non attribuée'])->forceFill(['dossier_operation_id' => $operation->id])->save();
+
+    $route = route('client.lots.show', $lot);
+    $visibleUpload = route('client.dossiers.show', $this->dossier).'#client-document-upload';
+    $foreignUpload = route('client.dossiers.show', $foreign).'#client-document-upload';
+    $this->actingAs($account)->get($route)->assertOk()->assertDontSee($visibleUpload, false);
+
+    $account->forceFill(['portal_permissions' => [...$account->portal_permissions, ClientAccess::DELEGATAIRE_UPLOAD => true]])->save();
+    $this->get($route)->assertOk()->assertSee($visibleUpload, false)->assertDontSee($foreignUpload, false)
+        ->assertSee('Dépôt indisponible');
+});
 
 it('honors explicit correction revocation and requires document read access', function (string $kind, array $permissions) {
     $account = $this->accounts[$kind];
@@ -214,11 +279,13 @@ it('does not grant correction access to disabled or password-blocked external ac
     expect(Storage::disk('local')->allFiles())->toBe([]);
 })->with(['organisation', 'account', 'password', 'deleted']);
 
-it('hides client-only rights for delegataires and normalizes old admin forms on save', function () {
+it('lets staff enable and revoke the separate delegataire upload right without granting client-only rights', function () {
     $staff = User::factory()->create(['role' => 0, 'admin' => false]);
     $account = $this->accounts['delegataire'];
     $this->actingAs($staff)->get(route('manager.clients.edit', $account->externalClient))->assertOk()
         ->assertSee('name="permissions[documents]"', false)->assertSee('name="permissions[comments]"', false)
+        ->assertSee('type="checkbox" name="permissions['.ClientAccess::DELEGATAIRE_UPLOAD.']" value="1"', false)
+        ->assertDontSee('name="permissions['.ClientAccess::DELEGATAIRE_UPLOAD.']" value="1" checked', false)
         ->assertDontSee('name="permissions[upload_documents]"', false)
         ->assertDontSee('name="permissions[upload_corrections]"', false);
     $this->put(route('manager.clients.accounts.update', [$account->externalClient, $account]), [
@@ -227,8 +294,14 @@ it('hides client-only rights for delegataires and normalizes old admin forms on 
     ])->assertSessionHasNoErrors()->assertRedirect();
     expect($account->fresh()->portal_permissions)->toMatchArray([
         'create_dossiers' => false, 'upload_documents' => false, 'upload_corrections' => false,
+        ClientAccess::DELEGATAIRE_UPLOAD => true,
         'documents' => true, 'comments' => true, 'lots' => true,
     ]);
+    $this->put(route('manager.clients.accounts.update', [$account->externalClient, $account]), [
+        'first_name' => 'Test', 'last_name' => 'Delegataire', 'email' => $account->email,
+        'portal_enabled' => true, 'permissions' => ['documents' => true, ClientAccess::DELEGATAIRE_UPLOAD => false],
+    ])->assertSessionHasNoErrors()->assertRedirect();
+    expect($account->fresh()->portal_permissions[ClientAccess::DELEGATAIRE_UPLOAD])->toBeFalse();
 });
 
 it('forces free document metadata for clients even when called outside the controller', function () {

@@ -47,6 +47,11 @@ class DossierPolicy
             : $this->view($user, $dossier));
     }
 
+    public function uploadCorrectionDocument(User $user, Dossier $dossier): bool
+    {
+        return $user->isExternal() && $user->externalClient?->kind === 'client' && $this->uploadDocument($user, $dossier);
+    }
+
     public function respondToNonConformity(User $user, Dossier $dossier): bool
     {
         return $user->isExternal() && $this->view($user, $dossier);

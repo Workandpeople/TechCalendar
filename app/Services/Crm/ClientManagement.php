@@ -42,18 +42,15 @@ class ClientManagement
         return DB::transaction(function () use ($client, $data, $account): User {
             $account ??= new User;
             $permissions = [];
+            $configurable = ClientAccess::configurablePermissions($client->kind);
             foreach (ClientAccess::PERMISSIONS as $key => $label) {
-                $permissions[$key] = (bool) ($data['permissions'][$key] ?? false);
+                $permissions[$key] = isset($configurable[$key]) && (bool) ($data['permissions'][$key] ?? false);
             }
             // Writing requires the corresponding read permission; no invisible submissions.
             $permissions['add_comments'] = $permissions['add_comments'] && $permissions['comments'];
             $permissions['upload_documents'] = $permissions['upload_documents'] && $permissions['documents'];
             $permissions['upload_corrections'] = $permissions['upload_corrections'] && $permissions['documents'];
-            $permissions['create_dossiers'] = $permissions['create_dossiers'] && $client->kind === 'client';
-            if ($client->kind !== 'client') {
-                $permissions['upload_documents'] = false;
-                $permissions['upload_corrections'] = false;
-            }
+            $permissions[ClientAccess::DELEGATAIRE_UPLOAD] = $permissions[ClientAccess::DELEGATAIRE_UPLOAD] && $permissions['documents'];
             $account->forceFill([
                 'first_name' => $data['first_name'], 'last_name' => $data['last_name'], 'email' => $data['email'],
                 'external_client_id' => $client->id, 'role' => User::ROLE_EXTERNAL, 'admin' => false,

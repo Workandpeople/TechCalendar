@@ -17,7 +17,7 @@
         @endif
     </td>
     <td><span class="gc-document-author">{{ $author }}</span><p class="text-xs text-slate-500">{{ $date ?: 'Date non renseignée' }}</p></td>
-    <td><x-dossier-sharing :action="$sharing" :visible="$visible" :delegataire-visible="$delegataireVisible" :label="$name" :compact="true" /></td>
+    <td><x-dossier-sharing :action="$sharing" :visible="$visible" :delegataire-visible="$delegataireVisible" :delegataire-only="$delegataireOnly ?? false" :label="$name" :compact="true" /></td>
     <td>
         <div class="gc-document-actions">
             @if ($download)

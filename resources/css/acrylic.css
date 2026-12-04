@@ -42,12 +42,14 @@
     .gc-audience-badge { display: inline-flex; align-items: center; gap: .3rem; padding: .3rem .5rem; font-size: .65rem; font-weight: 700; line-height: 1.4; border-radius: .4rem; background: #e7edf5; color: #344c60; }
     .gc-audience-badge svg { width: 14px; height: 14px; flex-shrink: 0; }
     .gc-audience-badge[data-audience='client'] { background: #d6f4ff; color: #00536c; }
+    .gc-audience-badge[data-audience='delegataire'] { background: #ffefd7; color: #7a400c; }
     .gc-audience-badge[data-audience='shared'] { background: #d6f8e7; color: #00663a; }
     .gc-sharing-editor { margin-top: .5rem; font-size: .7rem; }
     .gc-sharing-editor summary { color: #1742ad; text-decoration: underline; text-underline-offset: 3px; }
     .gc-document-legend { display: flex; flex-wrap: wrap; gap: .8rem; color: #526679; font-size: .7rem; }
     .gc-document-legend span::before { content: ''; display: inline-block; width: .55rem; height: .55rem; margin-right: .3rem; border-radius: 50%; background: #64748b; }
     .gc-document-legend [data-audience='client']::before { background: #009bc4; }
+    .gc-document-legend [data-audience='delegataire']::before { background: #b96917; }
     .gc-document-legend [data-audience='shared']::before { background: #009c67; }
     .gc-dossier-detail .gc-dossier-documents-scroll { position: relative; }
     .gc-dossier-detail .gc-dossier-documents-table { min-width: 650px; table-layout: fixed; }

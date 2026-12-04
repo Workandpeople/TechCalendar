@@ -30,7 +30,7 @@ beforeEach(function () {
         $appointment = Appointment::forceCreate(['technician_id' => $this->manager->id, 'service_id' => $this->service->id, 'created_by' => $this->manager->id,
             'dossier_operation_id' => $operation->id, 'status' => Appointment::STATUS_SCHEDULED, 'customer_first_name' => '', 'customer_last_name' => $row->customer_name,
             'customer_phone' => '', 'address' => $row->address, 'starts_at' => now()->addDay(), 'ends_at' => now()->addDay()->addHour(), 'duration_minutes' => 60]);
-        app(LotDossiers::class)->attachPlacement($operation, $appointment);
+        app(LotDossiers::class)->attachPlacement($operation->dossier, $operation, $appointment);
 
         return $operation->dossier;
     };

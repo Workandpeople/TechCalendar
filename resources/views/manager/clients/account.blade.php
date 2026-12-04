@@ -16,15 +16,14 @@
         <div><label for="{{ $prefix }}-confirmation" class="gc-label">Confirmation</label><input id="{{ $prefix }}-confirmation" name="password_confirmation" type="password" class="gc-input" autocomplete="new-password" minlength="8" maxlength="72" @required(! $account)></div>
     </div>
     <fieldset class="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2"><legend class="px-2 text-sm font-semibold">Droits sur les éléments attribués</legend>
-        @foreach (\App\Services\Crm\ClientAccess::PERMISSIONS as $key => $label)
-            @continue($client->kind !== 'client' && in_array($key, ['create_dossiers', 'upload_documents', 'upload_corrections'], true))
+        @foreach (\App\Services\Crm\ClientAccess::configurablePermissions($client->kind) as $key => $label)
             <label class="flex items-center gap-2 text-sm"><input type="hidden" name="permissions[{{ $key }}]" value="0"><input type="checkbox" name="permissions[{{ $key }}]" value="1" @checked($retry ? old('permissions.'.$key, $permissions[$key] ?? false) : ($permissions[$key] ?? false))>{{ $label }}</label>
         @endforeach
     </fieldset>
     @if ($client->kind === 'client')
         <p class="text-xs text-slate-500">Le client peut déposer des documents libres et justificatifs dans tous les états autorisés, jamais une visite technique ni un rapport de contrôle. Pour interdire tout dépôt, décochez les deux droits d’ajout de documents. Les commentaires sont possibles dans tous les états accessibles si les droits de lecture et d’ajout sont activés.</p>
     @else
-        <p class="text-xs text-slate-500">Le délégataire peut consulter les pièces partagées, mais ne peut déposer aucun document ni justificatif. Si les droits de lecture et d’ajout de commentaires sont activés, il peut écrire dans tous les états accessibles dans ses catégories.</p>
+        <p class="text-xs text-slate-500">Si le droit « Ajouter des documents » est coché, le délégataire peut transmettre des pièces libres sur les dossiers auxquels il a accès. Elles sont visibles par son organisation et notre équipe, sans partage automatique avec le client. Le dépôt ne déclenche pas de recontrôle et n’autorise pas la suppression des pièces.</p>
     @endif
     <p class="text-xs text-slate-500">Ces droits n’ouvrent que les éléments publics des dossiers attribués à ce client. Les documents privés et l’historique interne restent invisibles. Désactiver la lecture des commentaires masque aussi leur section, même si certains commentaires sont publics.</p>
     <p class="text-xs text-slate-500">Les droits d’ajout nécessitent le droit de lecture correspondant. Un nouveau mot de passe impose son changement à la prochaine connexion.</p>

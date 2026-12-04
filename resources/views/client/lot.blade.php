@@ -41,6 +41,7 @@
                         @foreach ($categories as $label)
                             <th class="p-4">Résultat · {{ $label }}</th>
                         @endforeach
+                        @if ($showUploads)<th class="p-4">Documents</th>@endif
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
@@ -54,9 +55,18 @@
                                 @php($result = $row->{$key.'_satisfaction'})
                                 <td class="p-4">{{ $result === null ? 'Non évalué' : ($result ? 'Satisfaisant' : 'Non satisfaisant') }}</td>
                             @endforeach
+                            @if ($showUploads)
+                                <td class="p-4">
+                                    @if (isset($uploadDossiers[$row->id]))
+                                        <a class="gc-link" href="{{ route('client.dossiers.show', $uploadDossiers[$row->id]) }}#client-document-upload">Ajouter un document</a>
+                                    @else
+                                        <span class="text-slate-500">Dépôt indisponible</span>
+                                    @endif
+                                </td>
+                            @endif
                         </tr>
                     @empty
-                        <tr><td colspan="{{ 3 + (int) $showProfessional + $categories->count() }}" class="p-6 text-slate-500">{{ $professional !== '' ? 'Aucun dossier de ce lot ne correspond au professionnel recherché.' : 'Aucun dossier dans ce lot.' }}</td></tr>
+                        <tr><td colspan="{{ 3 + (int) $showProfessional + (int) $showUploads + $categories->count() }}" class="p-6 text-slate-500">{{ $professional !== '' ? 'Aucun dossier de ce lot ne correspond au professionnel recherché.' : 'Aucun dossier dans ce lot.' }}</td></tr>
                     @endforelse
                 </tbody>
             </table>

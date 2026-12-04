@@ -80,15 +80,19 @@ d'identifiants. Ils ne sont pas affiches. Ne pas utiliser `db:seed` sur le CT.
   tester une demande de recontrole par chaque compte) et un dossier reserve a chacun.
 - Chaque dossier contient un document et un commentaire de chacun des trois niveaux
   d'acces : interne, client uniquement, client et delegataire.
-- Le client et le delegataire peuvent deposer des justificatifs dans leurs dossiers
-  en non-conformite, sans changement automatique de statut. La demande explicite de
-  recontrole reste distincte ; elle peut aussi contenir un justificatif.
+- Le client peut deposer des justificatifs dans ses dossiers autorises, sans
+  changement automatique de statut. Sa demande explicite de recontrole reste
+  distincte et peut aussi contenir un justificatif.
 - Le droit `upload_corrections` est actif par defaut, y compris pour les comptes
   existants qui ne possedent pas encore cette cle. Il exige la lecture des documents
   et reste desactivable dans la gestion des comptes. Pour bloquer tout depot,
   desactiver aussi le droit general `upload_documents`.
-- Le delegataire n'a toujours pas de droit de lecture/ajout de commentaire ni de
-  depot hors non-conformite par defaut. Les trois niveaux de partage restent inchanges.
+- Pour un compte delegataire, le droit distinct `upload_delegataire_documents`
+  (case « Ajouter des documents ») est desactive par defaut et exige la lecture
+  des documents. Il autorise les pieces libres sur ses dossiers, visibles pour
+  le delegataire et l'equipe interne, sans partage automatique avec le client.
+  Ce droit ne permet ni de joindre un fichier a une demande de recontrole ni de
+  supprimer une piece.
 - Aucun vrai numero ni email beneficiaire, aucun appel HTTP, mail, SMS ou job.
   Aucun faux technicien ni creneau susceptible de bloquer le planning existant.
   L'installateur est une coordonnee fictive, pas un nouveau type de compte.

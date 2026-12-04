@@ -45,6 +45,9 @@ final class NativeExternalAccessReview
             $kind = $row['type'] === 5 ? 'client' : 'delegataire';
             $link = $links->get($row['id']);
             $permissions = $link ? json_decode($link->portal_permissions, true, 32, JSON_THROW_ON_ERROR) : null;
+            if (is_array($permissions)) {
+                $permissions += [ClientAccess::DELEGATAIRE_UPLOAD => false];
+            }
             if (! $link || (int) $link->source_type !== $row['type'] || (int) $link->role !== 3 || $link->admin
                 || $link->portal_enabled || $link->source !== 'coffrac' || (string) $link->external_id !== (string) $row['id']
                 || $link->kind !== $kind || json_decode($link->portal_categories, true, 32, JSON_THROW_ON_ERROR) !== []
