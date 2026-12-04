@@ -8,6 +8,7 @@ use App\Models\DossierOperation;
 use App\Models\ExternalDelegataire;
 use App\Models\Lot;
 use App\Models\LotAppointment;
+use App\Models\LotAppointmentDocument;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\Crm\ClientAccess;
@@ -15,6 +16,8 @@ use App\Services\Crm\DossierBillingService;
 use App\Services\Crm\DossierStatusCatalog;
 use App\Services\Crm\DossierTable;
 use App\Services\Crm\DossierWorkflow;
+use App\Services\Crm\LotFollowUp;
+use App\Services\LotBookingQueue;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -57,6 +60,7 @@ afterEach(function () {
 });
 
 it('allows every manual business state from every business state for managers and planners', function (string $from, int $role) {
+    $this->row->update(['appointment_id' => null]);
     $this->actor->forceFill(['role' => $role])->save();
     $this->actingAs($this->actor);
     foreach (DossierStatusCatalog::manualStates() as $to => $status) {
@@ -193,15 +197,66 @@ it('rejects concurrent changes foreign operations and deleted dossiers', functio
         ->toThrow(AuthorizationException::class);
 });
 
-it('modifies only the chosen operation and cannot create duplicate bookings when returning to pending', function () {
+it('releases only the chosen lot reservation and reopens its booking queue', function () {
     $other = $this->dossier->operations()->create(['service_id' => $this->service->id]);
     $other->forceFill(['legacy_status' => 'CONTROLE RT'])->save();
+    $otherAppointment = $this->appointment->replicate()->forceFill(['dossier_operation_id' => $other->id]);
+    $otherAppointment->save();
+    $this->lot->appointments()->create(['customer_name' => 'Autre fiche', 'appointment_id' => $otherAppointment->id,
+        'dossier_operation_id' => $other->id, 'status' => LotAppointment::STATUS_PLACED]);
+    $path = 'lot-appointment-documents/'.$this->row->id.'/piece.txt';
+    Storage::disk('local')->put($path, 'Document du lot');
+    $document = LotAppointmentDocument::create(['lot_appointment_id' => $this->row->id,
+        'name' => 'Piece', 'path' => $path, 'original_name' => 'piece.txt', 'disk' => 'local', 'mime' => 'text/plain', 'size' => 15]);
+
     $this->patch($this->url, [...$this->data, 'status' => 'pending'])->assertSessionHasNoErrors();
-    expect($other->fresh()->legacy_status)->toBe('CONTROLE RT')->and(Appointment::count())->toBe(1)
+    $this->assertSoftDeleted($this->appointment);
+    expect($other->fresh()->legacy_status)->toBe('CONTROLE RT')
+        ->and(Appointment::query()->onPlanning()->pluck('id')->all())->toBe([$otherAppointment->id])
         ->and($this->operation->fresh()->legacy_status)->toBe('PRISE DE RDV')
-        ->and(DossierOperation::query()->awaitingBooking()->whereKey($this->operation->id)->exists())->toBeFalse();
+        ->and($this->row->fresh()->only(['status', 'appointment_id', 'dossier_operation_id', 'processing_mode']))->toBe([
+            'status' => LotAppointment::STATUS_PENDING, 'appointment_id' => null, 'dossier_operation_id' => $this->operation->id, 'processing_mode' => null,
+        ])
+        ->and(DossierOperation::query()->awaitingBooking()->whereKey($this->operation->id)->exists())->toBeTrue()
+        ->and(app(LotBookingQueue::class)->canProcess($this->row->fresh(), 'physical'))->toBeTrue()
+        ->and($this->dossier->statusChanges()->sole()->changed_fields['released_appointments'][0]['appointment_id'])
+        ->toBe($this->appointment->id);
+    $this->get(route('v2.dossiers.lot-documents.download', [$this->dossier, $document]))->assertOk()->assertDownload('Piece.txt');
     $this->get(route('v2.dossiers.show', $this->dossier))->assertOk()->assertSee('Replacer rapidement');
 });
+
+it('reconciles an already pending lot booking without changing its state again', function () {
+    $this->operation->forceFill(['legacy_status' => 'PRISE DE RDV'])->save();
+    $this->patch($this->url, ['version' => 1, 'status' => 'pending'])->assertSessionHasNoErrors();
+    $this->assertSoftDeleted($this->appointment);
+    expect($this->dossier->activities()->sole()->kind)->toBe('appointment_cancelled');
+
+    $this->patch($this->url, ['version' => 2, 'status' => 'pending'])->assertSessionHasNoErrors();
+    expect($this->dossier->activities()->count())->toBe(1)->and($this->dossier->fresh()->version)->toBe(2);
+});
+
+it('releases an upcoming lot booking from lot follow-up without requeueing a cancelled dossier', function () {
+    $followUp = app(LotFollowUp::class);
+    $context = $followUp->context($this->actor, $this->row->fresh());
+    $result = $followUp->save($this->actor, $this->row,
+        ['row_version' => $context['row_version'], 'version' => $context['version'], 'status' => 'cancelled']);
+
+    $this->assertSoftDeleted($this->appointment);
+    expect($result['status'])->toBe('cancelled')
+        ->and(app(LotBookingQueue::class)->canProcess($this->row->fresh(), 'physical'))->toBeFalse();
+});
+
+it('preserves classic CRM reservations and past lot reservations on a manual reset', function (bool $pastLot) {
+    if ($pastLot) {
+        $this->appointment->update(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()]);
+    } else {
+        $this->row->update(['appointment_id' => null]);
+    }
+
+    $this->patch($this->url, ['version' => 1, 'status' => 'pending'])->assertSessionHasNoErrors();
+    expect($this->appointment->fresh()->status)->toBe(Appointment::STATUS_SCHEDULED)
+        ->and($this->dossier->statusChanges()->sole()->changed_fields)->not->toHaveKey('released_appointments');
+})->with([true, false]);
 
 it('forbids changing statuses without internal editing rights', function (int $role, bool $disabled) {
     $user = User::factory()->create(['role' => $role, 'admin' => false]);

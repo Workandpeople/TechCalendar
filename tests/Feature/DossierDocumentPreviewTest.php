@@ -111,16 +111,29 @@ it('serves sniffed PDFs and raster images inline with viewer-compatible private 
             ->and($response->headers->get('Content-Security-Policy'))->toContain("default-src 'none'", "frame-ancestors 'self'", "object-src 'self'", "img-src 'self'")
             ->not->toContain('sandbox', 'unsafe-inline', 'unsafe-eval');
         if ($method === 'GET') {
-            if ($source === 'archive') {
-                expect(file_get_contents($response->baseResponse->getFile()->getPathname()))->toBe($content);
-            } else {
-                $response->assertStreamedContent($content);
-            }
+            expect(file_get_contents($response->baseResponse->getFile()->getPathname()))->toBe($content);
         }
     }
     $this->get($url)->assertOk()->assertDownload('Preview.pdf')->assertHeader('Content-Type', 'application/octet-stream')
         ->assertHeader('Content-Security-Policy', "default-src 'none'; sandbox")->assertHeaderMissing('X-TC-Document-Preview');
 })->with(['native', 'lot', 'archive'])->with(['pdf', 'png', 'jpg', 'gif', 'webp']);
+
+it('streams only the requested bytes for an authorized resumable download', function (string $source) {
+    $content = "%PDF-1.4\n%%EOF\n";
+    [$url] = dossierPreviewFixture($this, $source, $content);
+
+    $response = $this->actingAs($this->staff)->get($url, ['Range' => 'bytes=5-7'])
+        ->assertStatus(206)->assertHeader('Accept-Ranges', 'bytes')
+        ->assertHeader('Content-Range', 'bytes 5-7/'.strlen($content))->assertHeader('Content-Length', '3');
+    expect($response->headers->get('Cache-Control'))->toContain('private', 'no-store');
+    ob_start();
+    try {
+        $response->baseResponse->sendContent();
+        expect(ob_get_contents())->toBe('1.4');
+    } finally {
+        ob_end_clean();
+    }
+})->with(['native', 'lot']);
 
 it('never renders active content inline despite a forged extension and stored MIME', function (string $source, string $content) {
     [$url] = dossierPreviewFixture($this, $source, $content);

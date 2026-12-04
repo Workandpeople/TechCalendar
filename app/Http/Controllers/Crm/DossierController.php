@@ -38,7 +38,6 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DossierController extends Controller
 {
@@ -195,7 +194,7 @@ class DossierController extends Controller
         return redirect()->to(route('v2.dossiers.show', $dossier).'#documents')->with('status', 'Document enregistré. Pour un délégataire CAPCEE, consulte le suivi de la transmission après validation du rapport.');
     }
 
-    public function download(DossierDocument $document, Request $request, DossierRegistry $registry): StreamedResponse
+    public function download(DossierDocument $document, Request $request, DossierRegistry $registry): BinaryFileResponse
     {
         return $registry->download($request->user(), $document, $request->boolean('preview'));
     }
@@ -218,7 +217,7 @@ class DossierController extends Controller
         return back()->with('status', 'Visibilité du commentaire mise à jour.');
     }
 
-    public function downloadLotDocument(Request $request, Dossier $dossier, int $document, DossierLinkedDocuments $linkedDocuments): StreamedResponse
+    public function downloadLotDocument(Request $request, Dossier $dossier, int $document, DossierLinkedDocuments $linkedDocuments): BinaryFileResponse
     {
         return $linkedDocuments->download($request->user(), $dossier, $document, $request->boolean('preview'));
     }

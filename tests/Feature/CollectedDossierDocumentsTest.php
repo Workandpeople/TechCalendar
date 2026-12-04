@@ -93,6 +93,14 @@ it('fails closed when the manifest is unavailable or incomplete', function () {
     $this->get($this->url)->assertNotFound();
 });
 
+it('matches only complete manifest entries for a direct download', function () {
+    file_put_contents($this->collection.'/documents.list0', "other/report.pdf\0report.pdf.backup.pdf\0");
+    $this->actingAs($this->actor)->get($this->url)->assertNotFound();
+
+    file_put_contents($this->collection.'/documents.list0', "other/report.pdf\0report.pdf\0report.pdf.backup.pdf\0");
+    $this->get($this->url)->assertOk()->assertDownload('Rapport test.pdf');
+});
+
 it('deduplicates shared files within a dossier and reuses them in booking and planning', function () {
     DB::table('legacy_records')->insert(['source_table' => 'dossier_document', 'source_id' => 124,
         'dossier_id' => $this->dossier->id, 'payload' => json_encode(['path' => 'report.pdf', 'name' => 'Rapport test.pdf'])]);

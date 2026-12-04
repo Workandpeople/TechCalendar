@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
 class DossierRegistry
@@ -350,21 +350,25 @@ class DossierRegistry
         }
     }
 
-    public function download(User $actor, DossierDocument $document, bool $preview = false): StreamedResponse
+    public function download(User $actor, DossierDocument $document, bool $preview = false): BinaryFileResponse
     {
         Gate::forUser($actor)->authorize('viewDocuments', $document->dossier);
         abort_if($actor->isExternal() && (! $document->{app(ClientAccess::class)->audienceColumn($actor)}
             || ! app(ClientAccess::class)->allows($actor, 'documents')), 404);
-        abort_unless(Storage::disk('local')->exists($document->path), 404);
+        abort_if(str_contains($document->path, "\0"), 404);
+        $disk = Storage::disk('local');
+        $root = realpath($disk->path(''));
+        $path = realpath($disk->path($document->path));
+        abort_unless($root && $path && str_starts_with($path, rtrim($root, '/').'/')
+            && is_file($path) && is_readable($path), 404);
         $extension = pathinfo($document->path, PATHINFO_EXTENSION);
         $name = DossierDownloadName::make($document->name, $extension, $document->dossier,
             isReport: $document->document_type === 'report', reportOutcome: $document->control_outcome);
 
-        $mime = $preview ? (new \finfo(FILEINFO_MIME_TYPE))->file(Storage::disk('local')->path($document->path)) : 'application/octet-stream';
+        $mime = $preview ? (new \finfo(FILEINFO_MIME_TYPE))->file($path) : 'application/octet-stream';
         $inline = $preview && DocumentResponseHeaders::previewable($mime);
 
-        return Storage::disk('local')->response($document->path, $name,
-            DocumentResponseHeaders::forFile($mime, $inline), $inline ? 'inline' : 'attachment');
+        return DocumentResponseHeaders::file($path, $name, $mime, $inline);
     }
 
     public function shareDocument(User $actor, DossierDocument $document, bool $visible, ?bool $delegataireVisible = null): void

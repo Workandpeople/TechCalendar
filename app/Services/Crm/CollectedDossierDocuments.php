@@ -9,7 +9,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
-use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 
 /** Read the collected files in place; the existing archive remains the source of ownership. */
 class CollectedDossierDocuments
@@ -61,14 +60,12 @@ class CollectedDossierDocuments
     {
         $source = $this->payload($record);
         $path = $this->resolve($source['path'] ?? null);
-        $name = is_string($source['name'] ?? null) && trim($source['name']) !== ''
-            ? trim($source['name']) : 'Document #'.$record->source_id;
         $visibility = app(ClientAccess::class)->legacyDocumentVisibility($source, $this->override($record), $this->delegataireOverride($record));
 
         return [
             'id' => 'collected-'.$record->source_id,
             'source_id' => $record->source_id,
-            'name' => CofracText::normalize($name),
+            'name' => $this->sourceName($record, $source),
             'description' => CofracText::normalize($source['comment'] ?? $source['description'] ?? $source['commentaire'] ?? null),
             'created_at' => $source['created_at'] ?? null,
             'author_id' => $source['author_id'] ?? null,
@@ -108,11 +105,11 @@ class CollectedDossierDocuments
             ->whereNull('hidden_at')->where('dossier_id', $dossier->id)->where('source_id', $sourceId)->first();
         abort_unless($record, 404);
         $source = $this->payload($record);
-        $path = $this->resolve($source['path'] ?? null);
-        abort_unless($path !== null, 404, 'Fichier non collecté, vide ou indisponible.');
         abort_if($actor->isExternal() && ! app(ClientAccess::class)->canReadLegacyDocument($actor, $source, $this->override($record), $this->delegataireOverride($record)), 404);
+        $path = $this->resolve($source['path'] ?? null, singleLookup: true);
+        abort_unless($path !== null, 404, 'Fichier non collecté, vide ou indisponible.');
         $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-        $name = DossierDownloadName::make($this->describe($record)['name'], $extension, $dossier,
+        $name = DossierDownloadName::make($this->sourceName($record, $source), $extension, $dossier,
             isReport: filled($source['reference_controle'] ?? null) || ($source['document_type'] ?? null) === 'report',
             reportOutcome: is_string($source['status'] ?? null) ? $source['status'] : null);
 
@@ -120,8 +117,7 @@ class CollectedDossierDocuments
         $inline = $preview && DocumentResponseHeaders::previewable($mime);
 
         // Only sniffed PDF/raster images can be viewed. Never render archived HTML/SVG.
-        return response()->download($path, $name, DocumentResponseHeaders::forFile($mime, $inline),
-            $inline ? ResponseHeaderBag::DISPOSITION_INLINE : ResponseHeaderBag::DISPOSITION_ATTACHMENT)->setPrivate();
+        return DocumentResponseHeaders::file($path, $name, $mime, $inline);
     }
 
     /** Used only after an organisation-scoped dossier query; paths never leave the export worker. */
@@ -187,14 +183,35 @@ class CollectedDossierDocuments
         return is_array($payload) ? $payload : [];
     }
 
+    private function sourceName(object $record, array $source): string
+    {
+        $name = is_string($source['name'] ?? null) ? trim($source['name']) : '';
+
+        return ($name !== '' ? CofracText::normalize($name) : null) ?? 'Document #'.$record->source_id;
+    }
+
     private function paths(): array
     {
         if ($this->manifest !== null) {
             return $this->manifest;
         }
         $this->manifest = [];
+        $content = $this->readManifest();
+        if ($content !== null) {
+            foreach (explode("\0", $content) as $path) {
+                if ($this->safeRelativePath($path)) {
+                    $this->manifest[$path] = true;
+                }
+            }
+        }
+
+        return $this->manifest;
+    }
+
+    private function readManifest(): ?string
+    {
         if (! config('crm.v2_enabled')) {
-            return [];
+            return null;
         }
         $configuredRoot = (string) config('crm.collected_documents_root');
         $manifestPath = (string) config('crm.collected_documents_manifest');
@@ -204,20 +221,28 @@ class CollectedDossierDocuments
             || ($public && ($root === $public || str_starts_with($root, $public.DIRECTORY_SEPARATOR)))
             || ! is_file($manifestPath) || ! is_readable($manifestPath)
             || filesize($manifestPath) > 16 * 1024 * 1024) {
-            return [];
+            return null;
         }
         $content = file_get_contents($manifestPath);
         if ($content === false || ! str_ends_with($content, "\0")) {
-            return [];
+            return null;
         }
         $this->root = $root;
-        foreach (explode("\0", $content) as $path) {
-            if ($this->safeRelativePath($path)) {
-                $this->manifest[$path] = true;
-            }
+
+        return $content;
+    }
+
+    private function manifestContains(string $path): bool
+    {
+        if ($this->manifest !== null) {
+            return isset($this->manifest[$path]);
+        }
+        if (! $this->safeRelativePath($path) || ($content = $this->readManifest()) === null) {
+            return false;
         }
 
-        return $this->manifest;
+        // Match a complete NUL-delimited entry without materializing the full index.
+        return str_starts_with($content, $path."\0") || str_contains($content, "\0".$path."\0");
     }
 
     private function safeRelativePath(string $path): bool
@@ -235,9 +260,9 @@ class CollectedDossierDocuments
         return true;
     }
 
-    private function resolve(mixed $relative): ?string
+    private function resolve(mixed $relative, bool $singleLookup = false): ?string
     {
-        if (! is_string($relative) || ! isset($this->paths()[$relative])) {
+        if (! is_string($relative) || ! ($singleLookup ? $this->manifestContains($relative) : isset($this->paths()[$relative]))) {
             return null;
         }
         $path = $this->root;

@@ -4,10 +4,12 @@ namespace App\Services\Crm;
 
 use App\Models\Appointment;
 use App\Models\Dossier;
+use App\Models\DossierOperation;
 use App\Models\Lot;
 use App\Models\LotAppointment;
 use App\Models\TechnicianDailyRouteMetric;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -39,29 +41,70 @@ class AppointmentCancellation
                 ->where('starts_at', '>', now())->exists()) {
                 throw ValidationException::withMessages(['appointment' => 'Cette fiche possède un autre rendez-vous futur. Vérifie ses rendez-vous avant de la remettre en prise de RDV.']);
             }
-            $rows = $appointment->lotAppointments()->lockForUpdate()->get();
-            foreach ($rows as $row) {
-                $lot = Lot::query()->lockForUpdate()->findOrFail($row->lot_id);
-                if (Lot::isArchivedStatus($lot->status) || $row->physical_satisfaction !== null || $row->contact_satisfaction !== null
-                    || $row->contact_processed_at !== null || $row->excluded_from_lot_stats) {
-                    throw ValidationException::withMessages(['appointment' => 'Ce rendez-vous appartient à un lot déjà traité, exclu ou archivé. Sa preuve de traitement est conservée.']);
-                }
-                $row->update(['appointment_id' => null, 'status' => LotAppointment::STATUS_PENDING]);
+            $rows = $appointment->lotAppointments()->orderBy('id')->lockForUpdate()->get();
+            if (! $this->canReleaseLotRows($operation, $rows)) {
+                throw ValidationException::withMessages(['appointment' => 'Ce rendez-vous appartient à un lot déjà traité, exclu, archivé ou lié à une autre fiche. Sa preuve de traitement est conservée.']);
             }
-            $appointment->forceFill(['status' => Appointment::STATUS_CANCELLED])->save();
-            $appointment->delete();
+            $released = $this->release($operation, $appointment, $rows);
             $changed = app(DossierWorkflow::class)->changeStatus($actor, $dossier, $operation,
-                ['status' => 'pending', 'version' => $dossier->version]);
+                ['status' => 'pending', 'version' => $dossier->version], releaseLotReservations: false);
             if (! $changed) {
                 $dossier->increment('version');
             }
             $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'appointment_cancelled',
                 'body' => 'RDV #'.$appointment->id.' retiré du planning. Prestation remise en prise de RDV ; historique conservé.',
-                'changed_fields' => ['appointment_id' => $appointment->id, 'operation_id' => $operation->id,
-                    'technician_id' => $appointment->technician_id, 'starts_at' => $appointment->starts_at->toIso8601String(),
-                    'lot_row_ids' => $rows->modelKeys()], 'client_visible' => false, 'delegataire_visible' => false]);
-            TechnicianDailyRouteMetric::query()->where('technician_id', $appointment->technician_id)
-                ->whereDate('service_date', $appointment->starts_at->toDateString())->delete();
+                'changed_fields' => $released, 'client_visible' => false, 'delegataire_visible' => false]);
         }, 3);
+    }
+
+    /** The caller holds the dossier and operation locks inside the status transaction. */
+    public function releaseFutureLotReservations(DossierOperation $operation): array
+    {
+        if (PostVisitWorkflow::planningEvidence($operation) !== []) {
+            return [];
+        }
+
+        $released = [];
+        $candidates = $operation->appointments()->whereIn('status', [Appointment::STATUS_SCHEDULED, Appointment::STATUS_PROBLEM])
+            ->where('starts_at', '>', now())->whereHas('lotAppointments')->orderBy('id')->lockForUpdate()->get();
+        foreach ($candidates as $appointment) {
+            $rows = $appointment->lotAppointments()->orderBy('id')->lockForUpdate()->get();
+            if ($rows->isNotEmpty() && $this->canReleaseLotRows($operation, $rows)) {
+                $released[] = $this->release($operation, $appointment, $rows);
+            }
+        }
+
+        return $released;
+    }
+
+    private function canReleaseLotRows(DossierOperation $operation, Collection $rows): bool
+    {
+        if ($rows->isEmpty()) {
+            return true;
+        }
+        $lots = Lot::query()->whereKey($rows->pluck('lot_id')->unique()->all())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+        return $rows->every(fn (LotAppointment $row) => $lots->has($row->lot_id)
+            && ! Lot::isArchivedStatus($lots[$row->lot_id]->status)
+            && ($row->dossier_operation_id === null || (int) $row->dossier_operation_id === $operation->id)
+            && $row->physical_satisfaction === null && $row->physical_satisfaction_synced_at === null
+            && $row->contact_satisfaction === null && $row->contact_processed_at === null
+            && $row->status !== LotAppointment::STATUS_CONTACT_PROCESSED && ! $row->excluded_from_lot_stats);
+    }
+
+    private function release(DossierOperation $operation, Appointment $appointment, Collection $rows): array
+    {
+        foreach ($rows as $row) {
+            $row->forceFill(['appointment_id' => null, 'dossier_operation_id' => $operation->id,
+                'status' => LotAppointment::STATUS_PENDING, 'processing_mode' => null])->save();
+        }
+        $appointment->forceFill(['status' => Appointment::STATUS_CANCELLED])->save();
+        $appointment->delete();
+        TechnicianDailyRouteMetric::query()->where('technician_id', $appointment->technician_id)
+            ->whereDate('service_date', $appointment->starts_at->toDateString())->delete();
+
+        return ['appointment_id' => $appointment->id, 'operation_id' => $operation->id,
+            'technician_id' => $appointment->technician_id, 'starts_at' => $appointment->starts_at->toIso8601String(),
+            'lot_row_ids' => $rows->modelKeys()];
     }
 }

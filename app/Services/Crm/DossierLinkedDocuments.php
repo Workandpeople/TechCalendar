@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class DossierLinkedDocuments
 {
@@ -19,12 +19,15 @@ class DossierLinkedDocuments
         Gate::forUser($actor)->authorize('viewDocuments', $dossier);
         abort_if($actor->isExternal() && ! app(ClientAccess::class)->allows($actor, 'documents'), 403);
         $appointments = $dossier->appointments()->withTrashed()->select('appointments.id');
+        $operations = $dossier->operations()->select('dossier_operations.id');
 
         return LotAppointmentDocument::query()->when($actor->isExternal(), fn ($query) => $query
             ->where(app(ClientAccess::class)->audienceColumn($actor), true)->where('is_private', false))
-            ->where(function ($query) use ($appointments): void {
+            ->where(function ($query) use ($appointments, $operations): void {
                 $query->whereIn('appointment_id', $appointments)
-                    ->orWhereHas('lotAppointment', fn ($row) => $row->whereIn('appointment_id', clone $appointments));
+                    ->orWhereHas('lotAppointment', fn ($row) => $row->whereIn('appointment_id', clone $appointments))
+                    ->orWhere(fn ($document) => $document->whereNull('appointment_id')
+                        ->whereHas('lotAppointment', fn ($row) => $row->whereNull('appointment_id')->whereIn('dossier_operation_id', $operations)));
             });
     }
 
@@ -40,7 +43,7 @@ class DossierLinkedDocuments
         });
     }
 
-    public function download(User $actor, Dossier $dossier, int $documentId, bool $preview = false): StreamedResponse
+    public function download(User $actor, Dossier $dossier, int $documentId, bool $preview = false): BinaryFileResponse
     {
         $document = $this->query($actor, $dossier)->findOrFail($documentId);
 
@@ -55,12 +58,12 @@ class DossierLinkedDocuments
             ->orWhereHas('lotAppointment', fn ($row) => $row->where('appointment_id', $appointment->id)));
     }
 
-    public function downloadForAppointment(User $actor, Appointment $appointment, int $documentId, bool $preview = false): StreamedResponse
+    public function downloadForAppointment(User $actor, Appointment $appointment, int $documentId, bool $preview = false): BinaryFileResponse
     {
         return $this->respond($this->queryForAppointment($actor, $appointment)->findOrFail($documentId), $preview, $appointment->dossierOperation?->dossier);
     }
 
-    private function respond(LotAppointmentDocument $document, bool $preview, ?Dossier $dossier = null): StreamedResponse
+    private function respond(LotAppointmentDocument $document, bool $preview, ?Dossier $dossier = null): BinaryFileResponse
     {
         abort_unless($document->disk === 'local', 404);
         $prefix = 'lot-appointment-documents/'.$document->lot_appointment_id.'/';
@@ -71,7 +74,7 @@ class DossierLinkedDocuments
         $root = realpath($disk->path($prefix));
         $path = realpath($disk->path($document->path));
         $storageRoot = realpath($disk->path(''));
-        abort_unless($root && $path && $storageRoot && is_file($path)
+        abort_unless($root && $path && $storageRoot && is_file($path) && is_readable($path)
             && $root === rtrim($storageRoot, '/').'/'.rtrim($prefix, '/')
             && str_starts_with($path, $root.'/'), 404);
 
@@ -81,7 +84,6 @@ class DossierLinkedDocuments
         $mime = $preview ? (new \finfo(FILEINFO_MIME_TYPE))->file($path) : 'application/octet-stream';
         $inline = $preview && DocumentResponseHeaders::previewable($mime);
 
-        return $disk->response($document->path, $name,
-            DocumentResponseHeaders::forFile($mime, $inline), $inline ? 'inline' : 'attachment');
+        return DocumentResponseHeaders::file($path, $name, $mime, $inline);
     }
 }

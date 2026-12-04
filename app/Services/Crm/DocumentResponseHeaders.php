@@ -2,8 +2,16 @@
 
 namespace App\Services\Crm;
 
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+
 final class DocumentResponseHeaders
 {
+    public static function file(string $path, string $name, string|false $mime, bool $inline): BinaryFileResponse
+    {
+        return response()->download($path, $name, self::forFile($mime, $inline), $inline ? 'inline' : 'attachment')
+            ->setPrivate();
+    }
+
     public static function previewable(string|false|null $mime): bool
     {
         return in_array($mime, ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'], true);

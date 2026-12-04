@@ -15,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 
 class DossierWorkflow
 {
-    public function changeStatus(User $actor, Dossier $dossier, DossierOperation $operation, array $data): bool
+    public function changeStatus(User $actor, Dossier $dossier, DossierOperation $operation, array $data, bool $releaseLotReservations = true): bool
     {
         Gate::forUser($actor)->authorize('update', $dossier);
         abort_unless($operation->dossier_id === $dossier->id, 404);
@@ -24,7 +24,7 @@ class DossierWorkflow
             throw ValidationException::withMessages(['status' => 'Choisissez un état métier valide. La facturation et la suppression ont leurs actions dédiées.']);
         }
 
-        return DB::transaction(function () use ($actor, $dossier, $operation, $data, $status): bool {
+        return DB::transaction(function () use ($actor, $dossier, $operation, $data, $status, $releaseLotReservations): bool {
             $dossier = Dossier::query()->lockForUpdate()->findOrFail($dossier->id);
             Gate::forUser($actor)->authorize('update', $dossier);
             $operation = $dossier->operations()->lockForUpdate()->findOrFail($operation->id);
@@ -32,8 +32,20 @@ class DossierWorkflow
                 throw ValidationException::withMessages(['version' => 'Le dossier a changé. Rechargez la fiche avant de modifier son état.']);
             }
             $previous = $operation->legacy_status;
+            $released = $releaseLotReservations && in_array($data['status'], ['pending', 'cancelled'], true)
+                ? app(AppointmentCancellation::class)->releaseFutureLotReservations($operation)
+                : [];
             if (DossierStatusCatalog::describe($previous)['key'] === $data['status']) {
-                return false;
+                if ($released === []) {
+                    return false;
+                }
+                $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'appointment_cancelled',
+                    'body' => 'RDV de lot retiré(s) du planning. État de la fiche inchangé ; historique conservé.',
+                    'changed_fields' => ['operation_id' => $operation->id, 'released_appointments' => $released],
+                    'client_visible' => false, 'delegataire_visible' => false]);
+                $dossier->increment('version');
+
+                return true;
             }
             if (in_array($previous, DossierStatusCatalog::STATUSES['invoiced']['values'], true) && ! $dossier->billings()->exists()) {
                 // Never erase the last billing evidence when a legacy ledger still needs reconciliation.
@@ -42,14 +54,15 @@ class DossierWorkflow
                         'manual_status_changes' => [...($dossier->billing_review_evidence['manual_status_changes'] ?? []),
                             ['operation_id' => $operation->id, 'legacy_status' => $previous]]]])->save();
             }
-            // Status is independent of proof documents, technical validation, satisfaction and booking dates.
+            // A manual status never rewrites completed visit evidence.
             $operation->forceFill(['legacy_status' => $status['values'][0]])->save();
             $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'status_changed',
                 'body' => 'État modifié manuellement : '.DossierStatusCatalog::describe($previous)['label'].' → '.$status['label'],
                 'client_visible' => false, 'delegataire_visible' => false,
                 'changed_fields' => ['operation_id' => $operation->id, 'action' => 'manual_status',
                     'previous_status' => $previous, 'status' => $operation->legacy_status,
-                    'before' => ['legacy_status' => $previous], 'after' => ['legacy_status' => $operation->legacy_status]]]);
+                    'before' => ['legacy_status' => $previous], 'after' => ['legacy_status' => $operation->legacy_status],
+                    ...($released === [] ? [] : ['released_appointments' => $released])]]);
             $dossier->increment('version');
 
             return true;
