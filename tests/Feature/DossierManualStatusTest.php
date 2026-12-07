@@ -246,17 +246,31 @@ it('releases an upcoming lot booking from lot follow-up without requeueing a can
         ->and(app(LotBookingQueue::class)->canProcess($this->row->fresh(), 'physical'))->toBeFalse();
 });
 
-it('preserves classic CRM reservations and past lot reservations on a manual reset', function (bool $pastLot) {
-    if ($pastLot) {
-        $this->appointment->update(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()]);
-    } else {
-        $this->row->update(['appointment_id' => null]);
-    }
-
+it('preserves past lot reservations on a manual reset', function () {
+    $this->appointment->update(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()]);
     $this->patch($this->url, ['version' => 1, 'status' => 'pending'])->assertSessionHasNoErrors();
     expect($this->appointment->fresh()->status)->toBe(Appointment::STATUS_SCHEDULED)
         ->and($this->dossier->statusChanges()->sole()->changed_fields)->not->toHaveKey('released_appointments');
-})->with([true, false]);
+});
+
+it('withdraws future regular CRM appointments when their prestation leaves the awaiting visit state', function (string $target) {
+    $this->row->update(['appointment_id' => null]);
+    $this->patch($this->url, ['version' => 1, 'status' => $target])->assertSessionHasNoErrors();
+    $this->assertSoftDeleted($this->appointment);
+    expect(Appointment::onPlanning()->exists())->toBeFalse()
+        ->and($this->dossier->statusChanges()->sole()->changed_fields['appointment_id'])->toBe($this->appointment->id)
+        ->and($this->appointment->fresh()->global_plus_review['before']['appointment_status'])->toBe(Appointment::STATUS_SCHEDULED)
+        ->and($this->appointment->fresh()->global_plus_review['after']['appointment_status'])->toBe(Appointment::STATUS_CANCELLED)
+        ->and($this->appointment->fresh()->global_plus_review_pending)->toBeTrue();
+})->with(['pending', 'problem', 'visited', 'rt_control', 'non_compliant', 'recontrol', 'report', 'cancelled']);
+
+it('does not requeue a detached lot row when the dossier goes back to report', function () {
+    $this->patch($this->url, ['version' => 1, 'status' => 'report'])->assertSessionHasNoErrors();
+    $this->assertSoftDeleted($this->appointment);
+    expect(app(LotBookingQueue::class)->canProcess($this->row->fresh(), 'physical'))->toBeFalse();
+    $this->patch($this->url, ['version' => 2, 'status' => 'pending'])->assertSessionHasNoErrors();
+    expect(app(LotBookingQueue::class)->canProcess($this->row->fresh(), 'physical'))->toBeTrue();
+});
 
 it('forbids changing statuses without internal editing rights', function (int $role, bool $disabled) {
     $user = User::factory()->create(['role' => $role, 'admin' => false]);
@@ -274,6 +288,7 @@ it('refuses accounting deletion unknown states and forged technical values', fun
     [['outcome' => 'satisfactory'], 'outcome'], [['report_document_id' => 42], 'report_document_id']]);
 
 it('keeps document driven automation after a manual correction without creating proof automatically', function () {
+    $this->appointment->forceFill(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()])->save();
     $this->patch($this->url, $this->data)->assertSessionHasNoErrors();
     expect($this->dossier->documents()->count())->toBe(0)->and($this->operation->fresh()->inspected_on)->toBeNull();
     $report = fn (string $audience) => ['document_type' => 'report', 'version' => $this->dossier->fresh()->version,
@@ -283,7 +298,6 @@ it('keeps document driven automation after a manual correction without creating 
     $this->post($upload, $report('client'))->assertSessionHasNoErrors();
     expect($this->operation->fresh()->legacy_status)->toBe('RAPPORT GENIUS')->and($this->row->fresh()->physical_satisfaction)->toBeFalse();
     $this->patch($this->url, [...$this->data, 'status' => 'awaiting_visit', 'version' => $this->dossier->fresh()->version])->assertSessionHasNoErrors();
-    $this->appointment->forceFill(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()])->save();
     $this->post($upload, ['document_type' => 'visit', 'version' => $this->dossier->fresh()->version,
         'appointment_id' => $this->appointment->id, 'document' => UploadedFile::fake()->createWithContent('visit.pdf', '%PDF-1.4'),
         'audience' => 'client'])->assertSessionHasNoErrors();

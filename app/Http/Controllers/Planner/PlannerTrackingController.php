@@ -14,11 +14,13 @@ use App\Services\AppointmentDocumentSerializer;
 use App\Services\AppointmentMailTemplateData;
 use App\Services\AppointmentTechnicianMailService;
 use App\Services\CoffracAppointmentService;
+use App\Services\Crm\AppointmentCancellation;
 use App\Services\Crm\AppointmentComments;
 use App\Services\Crm\AppointmentDateTime;
 use App\Services\Crm\AppointmentEditor;
 use App\Services\Crm\AppointmentProblemReport;
 use App\Services\Crm\AppointmentTimeline;
+use App\Services\Crm\PostVisitWorkflow;
 use App\Services\Crm\TrackingSearchPage;
 use App\Services\Mymar\MymarCalendarFeed;
 use App\Services\Mymar\MymarCalendarSearch;
@@ -328,7 +330,7 @@ class PlannerTrackingController extends Controller
                 'technician' => fn ($query) => $query->withTrashed()->select('id', 'first_name', 'last_name', 'email', 'address', 'department_code', 'latitude', 'longitude', 'role'),
                 'technician.departments:code',
                 'creator:id,first_name,last_name',
-            ])->when(auth()->user()?->can('viewAny', Dossier::class), fn ($query) => $query->with('dossierOperation:id,dossier_id,service_id,legacy_status,inspected_on,control_submitted_at,control_validated_at'));
+            ])->when(auth()->user()?->can('viewAny', Dossier::class), fn ($query) => $query->with('dossierOperation:id,dossier_id,service_id,legacy_status,inspected_on,control_submitted_at,control_validated_at,report_document_id,visit_appointment_id'));
     }
 
     /**
@@ -393,11 +395,10 @@ class PlannerTrackingController extends Controller
                     'updated_at' => $appointment->updated_at?->toIso8601String(),
                     'is_historical' => $appointment->trashed(),
                     'can_edit' => ! $appointment->trashed(),
-                    'can_cancel' => config('crm.v2_enabled') && ! $appointment->trashed()
-                        && $appointment->starts_at?->isFuture() && $appointment->dossier_operation_id !== null
-                        && $appointment->dossierOperation?->inspected_on === null
-                        && $appointment->dossierOperation?->control_submitted_at === null
-                        && $appointment->dossierOperation?->control_validated_at === null,
+                    'can_cancel' => config('crm.v2_enabled') && $appointment->relationLoaded('dossierOperation')
+                        && AppointmentCancellation::canCancel($appointment),
+                    'cancel_follow_up' => $appointment->relationLoaded('dossierOperation') && $appointment->dossierOperation
+                        && PostVisitWorkflow::isFollowUp($appointment->dossierOperation, $appointment),
                     'post_visit_locked' => $appointment->relationLoaded('dossierOperation') && $appointment->dossierOperation?->inspected_on !== null,
                     'customer_phone' => $appointment->customer_phone,
                     'customer_email' => $appointmentMailData->defaultRecipientEmail($appointment),

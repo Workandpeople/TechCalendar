@@ -48,10 +48,8 @@ final class LotBookingQueue
             $rows->where(fn (Builder $eligible) => $eligible->where('processing_mode', LotAppointment::PROCESSING_MODE_PHYSICAL)
                 ->orWhere(fn (Builder $new) => $new->whereNull('contact_satisfaction')
                     ->where(fn (Builder $mode) => $mode->whereNull('processing_mode')->orWhere('processing_mode', '!=', LotAppointment::PROCESSING_MODE_CONTACT))))
-                ->whereDoesntHave('crmOperation', fn (Builder $operation) => $operation->whereIn('legacy_status', [
-                    ...DossierStatusCatalog::STATUSES['problem']['values'],
-                    ...DossierStatusCatalog::STATUSES['cancelled']['values'],
-                ]));
+                ->whereDoesntHave('crmOperation', fn (Builder $operation) => $operation->whereNotNull('legacy_status')
+                    ->whereNotIn('legacy_status', DossierStatusCatalog::STATUSES['pending']['values']));
         }
     }
 

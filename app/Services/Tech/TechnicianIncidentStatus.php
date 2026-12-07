@@ -76,7 +76,7 @@ final class TechnicianIncidentStatus
                     ? Appointment::STATUS_CANCELLED : Appointment::STATUS_PROBLEM])->save();
             }
             app(DossierWorkflow::class)->changeStatus($actor, $dossier, $operation,
-                ['version' => $dossier->version, 'status' => $input['target_status']], releaseLotReservations: false);
+                ['version' => $dossier->version, 'status' => $input['target_status']], releaseReservations: false);
             $locked->forceFill(['planning_status' => $input['planning_status'], 'planning_note' => trim($input['note']),
                 'handled_by' => $actor->id, 'handled_at' => now(), 'version' => $locked->version + 1,
                 'source_context' => [...($locked->source_context ?? []), 'status_decision_pending' => false, 'status_review' => $intent]])->save();

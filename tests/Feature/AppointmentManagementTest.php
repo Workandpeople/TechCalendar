@@ -8,6 +8,7 @@ use App\Models\Service;
 use App\Models\TechnicianAbsence;
 use App\Models\User;
 use App\Services\Crm\DossierBooking;
+use App\Services\Crm\PostVisitWorkflow;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -118,6 +119,57 @@ it('refuses past started stale and control-protected appointment deletions', fun
     $this->deleteJson($this->deleteUrl, $data)->assertUnprocessable();
     expect($this->appointment->fresh()->trashed())->toBeFalse()->and($this->operation->fresh()->legacy_status)->toBe('RDV ATTENTE VISITE');
 })->with(['past', 'started', 'stale', 'control']);
+
+it('allows cancelling only the new visit from the planning and restores the previous control state', function (bool $legacy) {
+    $visit = $this->appointment->replicate()->forceFill(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()]);
+    $visit->save();
+    $report = $this->dossier->documents()->create(['name' => 'Rapport existant', 'path' => 'report.pdf',
+        'size' => 10, 'mime_type' => 'application/pdf', 'document_type' => 'report']);
+    $this->operation->forceFill(['visit_appointment_id' => $visit->id, 'inspected_on' => $visit->starts_at,
+        'report_document_id' => $report->id])->save();
+    $this->appointment->forceFill(['external_payload' => [
+        'quick_reschedule_control' => PostVisitWorkflow::planningEvidence($this->operation),
+        ...($legacy ? [] : ['quick_reschedule_previous_status' => 'RAPPORT GENIUS']),
+    ]])->save();
+    if ($legacy) {
+        $this->dossier->activities()->create(['kind' => 'status_changed', 'body' => 'Transition historique', 'changed_fields' => [
+            'previous_status' => 'NON CONFORMITES', 'status' => 'RDV ATTENTE VISITE', 'operation_id' => $this->operation->id,
+        ]]);
+        $this->dossier->activities()->create(['kind' => 'appointment_rescheduled', 'body' => 'Premier placement', 'changed_fields' => [
+            'appointment_id' => $this->appointment->id, 'operation_id' => $this->operation->id,
+        ]]);
+    }
+
+    $calendar = ['technician_ids' => [$this->tech->id], 'start' => '2026-11-02', 'end' => '2026-11-03'];
+    $this->postJson(route('planner.tracking.events'), $calendar)->assertOk()
+        ->assertJsonPath('events.0.extendedProps.can_cancel', true)
+        ->assertJsonPath('events.0.extendedProps.cancel_follow_up', true);
+    $this->deleteJson($this->deleteUrl, ['confirmed' => true, 'updated_at' => $this->appointment->updated_at->toIso8601String()])
+        ->assertOk()->assertJsonPath('status', $legacy ? 'non_compliant' : 'report');
+    $this->postJson(route('planner.tracking.events'), $calendar)->assertOk()->assertJsonCount(0, 'events');
+
+    $this->assertSoftDeleted($this->appointment);
+    expect($visit->fresh()->trashed())->toBeFalse()->and($report->fresh()->trashed())->toBeFalse()
+        ->and($this->operation->fresh()->visit_appointment_id)->toBe($visit->id)
+        ->and($this->operation->fresh()->report_document_id)->toBe($report->id)
+        ->and($this->operation->fresh()->legacy_status)->toBe($legacy ? 'NON CONFORMITES' : 'RAPPORT GENIUS');
+})->with([false, true]);
+
+it('reconciles an unwithdrawn recontrol after the prestation already returned to rapport Genius', function () {
+    $visit = $this->appointment->replicate()->forceFill(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()]);
+    $visit->save();
+    $this->operation->forceFill(['visit_appointment_id' => $visit->id, 'inspected_on' => $visit->starts_at,
+        'legacy_status' => 'RAPPORT GENIUS'])->save();
+    $this->appointment->forceFill(['external_payload' => ['quick_reschedule_control' => PostVisitWorkflow::planningEvidence($this->operation)]])->save();
+    $this->patch(route('v2.dossiers.operations.status', [$this->dossier, $this->operation]), ['version' => 1, 'status' => 'report'])
+        ->assertSessionHasNoErrors();
+
+    $this->assertSoftDeleted($this->appointment);
+    expect($visit->fresh()->trashed())->toBeFalse()
+        ->and($this->operation->fresh()->legacy_status)->toBe('RAPPORT GENIUS')
+        ->and($this->dossier->activities()->where('kind', 'appointment_cancelled')->sole()->changed_fields['released_appointments'][0]['appointment_id'])
+        ->toBe($this->appointment->id);
+});
 
 it('requires a confirmation and internal authorization for deletion', function () {
     $this->deleteJson($this->deleteUrl, ['updated_at' => $this->data['updated_at']])->assertUnprocessable();

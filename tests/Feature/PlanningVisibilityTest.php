@@ -49,21 +49,22 @@ afterEach(function () {
     Queue::assertNothingPushed();
 });
 
-it('removes a cancelled or problem operation from calendars and occupancy while retaining history', function (string $status) {
+it('withdraws a cancelled or problem reservation from calendars and occupancy without reviving it on a later state change', function (string $status) {
     app(DossierWorkflow::class)->changeStatus($this->actor, $this->dossier, $this->operation,
         ['status' => $status, 'version' => $this->dossier->version]);
     $this->postJson(route('planner.tracking.events'), $this->range)->assertOk()->assertJsonCount(0, 'events');
     expect(app(TechnicianWorkspace::class)->appointmentsQuery($this->tech)->count())->toBe(0)
         ->and(app(AppointmentSlotAvailability::class)->overlaps($this->tech->id, $this->appointment->starts_at, $this->appointment->ends_at))->toBeEmpty()
-        ->and($this->appointment->fresh()->trashed())->toBeFalse()
-        ->and($this->appointment->fresh()->status)->toBe(Appointment::STATUS_SCHEDULED)
-        ->and($this->operation->appointments()->count())->toBe(1);
+        ->and($this->appointment->fresh()->trashed())->toBeTrue()
+        ->and($this->appointment->fresh()->status)->toBe(Appointment::STATUS_CANCELLED)
+        ->and($this->operation->appointments()->count())->toBe(0)
+        ->and($this->operation->appointments()->withTrashed()->count())->toBe(1);
     $this->get(route('v2.dossiers.show', $this->dossier))->assertOk()->assertSee('RDV #'.$this->appointment->id);
     $this->postJson(route('planner.tracking.search'), ['q' => 'Fictif'])->assertOk()
-        ->assertJsonCount(1, 'appointments')->assertJsonPath('appointments.0.id', $this->appointment->id);
+        ->assertJsonCount(0, 'appointments');
     app(DossierWorkflow::class)->changeStatus($this->actor, $this->dossier->fresh(), $this->operation->fresh(),
         ['status' => 'awaiting_visit', 'version' => $this->dossier->fresh()->version]);
-    $this->postJson(route('planner.tracking.events'), $this->range)->assertOk()->assertJsonCount(1, 'events');
+    $this->postJson(route('planner.tracking.events'), $this->range)->assertOk()->assertJsonCount(0, 'events');
 })->with(['cancelled', 'problem']);
 
 it('filters only the affected operation of a multi service dossier', function () {

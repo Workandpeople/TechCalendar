@@ -97,12 +97,17 @@ final class AppointmentChangeReviews
             return;
         }
         $reason = AppointmentChangeReviewScope::transition($previous, $status);
+        $releasedStatus = data_get($change, 'released_appointments.0.previous_appointment_status');
+        if ($reason === null && $releasedStatus === Appointment::STATUS_SCHEDULED
+            && DossierStatusCatalog::describe($previous)['key'] === 'awaiting_visit') {
+            $reason = 'cancelled';
+        }
         // A manual/lot placement can create its native dossier and prestation in this same transaction.
         if ($reason === null && $previous === null && $activity->kind === 'appointment_linked'
             && DossierStatusCatalog::describe($status)['key'] === 'awaiting_visit') {
             $reason = 'planned';
         }
-        DB::transaction(function () use ($activity, $change, $actor, $previous, $status, $reason): void {
+        DB::transaction(function () use ($activity, $change, $actor, $previous, $status, $reason, $releasedStatus): void {
             $operation = DossierOperation::query()->where('dossier_id', $activity->dossier_id)->lockForUpdate()->find($change['operation_id']);
             if (! $operation || $operation->legacy_status !== $status) {
                 return;
@@ -121,7 +126,8 @@ final class AppointmentChangeReviews
             }
             $appointment->setRelation('dossierOperation', $operation);
             $snapshot = $this->snapshot($appointment, false);
-            $before = [...$snapshot, 'operation_status' => $previous];
+            $before = [...$snapshot, 'operation_status' => $previous,
+                'appointment_status' => $releasedStatus ?? $snapshot['appointment_status']];
             $after = [...$snapshot, 'operation_status' => $status];
             $pending = $appointment->global_plus_review_pending && AppointmentChangeReviewScope::reasons($appointment->global_plus_review ?? []) !== [];
             if (($reason === null && ! $pending) || ($pending && $this->sameSnapshot($appointment->global_plus_review['after'] ?? [], $after))) {

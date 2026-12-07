@@ -250,8 +250,13 @@ class PostVisitWorkflow
 
     public static function assertPlanningMutable(DossierOperation $operation, ?Appointment $appointment = null): void
     {
-        if (self::planningEvidence($operation) !== [] && (! $appointment || ! self::isFollowUp($operation, $appointment))) {
+        if (! self::canChangePlanning($operation, $appointment)) {
             throw ValidationException::withMessages(['appointment' => 'Cette visite appartient à un contrôle engagé. Son rendez-vous et sa liaison ne peuvent plus être réinitialisés ou déplacés. Utilise le replacement rapide pour planifier une nouvelle visite sans modifier cette preuve.']);
         }
+    }
+
+    public static function canChangePlanning(DossierOperation $operation, ?Appointment $appointment = null): bool
+    {
+        return self::planningEvidence($operation) === [] || ($appointment !== null && self::isFollowUp($operation, $appointment));
     }
 }

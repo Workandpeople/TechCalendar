@@ -152,7 +152,8 @@ final class DossierAppointmentRescheduler
                     'latitude' => $point['latitude'] ?? null, 'longitude' => $point['longitude'] ?? null,
                     'starts_at' => $start, 'ends_at' => $end, 'duration_minutes' => $data['duration_minutes'],
                     'external_source' => 'native', 'external_payload' => ['location_precision' => $precision,
-                        'quick_reschedule_control' => PostVisitWorkflow::planningEvidence($operation)],
+                        'quick_reschedule_control' => PostVisitWorkflow::planningEvidence($operation),
+                        'quick_reschedule_previous_status' => $operation->legacy_status],
                     'status' => Appointment::STATUS_SCHEDULED,
                 ]);
                 if ($forced) {

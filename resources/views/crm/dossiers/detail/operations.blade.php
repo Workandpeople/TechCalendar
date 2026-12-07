@@ -1,7 +1,7 @@
 <section id="prestations" class="gc-card gc-dossier-panel" aria-labelledby="dossier-status-title">
     <header class="gc-dossier-panel-heading"><h2 id="dossier-status-title"><x-nav-icon name="services" />Statut et fiches <span class="gc-dossier-count">{{ $dossier->operations->count() }}</span></h2></header>
     <div class="gc-dossier-panel-body">
-        <p class="text-xs text-slate-500">Une fiche par prestation. Vous pouvez choisir librement son état ; les documents conservent leurs automatismes.</p>
+        <p class="text-xs text-slate-500">Quitter « RDV en attente de visite » libère le créneau à venir lorsque la visite ne porte pas déjà une preuve de contrôle. Les documents et les visites déjà traitées restent dans l’historique.</p>
         @if ($dossier->operations->isEmpty())
             <p class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Aucune fiche/prestation associée à ce dossier. Aucun état métier ne peut être déduit automatiquement : le dossier reste à vérifier, sans créer de visite ni de facturation.</p>
         @endif

@@ -15,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 
 class DossierWorkflow
 {
-    public function changeStatus(User $actor, Dossier $dossier, DossierOperation $operation, array $data, bool $releaseLotReservations = true): bool
+    public function changeStatus(User $actor, Dossier $dossier, DossierOperation $operation, array $data, bool $releaseReservations = true): bool
     {
         Gate::forUser($actor)->authorize('update', $dossier);
         abort_unless($operation->dossier_id === $dossier->id, 404);
@@ -24,7 +24,7 @@ class DossierWorkflow
             throw ValidationException::withMessages(['status' => 'Choisissez un état métier valide. La facturation et la suppression ont leurs actions dédiées.']);
         }
 
-        return DB::transaction(function () use ($actor, $dossier, $operation, $data, $status, $releaseLotReservations): bool {
+        return DB::transaction(function () use ($actor, $dossier, $operation, $data, $status, $releaseReservations): bool {
             $dossier = Dossier::query()->lockForUpdate()->findOrFail($dossier->id);
             Gate::forUser($actor)->authorize('update', $dossier);
             $operation = $dossier->operations()->lockForUpdate()->findOrFail($operation->id);
@@ -32,15 +32,14 @@ class DossierWorkflow
                 throw ValidationException::withMessages(['version' => 'Le dossier a changé. Rechargez la fiche avant de modifier son état.']);
             }
             $previous = $operation->legacy_status;
-            $released = $releaseLotReservations && in_array($data['status'], ['pending', 'cancelled'], true)
-                ? app(AppointmentCancellation::class)->releaseFutureLotReservations($operation)
+            $released = $releaseReservations ? app(AppointmentCancellation::class)->releaseForStatus($operation, $data['status'])
                 : [];
             if (DossierStatusCatalog::describe($previous)['key'] === $data['status']) {
                 if ($released === []) {
                     return false;
                 }
                 $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'appointment_cancelled',
-                    'body' => 'RDV de lot retiré(s) du planning. État de la fiche inchangé ; historique conservé.',
+                    'body' => 'RDV retiré(s) du planning. État de la fiche inchangé ; historique conservé.',
                     'changed_fields' => ['operation_id' => $operation->id, 'released_appointments' => $released],
                     'client_visible' => false, 'delegataire_visible' => false]);
                 $dossier->increment('version');
@@ -62,7 +61,7 @@ class DossierWorkflow
                 'changed_fields' => ['operation_id' => $operation->id, 'action' => 'manual_status',
                     'previous_status' => $previous, 'status' => $operation->legacy_status,
                     'before' => ['legacy_status' => $previous], 'after' => ['legacy_status' => $operation->legacy_status],
-                    ...($released === [] ? [] : ['released_appointments' => $released])]]);
+                    ...($released === [] ? [] : ['appointment_id' => $released[0]['appointment_id'], 'released_appointments' => $released])]]);
             $dossier->increment('version');
 
             return true;

@@ -84,7 +84,7 @@ it('groups adjacent numbered surnames without overwriting their imported names',
         ->and(Appointment::count())->toBe(2);
 });
 
-it('allows an identical numbered street or named hamlet to be grouped when only the commune was geocoded', function (string $address, ?string $neighborAddress) {
+it('allows an identical numbered street or named site to be grouped when only the commune was geocoded', function (string $address, ?string $neighborAddress) {
     foreach ([$this->first, $this->second] as $index => $row) {
         $surname = 'Laurent '.($index + 1);
         $row->address = $index === 0 ? $address : ($neighborAddress ?? $address);
@@ -114,6 +114,8 @@ it('allows an identical numbered street or named hamlet to be grouped when only 
 })->with([
     'numbered street' => ['12 rue Test', null],
     'named hamlet' => ['LIEU DIT LES CHARMES, 75012 Paris', 'LD Les Charmes'],
+    'named commercial zone' => ['ZONE D ACTIVITES DE LA PALE', 'Zone d’activités de la Pale'],
+    'named quay' => ['QUAI BRAMARD', null],
 ]);
 
 it('offers to place an unbooked neighbor when replacing its paired appointment', function (bool $viaCalendar) {
@@ -149,6 +151,9 @@ it('does not group two rows that share only a town or an approximate position', 
     'town only' => ['75012 Paris', '75012 Paris'],
     'different streets' => ['12 rue Test', '14 rue Test'],
     'unnamed hamlet' => ['Lieu-dit', 'Lieu-dit'],
+    'unnamed commercial zone' => ['Zone d’activités', 'Zone d’activités'],
+    'quay named only after the town' => ['Quai de Paris', 'Quai de Paris'],
+    'different named zones' => ['Zone d’activités de la Pale', 'Zone d’activités des Saules'],
     'different hamlets' => ['Lieu-dit Les Charmes', 'Lieu-dit Les Saules'],
 ]);
 

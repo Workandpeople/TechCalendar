@@ -171,11 +171,11 @@ final class LinkedLotBooking
 
     private function hasAddressIdentifier(string $street, LotAppointment $row): bool
     {
-        if (preg_match('/^lieu dit(?: |$)/', $street)) {
-            $name = trim(substr($street, strlen('lieu dit')));
+        if (preg_match('/^(?:lieu dit|hameau|quartier|quai|zone d activites|zone artisanale|zone industrielle|parc d activites|zac|za|zi)(?: (.*))?$/', $street, $matches)) {
+            $name = preg_replace('/^(?:de l |de la |du |des |de |la |le |les |d |l )/', '', trim($matches[1] ?? ''), 1);
 
-            return preg_match('/[a-z]/', $name)
-                && ! in_array($name, ['inconnu', 'non renseigne', $this->normalized($row->city ?? '')], true);
+            return (bool) preg_match('/[a-z]{3}/', $name)
+                && ! in_array($name, ['inconnu', 'non renseigne', 'sans nom', 'sans adresse', 'centre ville', $this->normalized($row->city ?? '')], true);
         }
 
         return (bool) preg_match('/\b[0-9]+[a-z]?\b/', $street);

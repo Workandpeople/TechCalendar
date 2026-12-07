@@ -2871,9 +2871,12 @@
         document.getElementById('tracking-delete-appointment')?.addEventListener('click', async () => {
             const current = trackingCurrentDetailEvent;
             if (!current?.extendedProps?.can_cancel || !current.start || new Date(current.start) <= new Date()) return;
+            const followUp = current.extendedProps.cancel_follow_up === true;
             const approved = await window.TechCalendarAppointments.confirm({
-                title: 'Supprimer le rendez-vous ?', label: 'Supprimer et remettre en prise de RDV',
-                messages: ['Le créneau sera libéré et la prestation repassera en prise de RDV.', 'Les documents, la facturation et l’historique seront conservés.'],
+                title: followUp ? 'Annuler le nouveau contrôle ?' : 'Supprimer le rendez-vous ?',
+                label: followUp ? 'Libérer le créneau' : 'Supprimer et remettre en prise de RDV',
+                messages: [followUp ? 'Seul le nouveau créneau sera retiré. Le contrôle précédent sera conservé.' : 'Le créneau sera libéré et la prestation repassera en prise de RDV.',
+                    'Les documents, la facturation et l’historique seront conservés.'],
             });
             if (!approved) return;
             const button = document.getElementById('tracking-delete-appointment');

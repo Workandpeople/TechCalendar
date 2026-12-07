@@ -271,13 +271,11 @@ it('lists an already scheduled pending operation but still refuses creating a du
     Http::assertNothingSent();
 });
 
-it('shows pending operations with an existing appointment as replacements without allowing duplicate placement', function (bool $past) {
+it('preserves past appointments as replacement candidates when putting a dossier back into the queue', function () {
     extract(nativeBookingFixture());
     $this->actingAs($actor)->postJson(route('planner.book.appointments.store'), $payload)->assertCreated();
     $appointment = Appointment::sole();
-    if ($past) {
-        $appointment->forceFill(['starts_at' => now()->subWeek(), 'ends_at' => now()->subWeek()->addHour()])->save();
-    }
+    $appointment->forceFill(['starts_at' => now()->subWeek(), 'ends_at' => now()->subWeek()->addHour()])->save();
     $this->patch(route('v2.dossiers.operations.status', [$dossier, $operation]), [
         'version' => $dossier->fresh()->version, 'status' => 'pending',
     ])->assertSessionHasNoErrors();
@@ -303,7 +301,28 @@ it('shows pending operations with an existing appointment as replacements withou
         ->and(app(SidebarNotifications::class)->forUser($actor)['pending'])->toBe(0);
     $this->getJson(route('planner.book.crm-appointments.index'))->assertJsonCount(0, 'appointments');
     Http::assertNothingSent();
-})->with([false, true]);
+});
+
+it('puts a dossier back in the queue without a replacement slot after withdrawing a future appointment', function () {
+    extract(nativeBookingFixture());
+    $this->actingAs($actor)->postJson(route('planner.book.appointments.store'), $payload)->assertCreated();
+    $appointment = Appointment::sole();
+    $this->patch(route('v2.dossiers.operations.status', [$dossier, $operation]), [
+        'version' => $dossier->fresh()->version, 'status' => 'pending',
+    ])->assertSessionHasNoErrors();
+
+    $this->assertSoftDeleted($appointment);
+    $this->getJson(route('planner.book.crm-appointments.index'))->assertJsonCount(1, 'appointments')
+        ->assertJsonPath('appointments.0.dossier_operation_id', $operation->id)
+        ->assertJsonPath('appointments.0.replace_appointment_id', null);
+    $this->postJson(route('planner.book.appointments.store'), [
+        ...$payload, 'starts_at' => now()->addWeeks(2)->setTime(10, 0)->toIso8601String(),
+    ])->assertCreated();
+    expect(Appointment::sole()->id)->not->toBe($appointment->id)
+        ->and(Appointment::withTrashed()->count())->toBe(2)
+        ->and($operation->fresh()->legacy_status)->toBe('RDV ATTENTE VISITE');
+    Http::assertNothingSent();
+});
 
 it('lists each pending operation once with only its latest live scheduled appointment and excludes deleted dossiers', function () {
     extract(nativeBookingFixture());
