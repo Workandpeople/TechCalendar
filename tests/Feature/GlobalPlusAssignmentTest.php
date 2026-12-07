@@ -121,12 +121,14 @@ afterEach(function () {
         && (str_contains($request->url(), 'ListInterventions') || preg_match('#/api/Intervention/\d+(?:$|\?)#', $request->url())));
 });
 
-it('queues a native CRM export without creating a lot and reads the public dossier number privately', function (bool $demandReadable) {
+it('queues a native CRM export without creating a lot and reads the public dossier number privately', function (bool $demandReadable, ?string $legacyReference) {
     config(['crm.v2_enabled' => true]);
     Bus::fake([ExportDossierToGlobalPlus::class]);
     $appointment = $this->row->appointment;
     $dossier = Dossier::create(['reference' => 'TEST-GLOBAL-NATIVE', 'first_name' => 'Camille', 'last_name' => 'Martin',
         'address' => '12 Rue Inspection', 'postal_code' => '60110', 'city' => 'Esches']);
+    $dossier->forceFill(['legacy_reference' => $legacyReference])->save();
+    $expectedReference = $legacyReference ?? $dossier->reference;
     $operation = $dossier->operations()->create(['service_id' => $appointment->service_id]);
     $appointment->forceFill(['dossier_operation_id' => $operation->id, 'status' => Appointment::STATUS_SCHEDULED])->save();
     $this->row->update(['appointment_id' => null]);
@@ -137,9 +139,12 @@ it('queues a native CRM export without creating a lot and reads the public dossi
         $this->remote['numeroIntervention'] = '1035-00017';
     }
     $route = fn (string $action) => route('v2.dossiers.global-plus.'.$action, [$dossier, $operation]);
-    $this->get(route('v2.dossiers.show', $dossier))->assertOk()->assertSee('data-dossier-global-plus', false);
-    $this->getJson($route('references'))->assertOk()->assertJsonPath('suggested_controller_id', 2198);
-    $this->postJson($route('store'), $this->payload)->assertAccepted()->assertJsonPath('status', 'creation_pending');
+    $this->get(route('v2.dossiers.show', $dossier))->assertOk()->assertSee('data-dossier-global-plus', false)
+        ->assertSee('data-global-plus-title class="gc-input" readonly', false);
+    $this->getJson($route('references'))->assertOk()->assertJsonPath('suggested_controller_id', 2198)
+        ->assertJsonPath('default_title', 'Référence Interne')->assertJsonPath('default_sub_title', $expectedReference);
+    $this->postJson($route('store'), $this->payload + ['title' => 'Ancien titre', 'sub_title' => 'Ancien sous-titre'])
+        ->assertAccepted()->assertJsonPath('status', 'creation_pending');
     $this->postJson($route('store'), $this->payload)->assertUnprocessable();
     $job = Bus::dispatched(ExportDossierToGlobalPlus::class)->sole();
     $job->handle(app(DossierGlobalPlus::class));
@@ -149,8 +154,10 @@ it('queues a native CRM export without creating a lot and reads the public dossi
     expect($comment->body)->toContain('1035-00017')->and($comment->client_visible)->toBeFalse()
         ->and($comment->delegataire_visible)->toBeFalse()->and(Lot::count())->toBe(1)->and(LotAppointment::count())->toBe(1);
     expect(Http::recorded(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')))->toHaveCount(1);
+    Http::assertSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')
+        && $request['title'] === 'Référence Interne' && $request['subTitle'] === $expectedReference);
     expect(Http::recorded(fn ($request) => $request->method() === 'GET' && str_ends_with($request->url(), '/Demande/5637')))->toHaveCount(1);
-})->with([true, false]);
+})->with([[true, null], [false, 'REF-INTERNE-HISTORIQUE']]);
 
 it('records the public number on a placed lot even when ByDemande has only technical fields', function () {
     config(['crm.v2_enabled' => true]);
@@ -216,11 +223,14 @@ it('allows completing a real Global Plus number when the API only returned a tec
 it('matches by SIREN and sends beneficiary, inspection, client and reference to their distinct destinations', function () {
     $service = app(GlobalPlusAppointmentService::class);
     expect($service->referenceDataFor($this->row)['suggested_installer_address_id'])->toBe(901);
-    ($this->submitAndRun)('manager.lots.appointments.global-plus.store', $this->payload)
+    $this->getJson(route('manager.lots.appointments.global-plus.references', $this->row))->assertOk()
+        ->assertJsonPath('default_title', 'Référence Interne')->assertJsonPath('default_sub_title', 'ALVEA-ACT-1616542/OP-2261616');
+    ($this->submitAndRun)('manager.lots.appointments.global-plus.store', $this->payload + ['title' => $this->row->internal_reference, 'sub_title' => 'Lot client'])
         ->assertOk()->assertJsonPath('appointment.global_plus_status', 'created');
     Http::assertSent(fn ($request) => $request->method() === 'POST' && $request->url() === 'https://global-plus.test/api/Demande'
-        && $request['title'] === 'ALVEA-ACT-1616542/OP-2261616'
-        && $request['subTitle'] === 'Lot client'
+        && $request['title'] === 'Référence Interne'
+        && $request['subTitle'] === 'ALVEA-ACT-1616542/OP-2261616'
+        && ! array_key_exists('externalReference', $request->data())
         && $request['client']['id'] === 700 && $request['client']['raisonSociale'] === 'Delegataire Global'
         && $request['lieuInspection']['adresse'] === '12 Rue Inspection'
         && $request['lieuInspection']['codePostal'] === '60110'
@@ -239,6 +249,15 @@ it('matches by SIREN and sends beneficiary, inspection, client and reference to 
     expect($this->row->refresh()->global_plus_intervention_id)->toBe('8123');
 });
 
+it('does not replace a missing internal reference with the lot name or an old queued value', function () {
+    $this->row->update(['internal_reference' => null]);
+    $service = app(GlobalPlusAppointmentService::class);
+    $payload = $service->demandPayload($this->row, $this->payload + ['title' => 'Ligne 1', 'sub_title' => 'Lot client']);
+
+    expect($payload['title'])->toBe('Référence Interne')
+        ->and($payload['subTitle'])->toBe('');
+});
+
 it('never substitutes the company or site name for a missing inspection owner in column B', function () {
     $this->row->update(['customer_last_name' => null, 'site_name' => 'Inspection building']);
     ($this->submitAndRun)('manager.lots.appointments.global-plus.store', $this->payload)->assertOk();
@@ -254,8 +273,12 @@ it('never substitutes the company or site name for a missing inspection owner in
 
 it('swaps columns B and I only in Global while preserving the first name addresses client and installer', function () {
     $this->row->update(['site_name' => 'Inspection building']);
+    $this->getJson(route('planner.book.lots.appointments.global-plus.references', $this->row))->assertOk()
+        ->assertJsonPath('default_title', 'Référence Interne')->assertJsonPath('default_sub_title', 'ALVEA-ACT-1616542/OP-2261616');
     ($this->submitAndRun)('planner.book.lots.appointments.global-plus.store', $this->payload)->assertOk();
     Http::assertSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')
+        && $request['title'] === 'Référence Interne'
+        && $request['subTitle'] === 'ALVEA-ACT-1616542/OP-2261616'
         && $request['lieuInspection']['nom'] === 'Martin'
         && $request['lieuInspection']['raisonSociale'] === 'Martin'
         && $request['lieuInspection']['batiment'] === 'Inspection building'

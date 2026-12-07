@@ -52,8 +52,7 @@ final class DossierGlobalPlus
         $projection = $row ?? $this->projection($operation, $this->appointment($operation));
         $references = $this->lots->referenceDataFor($projection);
 
-        return [...$references, 'installer_name' => $projection->installer_name, 'installer_siren' => $projection->installer_siren,
-            'default_title' => Str::limit($projection->internalReference() ?? '', 50, ''), 'default_sub_title' => Str::limit($projection->lot?->name ?? '', 255, '')];
+        return [...$references, 'installer_name' => $projection->installer_name, 'installer_siren' => $projection->installer_siren];
     }
 
     public function recoverReference(DossierOperation $operation, ?LotAppointment $row, User $actor): array
@@ -198,7 +197,8 @@ final class DossierGlobalPlus
         // Adapt the shared Global+ request mapper without creating any lot or lot row.
         $projection = new LotAppointment([...$dossier->only(['company_name', 'site_name', 'installer_name', 'installer_siren',
             'address', 'city', 'postal_code', 'beneficiary_address', 'beneficiary_city', 'beneficiary_postal_code']),
-            'internal_reference' => $dossier->reference, 'customer_first_name' => $dossier->first_name,
+            'internal_reference' => filled($dossier->legacy_reference) ? $dossier->legacy_reference : $dossier->reference,
+            'customer_first_name' => $dossier->first_name,
             'customer_last_name' => $dossier->last_name ?: $dossier->company_name, 'customer_name' => $dossier->beneficiaryLabel(),
             'company_name' => $dossier->company_name ?: $dossier->beneficiaryLabel(), 'customer_email' => $dossier->email, 'customer_phone' => $dossier->phone]);
         $context = new Lot(['name' => $dossier->legacy_lot_name, 'delegataire_id' => $owner?->id, 'delegataire' => $owner?->name]);

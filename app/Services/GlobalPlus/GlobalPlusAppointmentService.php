@@ -56,7 +56,7 @@ class GlobalPlusAppointmentService
 
     private const SIREN_MAX_LENGTH = 20;
 
-    private const TITLE_MAX_LENGTH = 50;
+    private const TITLE = 'Référence Interne';
 
     private const SUB_TITLE_MAX_LENGTH = 255;
 
@@ -213,8 +213,14 @@ class GlobalPlusAppointmentService
             'appointment.service',
         ]);
 
+        $labels = [
+            'default_title' => self::TITLE,
+            'default_sub_title' => $this->subTitle($lotAppointment),
+        ];
+
         if (! $this->isConfigured()) {
             return [
+                ...$labels,
                 'configured' => false,
                 'message' => 'API Global+ non configurée.',
                 'installers' => [],
@@ -236,6 +242,7 @@ class GlobalPlusAppointmentService
         $matchingClientIds = $this->matchingClientAddressIds($lotAppointment, $clients);
 
         return [
+            ...$labels,
             'configured' => true,
             'installers' => $this->publicReferences($installers),
             'clients' => $this->publicReferences($clients),
@@ -660,8 +667,6 @@ class GlobalPlusAppointmentService
         $versionFormulaire = $this->versionFormulaireDto((int) ($payload['version_formulaire_id'] ?? 0));
         $installer = $this->installerAddress($lotAppointment, $payload);
         $this->controllerId($payload);
-        $title = $this->limit(trim((string) ($payload['title'] ?? '')) ?: $this->defaultTitle($lotAppointment), self::TITLE_MAX_LENGTH);
-        $subTitle = $this->limit(trim((string) ($payload['sub_title'] ?? '')) ?: $this->defaultSubTitle($lotAppointment), self::SUB_TITLE_MAX_LENGTH);
         $sendDocuments = (bool) ($payload['send_documents'] ?? true);
         $files = $sendDocuments ? $this->documentsPayload($lotAppointment) : [];
         $demandPayload = [
@@ -670,8 +675,8 @@ class GlobalPlusAppointmentService
             'startDate' => $appointment->starts_at?->format('Y-m-d\TH:i:s'),
             'endDate' => $appointment->ends_at?->format('Y-m-d\TH:i:s'),
             'dateIntervention' => $appointment->starts_at?->format('Y-m-d\TH:i:s'),
-            'title' => $title,
-            'subTitle' => $subTitle,
+            'title' => self::TITLE,
+            'subTitle' => $this->subTitle($lotAppointment),
             'typeIntervention' => [
                 $versionFormulaire,
             ],
@@ -1253,14 +1258,9 @@ class GlobalPlusAppointmentService
             ?: $this->nullableString($lotAppointment->site_name);
     }
 
-    private function defaultTitle(LotAppointment $lotAppointment): string
+    private function subTitle(LotAppointment $lotAppointment): string
     {
-        return Str::limit($lotAppointment->internalReference() ?: 'Ligne '.$lotAppointment->id, self::TITLE_MAX_LENGTH, '');
-    }
-
-    private function defaultSubTitle(LotAppointment $lotAppointment): string
-    {
-        return Str::limit($lotAppointment->lot?->name ?? '', self::SUB_TITLE_MAX_LENGTH, '');
+        return $this->limit($lotAppointment->internalReference(), self::SUB_TITLE_MAX_LENGTH) ?? '';
     }
 
     /**

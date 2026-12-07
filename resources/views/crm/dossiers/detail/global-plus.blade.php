@@ -34,8 +34,8 @@
                             <label class="block"><span class="gc-label">{{ $label }}</span><input name="{{ $field }}" class="gc-input" maxlength="{{ $maximum }}"></label>
                         @endforeach
                     </div>
-                    <label class="block"><span class="gc-label">Référence interne (titre)</span><input name="title" class="gc-input" maxlength="50"></label>
-                    <label class="block"><span class="gc-label">Sous-titre</span><input name="sub_title" class="gc-input" maxlength="255"></label>
+                    <label class="block"><span class="gc-label">Titre Global+</span><input data-global-plus-title class="gc-input" readonly></label>
+                    <label class="block"><span class="gc-label">Sous-titre Global+ (référence interne)</span><input data-global-plus-sub-title class="gc-input" placeholder="Référence non renseignée" readonly></label>
                     <label class="block"><span class="gc-label">Précarité</span><input type="number" name="precariousness" class="gc-input" min="0" max="10"></label>
                     <label class="flex items-center gap-2 text-sm"><input name="send_documents" type="checkbox" value="1"> Joindre les documents</label>
                 </fieldset>

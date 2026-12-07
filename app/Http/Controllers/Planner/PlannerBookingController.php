@@ -2003,8 +2003,6 @@ class PlannerBookingController extends Controller
             'installer_postal_code' => ['nullable', 'string', 'max:20'],
             'installer_city' => ['nullable', 'string', 'max:120'],
             'precariousness' => ['nullable', 'integer', 'min:0', 'max:10'],
-            'title' => ['nullable', 'string', 'max:50'],
-            'sub_title' => ['nullable', 'string', 'max:255'],
             'send_documents' => ['nullable', 'boolean'],
         ];
     }

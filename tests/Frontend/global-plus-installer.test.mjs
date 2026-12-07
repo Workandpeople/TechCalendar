@@ -25,7 +25,8 @@ for (const [name, file, prefix, references, start, end, populate, option] of for
                 for (const field of ['Client', 'Submit', 'Version', 'Installer', 'Controller', 'ControllerSummary',
                     'InstallerName', 'InstallerSiren', 'InstallerAddress', 'InstallerPostalCode', 'InstallerCity',
                     'InstallerPhone', 'Title', 'SubTitle', 'Precariousness', 'SendDocuments']) {
-                    const element = { value: '', disabled: false, readOnly: false };
+                    const label = { hidden: false };
+                    const element = { value: '', disabled: false, readOnly: false, closest: () => label };
                     Object.defineProperty(element, 'innerHTML', {
                         set(html) { this.value = html.match(/value="([^"]*)" selected/)?.[1] || ''; },
                     });
@@ -34,8 +35,6 @@ for (const [name, file, prefix, references, start, end, populate, option] of for
                 }
                 const suffix = name === 'manager' ? 'GlobalPlus' : 'ConfirmationGlobalPlus';
                 context[`update${suffix}ClientSelection`] = () => {};
-                context[`default${suffix}Title`] = () => 'Lot';
-                context[`default${suffix}SubTitle`] = () => 'Reference';
                 context[`fill${suffix}InstallerFieldsFromSelection`] = () => {
                     throw new Error('A saved snapshot must not be overwritten by the live directory');
                 };
@@ -58,9 +57,14 @@ for (const [name, file, prefix, references, start, end, populate, option] of for
                 assert.equal(elements.InstallerCity.value, 'Paris');
                 assert.equal(elements.InstallerPhone.value, '0600000000');
                 assert.equal(elements.InstallerName.readOnly, true);
+                assert.equal(elements.Title.closest('label').hidden, true);
+                assert.equal(elements.SubTitle.closest('label').hidden, true);
                 // Opening another dossier must not retain the prior dossier's installer or readonly state.
                 context.appointment = { installer_name: 'New installer' };
-                context.savedReferences = { installers: [], existing_installer: null };
+                context.savedReferences = {
+                    installers: [], existing_installer: null,
+                    default_title: 'Référence Interne', default_sub_title: 'REF-INTERNE-01',
+                };
                 context[`fill${suffix}InstallerFieldsFromSelection`] = () => {};
                 runInNewContext(`${populate}(appointment, savedReferences);`, context);
                 assert.equal(elements.Installer.value, '');
@@ -68,6 +72,10 @@ for (const [name, file, prefix, references, start, end, populate, option] of for
                 assert.equal(elements.InstallerName.value, 'New installer');
                 assert.equal(elements.InstallerName.readOnly, false);
                 assert.equal(elements.InstallerCity.value, '');
+                assert.equal(elements.Title.value, 'Référence Interne');
+                assert.equal(elements.SubTitle.value, 'REF-INTERNE-01');
+                assert.equal(elements.Title.closest('label').hidden, false);
+                assert.equal(elements.SubTitle.closest('label').hidden, false);
             });
         }
     }

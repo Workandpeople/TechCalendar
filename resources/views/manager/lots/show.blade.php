@@ -962,12 +962,12 @@
                             </div>
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <label>
-                                    <span class="gc-label">Référence interne (titre Global+)</span>
-                                    <input id="lot_physical_global_plus_title" type="text" class="gc-input" maxlength="50" />
+                                    <span class="gc-label">Titre Global+</span>
+                                    <input id="lot_physical_global_plus_title" type="text" class="gc-input" readonly />
                                 </label>
                                 <label>
-                                    <span class="gc-label">Nom du lot (sous-titre Global+)</span>
-                                    <input id="lot_physical_global_plus_sub_title" type="text" class="gc-input" maxlength="255" />
+                                    <span class="gc-label">Sous-titre Global+ (référence interne)</span>
+                                    <input id="lot_physical_global_plus_sub_title" type="text" class="gc-input" placeholder="Référence non renseignée" readonly />
                                 </label>
                             </div>
                             <label>
@@ -2381,14 +2381,6 @@
             }
         }
 
-        function defaultGlobalPlusTitle(appointment) {
-            return appointment.internal_reference || `Ligne ${appointment.id}`;
-        }
-
-        function defaultGlobalPlusSubTitle(appointment) {
-            return lotDetailCurrentLot.name || '';
-        }
-
         let globalPlusPollTimer;
         let globalPlusPollGeneration = 0;
 
@@ -2613,13 +2605,13 @@
             if (!savedInstaller) fillGlobalPlusInstallerFieldsFromSelection();
 
             if (physicalGlobalPlusTitle) {
-                physicalGlobalPlusTitle.value = defaultGlobalPlusTitle(appointment).slice(0, 50);
-                physicalGlobalPlusTitle.disabled = Boolean(appointment.global_plus_demand_id);
+                physicalGlobalPlusTitle.value = currentGlobalPlusReferences.default_title ?? '';
+                physicalGlobalPlusTitle.closest('label').hidden = Boolean(appointment.global_plus_demand_id);
             }
 
             if (physicalGlobalPlusSubTitle) {
-                physicalGlobalPlusSubTitle.value = defaultGlobalPlusSubTitle(appointment).slice(0, 255);
-                physicalGlobalPlusSubTitle.disabled = Boolean(appointment.global_plus_demand_id);
+                physicalGlobalPlusSubTitle.value = currentGlobalPlusReferences.default_sub_title ?? '';
+                physicalGlobalPlusSubTitle.closest('label').hidden = Boolean(appointment.global_plus_demand_id);
             }
 
             if (physicalGlobalPlusPrecariousness) {
@@ -2747,8 +2739,6 @@
                         installer_postal_code: physicalGlobalPlusInstallerPostalCode?.value || null,
                         installer_city: physicalGlobalPlusInstallerCity?.value || null,
                         precariousness: physicalGlobalPlusPrecariousness?.value ? Number(physicalGlobalPlusPrecariousness.value) : null,
-                        title: physicalGlobalPlusTitle?.value || null,
-                        sub_title: physicalGlobalPlusSubTitle?.value || null,
                         send_documents: Boolean(physicalGlobalPlusSendDocuments?.checked),
                     }),
                 });

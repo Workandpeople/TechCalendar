@@ -96,8 +96,10 @@ export function initDossierGlobalPlus(root = document) {
                 fill('installer_address_id', refs.installers, refs.suggested_installer_address_id, 'address_id');
                 installerDetails.hidden = Boolean(installer.value);
                 clientConfirmed.checked = false;
-                for (const [field, value] of Object.entries({ installer_name: refs.installer_name, installer_siren: refs.installer_siren,
-                    title: refs.default_title, sub_title: refs.default_sub_title })) fields.namedItem(field).value = value ?? '';
+                fields.namedItem('installer_name').value = refs.installer_name ?? '';
+                fields.namedItem('installer_siren').value = refs.installer_siren ?? '';
+                form.querySelector('[data-global-plus-title]').value = refs.default_title ?? '';
+                form.querySelector('[data-global-plus-sub-title]').value = refs.default_sub_title ?? '';
                 references = refs;
                 form.hidden = false;
             } catch (error) { showError(error); }

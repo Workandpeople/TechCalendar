@@ -204,12 +204,12 @@
 
                             <div class="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_120px]">
                                 <label>
-                                    <span class="gc-label">Référence interne (titre Global+)</span>
-                                    <input id="booking_confirmation_global_plus_title" type="text" class="gc-input" maxlength="50" />
+                                    <span class="gc-label">Titre Global+</span>
+                                    <input id="booking_confirmation_global_plus_title" type="text" class="gc-input" readonly />
                                 </label>
                                 <label>
-                                    <span class="gc-label">Nom du lot (sous-titre Global+)</span>
-                                    <input id="booking_confirmation_global_plus_sub_title" type="text" class="gc-input" maxlength="255" />
+                                    <span class="gc-label">Sous-titre Global+ (référence interne)</span>
+                                    <input id="booking_confirmation_global_plus_sub_title" type="text" class="gc-input" placeholder="Référence non renseignée" readonly />
                                 </label>
                                 <label>
                                     <span class="gc-label">Précarité</span>
@@ -4874,10 +4874,6 @@
             }
         };
 
-        const defaultConfirmationGlobalPlusTitle = (appointment) => appointment?.internal_reference || `Ligne ${appointment?.id || ''}`;
-
-        const defaultConfirmationGlobalPlusSubTitle = (appointment) => appointment?.lot_name || '';
-
         const selectedConfirmationGlobalPlusInstaller = () => {
             const selectedAddressId = String(confirmationGlobalPlusInstaller?.value || '');
 
@@ -5027,13 +5023,13 @@
             if (!savedInstaller) fillConfirmationGlobalPlusInstallerFieldsFromSelection();
 
             if (confirmationGlobalPlusTitle) {
-                confirmationGlobalPlusTitle.value = defaultConfirmationGlobalPlusTitle(appointment).slice(0, 50);
-                confirmationGlobalPlusTitle.disabled = Boolean(appointment.global_plus_demand_id);
+                confirmationGlobalPlusTitle.value = confirmationGlobalPlusReferences.default_title ?? '';
+                confirmationGlobalPlusTitle.closest('label').hidden = Boolean(appointment.global_plus_demand_id);
             }
 
             if (confirmationGlobalPlusSubTitle) {
-                confirmationGlobalPlusSubTitle.value = defaultConfirmationGlobalPlusSubTitle(appointment).slice(0, 255);
-                confirmationGlobalPlusSubTitle.disabled = Boolean(appointment.global_plus_demand_id);
+                confirmationGlobalPlusSubTitle.value = confirmationGlobalPlusReferences.default_sub_title ?? '';
+                confirmationGlobalPlusSubTitle.closest('label').hidden = Boolean(appointment.global_plus_demand_id);
             }
 
             if (confirmationGlobalPlusPrecariousness) {
@@ -5215,8 +5211,6 @@
                         installer_postal_code: confirmationGlobalPlusInstallerPostalCode?.value || null,
                         installer_city: confirmationGlobalPlusInstallerCity?.value || null,
                         precariousness: confirmationGlobalPlusPrecariousness?.value ? Number(confirmationGlobalPlusPrecariousness.value) : null,
-                        title: confirmationGlobalPlusTitle?.value || null,
-                        sub_title: confirmationGlobalPlusSubTitle?.value || null,
                         send_documents: Boolean(confirmationGlobalPlusSendDocuments?.checked),
                     }),
                 });
