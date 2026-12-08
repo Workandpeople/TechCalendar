@@ -22,6 +22,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     config(['crm.v2_enabled' => true, 'simulation.enabled' => false, 'mail.delivery_enabled' => false]);
+    $this->travelTo(Carbon::parse('2026-12-01 09:00:00', 'Europe/Paris'));
     Http::preventStrayRequests();
     Mail::fake();
     Queue::fake();
@@ -121,6 +122,16 @@ it('changes the linked business status and arms the standard automatic recall fr
     expect($operation->fresh()->legacy_status)->toBe('PRISE DE RDV')
         ->and($this->row->activities()->count())->toBe(1);
 });
+
+it('rejects a past recall from lot follow-up with or without a linked CRM dossier', function (bool $linked) {
+    $operation = $linked ? ($this->link)() : null;
+    $before = $operation?->fresh()->getAttributes();
+    ($this->saveFollowUp)(['comment' => 'Client absent, demande un rappel.',
+        'recall_date' => '2026-01-15', 'recall_time' => '10:00', ...($linked ? ['status' => 'problem'] : [])])
+        ->assertUnprocessable()->assertJsonValidationErrors('recall_date');
+
+    expect($this->row->activities()->count())->toBe(0)->and($operation?->fresh()->getAttributes())->toBe($before);
+})->with([true, false]);
 
 it('keeps the history append-only and rejects a stale confirmation even in the same second', function () {
     ($this->link)();

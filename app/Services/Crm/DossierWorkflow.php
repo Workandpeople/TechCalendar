@@ -156,6 +156,8 @@ class DossierWorkflow
             if (blank($data['comment'] ?? null)) {
                 throw ValidationException::withMessages(['comment' => 'Un commentaire est obligatoire.']);
             }
+            $recalls = app(DossierBookingRecalls::class);
+            $due = $recalls->futureDate($data);
             $previousStatus = $operation->legacy_status;
             $evidenceOnly = $onSite !== null && DossierStatusCatalog::describe($previousStatus)['key'] === 'problem';
             if (! $evidenceOnly) {
@@ -184,7 +186,7 @@ class DossierWorkflow
                     'changed_fields' => ['operation_id' => $operation->id, 'previous_status' => $previousStatus,
                         'status' => 'PROBLÈME RENDEZ-VOUS', 'problem_type' => $data['problem_type'] ?? null,
                         'recall_date' => $data['recall_date'] ?? null, 'recall_time' => $data['recall_time'] ?? null]]);
-                app(DossierBookingRecalls::class)->remember($operation, $activity, $data);
+                $recalls->remember($operation, $activity, $due);
             }
             $dossier->increment('version');
         });

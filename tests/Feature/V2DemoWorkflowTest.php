@@ -79,6 +79,7 @@ it('rejects archived excluded and do not place lot rows without partial records'
 })->with(['archived', 'excluded', 'not_placed']);
 
 it('creates a native dossier for a manual appointment and reuses it when rescheduled', function () {
+    $this->travelTo(now('Europe/Paris')->setDate(2026, 10, 30)->setTime(10, 0));
     $this->postJson(route('planner.book.appointments.store'), [...$this->slot, 'manual_appointment' => [
         'first_name' => 'Camille', 'last_name' => 'Test', 'phone' => '0600000000', 'address' => '10 rue du Test, 75001 Paris',
         'department_code' => '75', 'latitude' => 48.85, 'longitude' => 2.35, 'service_id' => $this->service->id,

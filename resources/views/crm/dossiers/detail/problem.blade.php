@@ -15,9 +15,14 @@
             </select>
         </label>
         <div class="grid gap-3 sm:grid-cols-2">
-            <label class="gc-label">Date de rappel<input class="gc-input" type="date" name="recall_date" value="{{ $failedProblem ? old('recall_date') : '' }}"></label>
+            <label class="gc-label">Date de rappel<input class="gc-input" type="date" name="recall_date" min="{{ now('Europe/Paris')->toDateString() }}" value="{{ $failedProblem ? old('recall_date') : '' }}"></label>
             <label class="gc-label">Heure de rappel<input class="gc-input" type="time" name="recall_time" value="{{ $failedProblem ? old('recall_time') : '' }}"></label>
         </div>
+        @if ($failedProblem)
+            @foreach (['recall_date', 'recall_time'] as $field)
+                @error($field)<p class="text-sm text-rose-700" role="alert">{{ $message }}</p>@enderror
+            @endforeach
+        @endif
         <p class="text-xs text-slate-500">À l’échéance du rappel (heure de Paris, début de journée si aucune heure n’est indiquée), une fiche encore en problème et non replanifiée revient automatiquement en prise de RDV. Le commentaire garde sa portée. Date et heure obligatoires pour « Demande de rappel ».</p>
         <div><label class="gc-label" for="dossier-problem-comment">Commentaire</label><x-comment-editor id="dossier-problem-comment" name="comment" :rows="4" minlength="3" :maxlength="5000" required :value="$failedProblem ? old('comment') : ''" /></div>
         <x-content-audience :value="$failedProblem ? old('audience', 'client') : 'client'" />

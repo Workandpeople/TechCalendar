@@ -1,4 +1,5 @@
 import { readApiJson } from './api-response.js';
+import { formatAppointmentInput } from './appointment-date-time.js';
 
 export const lotEditFields = [
     ['internal_reference', 'Référence interne', 255], ['company_name', 'Raison sociale bénéficiaire', 190],
@@ -168,6 +169,7 @@ export function createLotWorkspace(root = document, browser = window) {
             const input = element(type === 'select' || type === 'textarea' ? type : 'input', '', 'gc-input mt-1');
             input.id = `${container.id}-${name}`; caption.htmlFor = input.id;
             input.name = name; if (type === 'date' || type === 'time') input.type = type;
+            if (type === 'date') input.min = formatAppointmentInput(new Date()).slice(0, 10);
             if (type === 'textarea') { input.maxLength = 2000; input.rows = 3; }
             wrapper.append(caption, input); fields.append(wrapper);
         }

@@ -411,6 +411,7 @@ it('updates the native address and comments without overwriting the comment hist
 });
 
 it('reports a native pending problem with mandatory comments and callback details', function () {
+    $this->travelTo(Carbon::parse('2026-10-19 10:00:00', 'Europe/Paris'));
     extract(nativeBookingFixture());
     $url = route('planner.book.crm-appointments.problem', $payload['crm_appointment_id']);
     $this->actingAs($actor)->postJson($url, [])->assertUnprocessable()->assertJsonValidationErrors(['comment', 'problem_type']);

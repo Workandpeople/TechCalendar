@@ -16,6 +16,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     config(['crm.v2_enabled' => true]);
+    $this->travelTo(now('Europe/Paris')->setDate(2026, 11, 30)->setTime(10, 0));
     Http::preventStrayRequests();
     Mail::fake();
     Queue::fake();

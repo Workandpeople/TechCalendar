@@ -12,9 +12,25 @@ use Illuminate\Validation\ValidationException;
 
 final class DossierBookingRecalls
 {
-    public function remember(DossierOperation $operation, DossierActivity $activity, array $data): void
+    public function futureDate(array $fields): ?CarbonImmutable
     {
-        $operation->forceFill(['booking_recall_at' => $this->date($data)?->format('Y-m-d H:i:s'),
+        $due = $this->date($fields);
+        $now = $this->parisNow();
+        if ($due && $due->lte($now)) {
+            $sameDay = $due->isSameDay($now);
+            $field = $sameDay && filled($fields['recall_time'] ?? null) ? 'recall_time' : 'recall_date';
+
+            throw ValidationException::withMessages([$field => $sameDay
+                ? 'Pour un rappel aujourd’hui, choisissez une heure à venir (heure de Paris).'
+                : 'La date de rappel est déjà passée. Choisissez une date à venir.']);
+        }
+
+        return $due;
+    }
+
+    public function remember(DossierOperation $operation, DossierActivity $activity, ?CarbonImmutable $due): void
+    {
+        $operation->forceFill(['booking_recall_at' => $due?->format('Y-m-d H:i:s'),
             'booking_recall_activity_id' => $activity->id])->saveQuietly();
     }
 
@@ -41,7 +57,7 @@ final class DossierBookingRecalls
                 }
                 $result = ['eligible' => 1, 'due' => (int) $due->lte($this->parisNow())];
                 if ($apply) {
-                    $this->remember($operation, $activity, $activity->changed_fields);
+                    $this->remember($operation, $activity, $due);
                     $result['armed'] = 1;
                 }
 

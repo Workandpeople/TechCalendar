@@ -6,6 +6,7 @@ use App\Models\Service;
 use App\Models\User;
 use App\Services\CoffracAppointmentService;
 use App\Services\Crm\ClientAccess;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -15,6 +16,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     config(['crm.v2_enabled' => true]);
+    $this->travelTo(CarbonImmutable::parse('2026-11-05 10:00:00', 'Europe/Paris'));
     Http::preventStrayRequests();
     Mail::fake();
     Queue::fake();
@@ -81,6 +83,27 @@ it('defaults stale planning forms to client only and accepts a date without an h
     expect($comment->client_visible)->toBeTrue()->and($comment->delegataire_visible)->toBeFalse()
         ->and($comment->body)->toContain('Rappel prévu le 12/11/2026.');
 });
+
+it('rejects a past recall without changing the dossier, appointment, or history', function (string $surface, string $date, ?string $time, string $field) {
+    $url = problemAudienceEndpoint($this, $surface);
+    $status = $this->operation->fresh()->legacy_status;
+    $version = $this->dossier->fresh()->version;
+    $this->postJson($url, ['version' => $version, 'comment' => 'Le client demande un rappel.',
+        'problem_type' => CoffracAppointmentService::PROBLEM_TYPE_DOCUMENT, 'recall_date' => $date, 'recall_time' => $time])
+        ->assertUnprocessable()->assertJsonValidationErrors($field);
+    expect($this->operation->fresh()->legacy_status)->toBe($status)
+        ->and($this->operation->fresh()->booking_recall_at)->toBeNull()
+        ->and($this->dossier->fresh()->version)->toBe($version)
+        ->and($this->dossier->activities()->count())->toBe(0);
+    if ($surface === 'placed') {
+        expect(Appointment::sole()->status)->toBe('scheduled');
+    }
+})->with(['pending', 'placed', 'dossier'])->with([
+    'previous day' => ['2026-01-15', '10:00', 'recall_date'],
+    'earlier today' => ['2026-11-05', '09:59', 'recall_time'],
+    'already due' => ['2026-11-05', '10:00', 'recall_time'],
+    'today without an hour' => ['2026-11-05', null, 'recall_date'],
+]);
 
 it('rejects invalid audience and incomplete or malformed reminders atomically', function (array $invalid, array $fields) {
     $url = problemAudienceEndpoint($this, 'placed');

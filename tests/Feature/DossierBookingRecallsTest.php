@@ -107,6 +107,17 @@ it('uses the start of the Paris day for an optional date without an hour', funct
     expect($this->recalls->process(true)['reopened'])->toBe(1);
 })->with([null, '']);
 
+it('keeps an existing recall after a rejected edit and allows a later time on the same Paris day', function () {
+    ($this->report)(['recall_date' => '2026-11-05', 'recall_time' => '10:01']);
+    $operation = $this->operation->fresh()->getAttributes();
+    $activityCount = $this->dossier->activities()->count();
+    expect(fn () => ($this->report)(['recall_date' => '2026-01-15']))->toThrow(ValidationException::class);
+    expect($this->operation->fresh()->getAttributes())->toBe($operation)
+        ->and($this->dossier->activities()->count())->toBe($activityCount);
+    $this->travelTo(CarbonImmutable::parse('2026-11-05 10:01:00', 'Europe/Paris'));
+    expect($this->recalls->process(true)['reopened'])->toBe(1);
+});
+
 it('replaces or removes an earlier recall when another problem is recorded', function (bool $remove) {
     ($this->report)();
     ($this->report)(['recall_date' => $remove ? null : '2026-11-20', 'recall_time' => $remove ? null : '11:00', 'problem_type' => 'Problème document']);

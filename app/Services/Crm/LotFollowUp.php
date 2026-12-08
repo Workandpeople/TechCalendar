@@ -107,6 +107,7 @@ final class LotFollowUp
                     throw ValidationException::withMessages(['version' => 'Le dossier a changé. Fermez puis rouvrez son détail.']);
                 }
             }
+            $recall = app(DossierBookingRecalls::class)->futureDate($data);
             if (filled($data['status'] ?? null)) {
                 if (! $dossier) {
                     throw ValidationException::withMessages(['status' => 'Cette ligne échantillonnée doit être planifiée avant de changer un état CRM.']);
@@ -127,7 +128,6 @@ final class LotFollowUp
             if (filled($data['comment'] ?? null) || filled($data['status'] ?? null)) {
                 $body = filled($data['comment'] ?? null) ? CommentContent::forStorage($data['comment'], 'comment')
                     : 'État modifié depuis le lot : '.DossierStatusCatalog::manualStates()[$data['status']]['label'].'.';
-                $recall = filled($data['recall_date'] ?? null) ? AppointmentDateTime::parse($data['recall_date'].' '.($data['recall_time'] ?? '00:00')) : null;
                 $activity = $row->activities()->create(['author_id' => $actor->id, 'body' => $body, 'recall_at' => $recall]);
                 if ($dossier) {
                     if (($data['status'] ?? null) === 'problem') {

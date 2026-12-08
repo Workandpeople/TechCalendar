@@ -6,6 +6,8 @@ Lors d'un probleme RDV natif Cofrac, la date de rappel et son activite source so
 
 La date utilise l'heure de Paris. Sans heure, l'echeance est le debut de journee. Une heure inexistante au printemps est refusee ; une heure repetee en automne designe sa seconde occurrence (heure d'hiver). Le traitement est lance chaque minute : le changement n'est pas garanti a la seconde exacte.
 
+Un nouveau rappel doit etre strictement futur. Pour un rappel aujourd'hui, il faut indiquer une heure encore a venir. Ce controle ne modifie ni les dates historiques ni le traitement des rappels deja enregistres.
+
 Le commentaire, les documents, l'ancien rendez-vous en probleme et la facturation sont conserves. Une activite privee trace le changement et la version du dossier augmente. Aucun email, SMS, appel externe ou changement MYMAR n'est declenche par ce traitement. Les problemes sans date de rappel ne sont pas rouverts automatiquement.
 
 Une decision d'etat ulterieure desarme le rappel. Le traitement reverifie la fiche et sa derniere decision sous verrou, dans l'ordre dossier puis fiche. Le pointeur d'activite est conserve apres consommation ou annulation : une nouvelle reprise historique ne ressuscite pas un ancien rappel.

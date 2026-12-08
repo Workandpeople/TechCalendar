@@ -93,6 +93,7 @@ it('clears stale coordinates on address changes and rejects an empty beneficiary
 });
 
 it('reports a problem on the native dossier without contacting Coffrac', function () {
+    $this->travelTo(now('Europe/Paris')->setDate(2026, 10, 31)->setTime(10, 0));
     $dossier = Dossier::create(['address' => 'Adresse test', 'city' => 'Paris', 'reference' => 'PROBLEM-V2', 'created_by' => $this->manager->id]);
     $operation = $dossier->operations()->create(['service_id' => $this->service->id]);
     $this->appointment->forceFill(['dossier_operation_id' => $operation->id])->save();
