@@ -1,11 +1,11 @@
 <x-layouts.app>
     <div class="space-y-6" data-ajax-list="lots">
-        <x-workspace-heading title="Les lots" eyebrow="Campagnes de contrôle" description="Importez vos dossiers, suivez les objectifs et retrouvez les résultats. Ouvrez une carte pour accéder au détail du lot.">
+        <x-workspace-heading title="Les lots" eyebrow="Campagnes de contrôle" description="Importez vos dossiers, suivez les objectifs et retrouvez les résultats. Ouvrez un lot pour accéder à son détail.">
             <button id="lot-import-form-open" type="button" class="gc-btn-primary justify-center">
                 <x-nav-icon name="upload" /> Importer un lot
             </button>
         </x-workspace-heading>
-        @if (config('crm.v2_enabled')) @include('manager.lots.view-switch', ['current' => 'cards']) @endif
+        @if (config('crm.v2_enabled')) @include('manager.lots.view-switch', ['current' => $currentView]) @endif
 
         @if (session('status'))
             <div class="gc-alert">{{ session('status') }}</div>
@@ -34,6 +34,9 @@
 
         <section class="gc-card p-4">
             <form data-ajax-filters id="manager-lot-filters-form" method="GET" action="{{ route('manager.lots') }}" class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                @if ($currentView === 'list')
+                    <input type="hidden" name="view" value="list">
+                @endif
                 <div>
                     <label class="gc-label" for="q">Recherche</label>
                     <input id="q" name="q" type="search" value="{{ $filters['q'] }}" class="gc-input" placeholder="Client, délégataire, adresse, téléphone, référence" autocomplete="off" />
@@ -61,40 +64,18 @@
 
                 <div class="md:col-span-3 flex items-center justify-between">
                     <p class="text-sm" style="color:var(--gc-text-soft);">Les filtres se mettent à jour automatiquement.</p>
-                    <a href="{{ route('manager.lots') }}" class="gc-link">Réinitialiser les filtres</a>
+                    <a href="{{ route('manager.lots', $currentView === 'list' ? ['view' => 'list'] : []) }}" class="gc-link">Réinitialiser les filtres</a>
                 </div>
             </form>
         </section>
 
         <div data-ajax-results="lots">
+        @if ($currentView === 'list')
+            @include('manager.lots.list')
+        @else
         <section class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             @forelse ($lots as $lot)
                 @php
-                    $lotActionPayload = [
-                        'id' => $lot['id'],
-                        'title' => $lot['title'],
-                        'type' => $lot['type'],
-                        'service_id' => $lot['service_id'],
-                        'service_label' => $lot['service_label'],
-                        'status' => $lot['status'],
-                        'status_label' => $lot['status_label'],
-                        'can_archive' => $lot['can_archive'],
-                        'sampling_percentage' => $lot['sampling_percentage'],
-                        'physical_sampling_percentage' => $lot['physical_sampling_percentage'],
-                        'contact_sampling_percentage' => $lot['contact_sampling_percentage'],
-                        'received_at' => $lot['received_at_input'],
-                        'comment' => $lot['comment'],
-                        'delegataire' => $lot['delegataire'],
-                        'delegataire_id' => $lot['delegataire_id'],
-                        'appointments_count' => $lot['appointments_count'],
-                        'placed_count' => $lot['placed_count'],
-                        'contact_processed_count' => $lot['contact_processed_count'],
-                        'appointment_targets' => $lot['appointment_targets'],
-                        'update_url' => $lot['update_url'],
-                        'show_url' => $lot['show_url'],
-                        'client_tracking_enabled' => $lot['client_tracking_enabled'],
-                        'delete_url' => $lot['delete_url'],
-                    ];
                     $physicalCompletion = is_array($lot['auto_completion']['physical'] ?? null)
                         ? $lot['auto_completion']['physical']
                         : null;
@@ -159,9 +140,6 @@
                                     <span class="rounded-full px-3 py-1 text-xs font-semibold" style="background:{{ $lot['status_background'] }};color:{{ $lot['status_color'] }};">
                                         {{ $lot['status_label'] }}
                                     </span>
-                                    @if ($lot['problem_count'] > 0)
-                                        <span class="rounded-full bg-orange-200 px-3 py-1 text-xs font-semibold text-orange-950">{{ $lot['problem_count'] }} problème(s) RDV</span>
-                                    @endif
                                 </div>
                                 <h2 class="truncate text-xl font-semibold" style="color:var(--gc-text);">{{ $lot['title'] }}</h2>
                                 <p class="mt-1 text-sm" style="color:var(--gc-text-soft);">{{ $lot['type_label'] }}</p>
@@ -198,6 +176,13 @@
                                 </div>
                             @endforeach
                         </div>
+
+                        @if (! empty($lot['dossier_summary']['counts']))
+                            <div>
+                                <p class="mb-2 text-xs font-semibold" style="color:var(--gc-text-soft);">Statuts des dossiers</p>
+                                @include('manager.lots.status-breakdown', ['compact' => true])
+                            </div>
+                        @endif
 
                         @if ($lot['is_hybrid'])
                             <div class="space-y-3">
@@ -282,9 +267,7 @@
                             </div>
                         </div>
                     </div>
-                    <script type="application/json" data-lot-json="{{ $lot['id'] }}">
-                        @json($lotActionPayload)
-                    </script>
+                    @include('manager.lots.action-payload')
                 </article>
             @empty
                 <div class="gc-empty-state p-8 text-center md:col-span-2 xl:col-span-3">
@@ -299,6 +282,7 @@
                 </div>
             @endforelse
         </section>
+        @endif
 
         @if ($lots->hasPages())
             <div class="rounded-2xl border bg-white px-4 py-3" style="border-color:var(--gc-border);">

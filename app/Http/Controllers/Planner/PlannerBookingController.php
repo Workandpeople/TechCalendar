@@ -1454,7 +1454,8 @@ class PlannerBookingController extends Controller
         $search = trim($filters['lot_q'] ?? '');
         $native = config('crm.v2_enabled');
 
-        $lots = app(LotBookingQueue::class)->eligible(Lot::query())
+        $queue = app(LotBookingQueue::class);
+        $lots = $queue->eligible(Lot::query())
             ->with([
                 'service:id,type,name,average_duration_minutes',
                 'service.externalAliases:id,service_id,source,external_name',
@@ -1479,7 +1480,7 @@ class PlannerBookingController extends Controller
             ->paginate(25, ['*'], 'lot_page')->withQueryString();
 
         return $lots->through(
-            function (Lot $lot) use ($autoCompletion, $native): array {
+            function (Lot $lot) use ($autoCompletion, $native, $queue): array {
                 if ($native) {
                     foreach ($lot->appointments as $row) {
                         if ($row->appointment_id === null && ($dossier = $row->crmOperation?->dossier) && ! $dossier->trashed()) {
@@ -1488,11 +1489,9 @@ class PlannerBookingController extends Controller
                     }
                 }
                 $statsAppointments = $lot->appointments->reject(fn (LotAppointment $appointment): bool => $this->isExcludedFromLotStats($appointment));
-                $physicalProcessedAppointments = $statsAppointments->filter(fn (LotAppointment $appointment): bool => $this->isPhysicalProcessedLotAppointment($appointment));
-                $problem = fn (LotAppointment $appointment): bool => $native && (LotDossierStatus::forRow($appointment)['key'] ?? null) === 'problem';
-                $blocked = fn (LotAppointment $appointment): bool => $native
-                    && in_array(LotDossierStatus::forRow($appointment)['key'] ?? null, ['problem', 'cancelled'], true);
-                $placeableAppointments = $statsAppointments->filter(fn (LotAppointment $appointment): bool => $this->isPlaceableLotAppointment($appointment) && ! $blocked($appointment));
+                $physicalProcessedAppointments = $statsAppointments->filter($queue->rowCountsAsPhysical(...));
+                $problem = fn (LotAppointment $appointment): bool => $queue->filterStatus($appointment) === 'problem';
+                $placeableAppointments = $statsAppointments->filter($queue->rowCanBeQueued(...));
                 $contactProcessedAppointments = $statsAppointments->filter(fn (LotAppointment $appointment): bool => $this->isContactProcessedLotAppointment($appointment));
                 $status = Lot::normalizedStatus($lot->status);
                 $statusMeta = $this->lotStatusMeta($status);
@@ -1507,8 +1506,8 @@ class PlannerBookingController extends Controller
                 $contactTarget = (int) ($lot->contact_appointment_target_count ?? $contactDefaultTarget);
                 $physicalOpen = $lot->supportsPhysicalProcessing() && (! $native || $physicalProcessedAppointments->count() < $physicalTarget);
                 $contactOpen = $lot->supportsContactProcessing() && (! $native || $contactProcessedAppointments->count() < $contactTarget);
-                $visibleAppointments = $lot->appointments->filter(fn (LotAppointment $row): bool => $problem($row)
-                    || $this->isPlacedLotAppointment($row) || $this->isContactProcessedLotAppointment($row)
+                $visibleAppointments = $native ? $lot->appointments : $lot->appointments->filter(fn (LotAppointment $row): bool =>
+                    $this->isPlacedLotAppointment($row) || $this->isContactProcessedLotAppointment($row)
                     || in_array($row->status, [LotAppointment::STATUS_PENDING, LotAppointment::STATUS_NEEDS_REVIEW], true));
 
                 return [
@@ -1589,6 +1588,7 @@ class PlannerBookingController extends Controller
                         'status' => $appointment->status,
                         'status_label' => $appointment->statusLabel(),
                         'dossier_status' => $native ? LotDossierStatus::forRow($appointment) : null,
+                        'filter_status' => $queue->filterStatus($appointment),
                         'appointment_status' => $appointment->appointment?->status,
                         'processing_mode' => $appointment->processing_mode,
                         'appointment_id' => $appointment->appointment_id,
@@ -1604,9 +1604,9 @@ class PlannerBookingController extends Controller
                             ? $appointment->appointment->service->display_type.' - '.$appointment->appointment->service->name
                             : null,
                         'tracking_url' => $this->trackingUrlForLotAppointment($appointment, 'planner.tracking'),
-                        'can_contact' => ! $blocked($appointment) && $this->isPlaceableLotAppointment($appointment) && $contactOpen,
+                        'can_contact' => $queue->rowCanBeQueued($appointment) && $contactOpen,
                         'contact_url' => route('planner.book.lots.appointments.contact', $appointment),
-                        'can_search' => ! $blocked($appointment) && $this->isPlaceableLotAppointment($appointment)
+                        'can_search' => $queue->rowCanBeQueued($appointment)
                             && $physicalOpen
                             && ($appointment->service_id !== null || $lot->service_id !== null)
                             && filled($appointment->address)
@@ -3098,18 +3098,6 @@ class PlannerBookingController extends Controller
         return $appointment->appointment_id !== null || $appointment->status === LotAppointment::STATUS_PLACED;
     }
 
-    private function isPhysicalProcessedLotAppointment(LotAppointment $appointment): bool
-    {
-        if ($appointment->processing_mode === LotAppointment::PROCESSING_MODE_CONTACT) {
-            return false;
-        }
-
-        return $appointment->processing_mode === LotAppointment::PROCESSING_MODE_PHYSICAL
-            || $this->isPlacedLotAppointment($appointment)
-            || $appointment->physical_satisfaction !== null
-            || $appointment->physical_satisfaction_synced_at !== null;
-    }
-
     private function isContactProcessedLotAppointment(LotAppointment $appointment): bool
     {
         if ($appointment->processing_mode === LotAppointment::PROCESSING_MODE_PHYSICAL) {
@@ -3124,17 +3112,6 @@ class PlannerBookingController extends Controller
     private function isExcludedFromLotStats(LotAppointment $appointment): bool
     {
         return (bool) $appointment->excluded_from_lot_stats;
-    }
-
-    private function isPlaceableLotAppointment(LotAppointment $appointment): bool
-    {
-        return ! $this->isExcludedFromLotStats($appointment)
-            && ! $this->isPlacedLotAppointment($appointment)
-            && ! $this->isContactProcessedLotAppointment($appointment)
-            && in_array($appointment->status, [
-                LotAppointment::STATUS_PENDING,
-                LotAppointment::STATUS_NEEDS_REVIEW,
-            ], true);
     }
 
     private function trackingUrlForLotAppointment(LotAppointment $lotAppointment, string $routeName): ?string

@@ -45,6 +45,8 @@ class Appointment extends Model
     public function scopeOnPlanning(Builder $query): Builder
     {
         $excluded = [...DossierStatusCatalog::STATUSES['problem']['values'], ...DossierStatusCatalog::STATUSES['cancelled']['values']];
+        $nonPlanning = array_merge($excluded, ...array_column(array_intersect_key(DossierStatusCatalog::STATUSES,
+            array_flip(['pending', 'visited', 'rt_control', 'non_compliant', 'recontrol', 'report'])), 'values'));
 
         // Keep history queries unchanged; only operational reads opt into this scope.
         return $query->where('appointments.status', self::STATUS_SCHEDULED)
@@ -56,7 +58,9 @@ class Appointment extends Model
                     ->whereColumn('planning_operation.id', 'appointments.dossier_operation_id')
                     ->whereNull('planning_dossier.deleted_at')
                     ->where(fn ($status) => $status->whereNull('planning_operation.legacy_status')
-                        ->orWhereNotIn('planning_operation.legacy_status', $excluded))));
+                        ->orWhere(fn ($known) => $known->whereNotIn('planning_operation.legacy_status', $excluded)
+                            ->where(fn ($future) => $future->where('appointments.starts_at', '<=', now())
+                                ->orWhereNotIn('planning_operation.legacy_status', $nonPlanning))))));
     }
 
     public function service(): BelongsTo

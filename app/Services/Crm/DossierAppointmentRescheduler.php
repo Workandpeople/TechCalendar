@@ -10,6 +10,7 @@ use App\Models\LotAppointment;
 use App\Models\TechnicianDailyRouteMetric;
 use App\Models\User;
 use App\Services\LotBookingQueue;
+use App\Services\LotImportLocation;
 use App\Support\CommentContent;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -79,7 +80,8 @@ final class DossierAppointmentRescheduler
         ];
     }
 
-    public function reschedule(User $actor, Dossier $dossier, DossierOperation $operation, array $data, bool $allowAdditionalLotRow = false, ?int $confirmedLotNeighborId = null): Appointment
+    public function reschedule(User $actor, Dossier $dossier, DossierOperation $operation, array $data, bool $allowAdditionalLotRow = false,
+        ?int $confirmedLotNeighborId = null, ?LotAppointment $confirmedLotRow = null): Appointment
     {
         $this->authorize($actor, $dossier, $operation);
         $forced = (bool) ($data['force_placement'] ?? false);
@@ -94,10 +96,11 @@ final class DossierAppointmentRescheduler
         }
 
         // Only a new reservation may need geocoding; never hold SQL locks during this lookup.
-        $location = empty($data['appointment_id'])
+        $location = empty($data['appointment_id']) && $confirmedLotRow === null
             ? app(DossierMapPreview::class)->coordinates($actor, $dossier, forPlanning: true) : null;
 
-        return DB::transaction(function () use ($actor, $dossier, $operation, $data, $forced, $start, $end, $location, $allowAdditionalLotRow, $confirmedLotNeighborId): Appointment {
+        return DB::transaction(function () use ($actor, $dossier, $operation, $data, $forced, $start, $end, $location, $allowAdditionalLotRow,
+            $confirmedLotNeighborId, $confirmedLotRow): Appointment {
             $dossier = Dossier::query()->lockForUpdate()->findOrFail($dossier->id);
             $operation = $dossier->operations()->lockForUpdate()->findOrFail($operation->id);
             $this->authorize($actor, $dossier, $operation);
@@ -111,6 +114,14 @@ final class DossierAppointmentRescheduler
                 ->lockForUpdate()->findOrFail($data['technician_id']);
             $address = $appointment?->address ?: DossierLocation::address($dossier);
             $point = $appointment ? DossierLocation::point($appointment->latitude, $appointment->longitude) : ($location['coordinates'] ?? null);
+            if ($appointment === null && $confirmedLotRow !== null) {
+                $fields = ['address', 'city', 'postal_code'];
+                if ($dossier->only($fields) !== $confirmedLotRow->only($fields)) {
+                    throw ValidationException::withMessages(['address' => 'L’adresse du dossier voisin a changé. Aucun second RDV placé.']);
+                }
+                $point = DossierLocation::point($confirmedLotRow->latitude, $confirmedLotRow->longitude);
+                $location = ['precision' => LotImportLocation::planningMetadata($confirmedLotRow)['location_precision']];
+            }
             if ((! $appointment && blank($dossier->address)) || blank($address)) {
                 throw ValidationException::withMessages(['address' => 'Renseigne l’adresse du lieu d’inspection dans le dossier avant de placer ce RDV.']);
             }

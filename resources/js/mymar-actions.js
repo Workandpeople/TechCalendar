@@ -1,3 +1,5 @@
+import { formatAppointmentDateTime } from './appointment-date-time.js';
+
 const terminalStates = new Set(['confirmed', 'rejected']);
 
 export function validateActionResult(value, id) {
@@ -17,7 +19,7 @@ export function initMymarActions(root = document, browser = window) {
             if (url.origin !== browser.location.origin || url.search || url.hash || url.username || url.password) return null;
             urls[key] = url.href;
         }
-        for (const [key, attribute] of [['reschedule', 'rescheduleUrl'], ['scheduled', 'scheduledUrl']]) {
+        for (const [key, attribute] of [['reschedule', 'rescheduleUrl'], ['scheduled', 'scheduledUrl'], ['quick', 'quickUrl'], ['mail', 'mailUrl']]) {
             if (!panel.dataset[attribute]) continue;
             const url = new URL(panel.dataset[attribute], browser.location.origin);
             if (url.origin !== browser.location.origin || url.search || url.hash || url.username || url.password) return null;
@@ -135,6 +137,42 @@ export function initMymarActions(root = document, browser = window) {
             });
         },
         place: payload => submit('place', payload),
+        quick: id => {
+            if (!urls.quick) throw new Error('Le placement rapide MAR n’est pas disponible. Actualisez la page.');
+            return request(urls.quick.replace('__DOSSIER__', String(id)), 'GET');
+        },
+        async confirmByMail(id) {
+            if (!urls.mail || !urls.scheduled || !Number.isSafeInteger(id) || id < 1) return;
+            const view = open('Envoyer la confirmation MAR');
+            const feedback = node('p', 'Vérification du rendez-vous dans MYMAR…', 'mt-4');
+            feedback.setAttribute('role', 'status');
+            view.append(feedback);
+            try {
+                const source = await request(urls.scheduled.replace('__RDV__', String(id)), 'GET');
+                if (!view.open) return;
+                if (source.rdv_id !== id || !source.email) {
+                    feedback.textContent = 'Aucune adresse bénéficiaire valide n’est disponible pour ce rendez-vous dans MYMAR.';
+                    return;
+                }
+                feedback.textContent = '';
+                const recipient = node('p', `À : ${source.email}`, 'mt-4 font-semibold break-words');
+                const submit = button('Confirmer l’envoi');
+                submit.classList.add('gc-btn-primary', 'mt-4');
+                const slot = formatAppointmentDateTime(source.starts_at, { dateStyle: 'long', timeStyle: 'short' });
+                view.append(recipient, node('p', [source.customer, slot].filter(Boolean).join(' · '), 'mt-2 text-sm'), submit);
+                submit.addEventListener('click', async () => {
+                    submit.disabled = true;
+                    try {
+                        const result = await request(urls.mail.replace('__RDV__', String(id)), 'POST', { expected_revision: source.expected_revision });
+                        feedback.textContent = result.message;
+                        submit.hidden = !['queued', 'sending'].includes(result.state);
+                        submit.textContent = 'Vérifier le suivi';
+                    } catch (error) {
+                        feedback.textContent = error.message;
+                    } finally { submit.disabled = false; }
+                });
+            } catch (error) { feedback.textContent = error.message; }
+        },
         reschedule: payload => {
             if (!urls.reschedule) throw new Error('Le replacement MAR n’est pas disponible. Actualisez la page.');
             return submit('reschedule', payload);

@@ -167,6 +167,7 @@ it('shows existing lot documents without copying them and scopes downloads to th
 
 it('exposes the dossier shortcut in the existing calendar only to permitted roles', function () {
     app(DossierPlanning::class)->link($this->manager, $this->dossier, $this->operation, $this->appointment->id, 1);
+    expect($this->operation->fresh()->legacy_status)->toBe('RDV ATTENTE VISITE');
     $payload = ['technician_ids' => [$this->technician->id], 'start' => now()->toDateString(), 'end' => now()->addDays(3)->toDateString()];
     $this->postJson(route('planner.tracking.events'), $payload)->assertOk()
         ->assertJsonPath('events.0.extendedProps.dossier_url', route('v2.dossiers.show', $this->dossier));
@@ -175,6 +176,16 @@ it('exposes the dossier shortcut in the existing calendar only to permitted role
         ->assertJsonPath('events.0.extendedProps.dossier_url', route('v2.dossiers.show', $this->dossier));
     config(['crm.v2_enabled' => false]);
     $this->actingAs($this->manager)->postJson(route('planner.tracking.events'), $payload)->assertOk()->assertJsonPath('events.0.extendedProps.dossier_url', null);
+});
+
+it('reopens the booking state when an upcoming appointment is detached without deleting the slot', function () {
+    $planning = app(DossierPlanning::class);
+    $planning->link($this->manager, $this->dossier, $this->operation, $this->appointment->id, 1);
+    $planning->unlink($this->manager, $this->dossier, $this->operation, $this->appointment->id, 2);
+
+    expect($this->operation->fresh()->legacy_status)->toBe('PRISE DE RDV')
+        ->and($this->appointment->fresh()->dossier_operation_id)->toBeNull()
+        ->and($this->appointment->fresh()->trashed())->toBeFalse();
 });
 
 it('refuses missing files foreign disks and symlinks outside the lot document directory', function () {

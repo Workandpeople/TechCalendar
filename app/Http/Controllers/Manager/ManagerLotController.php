@@ -55,30 +55,32 @@ class ManagerLotController extends Controller
     {
         abort_unless($this->canAccess($request), 403);
 
-        if (config('crm.v2_enabled') && $request->query('view') === 'dossiers') {
+        $v2Enabled = config('crm.v2_enabled');
+        if ($v2Enabled && $request->query('view') === 'dossiers') {
             return $this->flatDossiers($request);
         }
 
+        $currentView = $v2Enabled && $request->query('view') === 'list' ? 'list' : 'cards';
         $filters = $this->validatedFilters($request);
         $query = $this->lotQuery($filters)->latest()->latest('id');
         $statsLots = (clone $query)
             ->withoutEagerLoads()->get(['id', 'status'])
             ->map(fn (Lot $lot): array => ['status' => Lot::normalizedStatus($lot->status)]);
-        $lots = $query
-            ->when(config('crm.v2_enabled'), fn (Builder $query) => $query
-                ->withCount(['appointments as problem_count' => fn (Builder $rows) => LotDossierStatus::filter($rows, 'problem')]))
-            ->paginate(9)
-            ->withQueryString();
+        $lots = $query->paginate($currentView === 'list' ? 20 : 9)->withQueryString();
 
         $lots->setCollection(
             $lots
                 ->getCollection()
-                ->map(fn (Lot $lot): array => $this->serializeLot($lot, $autoCompletion, collect()))
+                ->map(fn (Lot $lot): array => [
+                    ...$this->serializeLot($lot, $autoCompletion, collect()),
+                    'dossier_summary' => $v2Enabled ? LotDossierStatus::summary($lot->appointments) : null,
+                ])
         );
         $services = $this->lotServicesForForms();
 
         return view('manager.lots.index', [
             'lots' => $lots,
+            'currentView' => $currentView,
             'lotTypes' => Lot::types(),
             'lotStatuses' => Lot::statuses(),
             'filters' => [
@@ -1201,9 +1203,14 @@ class ManagerLotController extends Controller
                 'service.externalAliases:id,service_id,source,external_name',
                 'coffracServiceAlias:id,service_id,source,external_name',
                 'appointments' => fn ($query) => $query
-                    ->orderByRaw('CASE WHEN `row_number` IS NULL THEN 1 ELSE 0 END')
-                    ->orderBy('row_number')
-                    ->orderBy('customer_name'),
+                    ->select(['id', 'lot_id', 'appointment_id', 'status', 'processing_mode',
+                        'physical_satisfaction', 'physical_satisfaction_synced_at', 'contact_satisfaction',
+                        'excluded_from_lot_stats', 'department_code'])
+                    ->when(config('crm.v2_enabled'), fn ($rows) => $rows->addSelect('dossier_operation_id')->with([
+                        'appointment:id,status,dossier_operation_id,starts_at',
+                        'appointment.dossierOperation:id,legacy_status',
+                        'crmOperation:id,legacy_status',
+                    ])),
             ])
             ->when(! empty($filters['type']), fn (Builder $query) => $query->where('type', $filters['type']))
             ->when(! empty($filters['status']), fn (Builder $query) => $query->where('status', $filters['status']))
@@ -1417,7 +1424,6 @@ class ManagerLotController extends Controller
             'delegataire' => $lot->delegataire,
             'delegataire_id' => $lot->delegataire_id,
             'client_tracking_enabled' => $lot->client_tracking_enabled,
-            'problem_count' => (int) $lot->problem_count,
             'received_at' => $lot->received_at,
             'received_at_formatted' => $lot->received_at?->format('d/m/Y'),
             'received_at_input' => $lot->received_at?->format('Y-m-d'),

@@ -72,6 +72,17 @@ it('refreshes the MAR calendar immediately after the first confirmed placement',
     Http::assertSentCount(1);
 });
 
+it('prepares quick placement with only mapped qualified technicians and no write', function () {
+    $this->source += ['first_name' => 'Camille', 'last_name' => 'Test', 'phone' => '', 'email' => null, 'postal_code' => '75001', 'city' => 'Paris'];
+    $url = route('planner.book.mar.quick', 123);
+    $this->actingAs($this->actor)->getJson($url)->assertOk()->assertJsonPath('dossier_id', 123)
+        ->assertJsonPath('duration_minutes', 60)->assertJsonCount(1, 'technicians')->assertJsonPath('technicians.0.id', $this->tech->id);
+    $this->tech->services()->detach();
+    $this->getJson($url)->assertOk()->assertJsonCount(0, 'technicians');
+    Http::assertNothingSent();
+    expect(MymarBookingRequest::count())->toBe(0);
+});
+
 it('keeps the confirmed placement visible when the calendar synchronization is delayed', function () {
     $this->syncResult = ['status' => 'busy'];
     Http::fake(['http://127.0.0.1:19848/*' => Http::response(($this->receipt)(), 200, ['Content-Type' => 'application/json'])]);

@@ -80,12 +80,12 @@ it('filters only the affected operation of a multi service dossier', function ()
         ->toBe([$copy->id]);
 });
 
-it('keeps scheduled unlinked and unknown status operations visible but excludes every retired form', function () {
-    foreach ([null, 'VALEUR HISTORIQUE', 'RDV VISITE', 'CONTROLE RT', 'RAPPORT GENIUS'] as $status) {
+it('keeps scheduled unlinked and unknown status operations visible but excludes future reservations in another known state', function () {
+    foreach ([null, 'VALEUR HISTORIQUE', 'RDV ATTENTE VISITE'] as $status) {
         $this->operation->forceFill(['legacy_status' => $status])->save();
         expect(Appointment::query()->onPlanning()->count())->toBe(1);
     }
-    foreach (['DOSSIER ANNULE', 'Problème rendez- vous', 'PROBLÈME RENDEZ-VOUS'] as $status) {
+    foreach (['DOSSIER ANNULE', 'Problème rendez- vous', 'PROBLÈME RENDEZ-VOUS', 'PRISE DE RDV', 'RDV VISITE', 'CONTROLE RT', 'RAPPORT GENIUS'] as $status) {
         $this->operation->forceFill(['legacy_status' => $status])->save();
         expect(Appointment::query()->onPlanning()->count())->toBe(0);
     }
@@ -95,6 +95,16 @@ it('keeps scheduled unlinked and unknown status operations visible but excludes 
         $this->appointment->forceFill(['status' => $status])->save();
         expect(Appointment::query()->onPlanning()->count())->toBe(0);
     }
+});
+
+it('releases an old ghost reservation when resaving its dossier even after it already left the booking state', function () {
+    $this->operation->forceFill(['legacy_status' => 'RAPPORT GENIUS'])->save();
+    $this->postJson(route('planner.tracking.events'), $this->range)->assertOk()->assertJsonCount(0, 'events');
+    app(DossierWorkflow::class)->changeStatus($this->actor, $this->dossier, $this->operation,
+        ['status' => 'report', 'version' => $this->dossier->version]);
+
+    $this->assertSoftDeleted($this->appointment);
+    expect($this->operation->fresh()->legacy_status)->toBe('RAPPORT GENIUS');
 });
 
 it('excludes deleted dossiers and soft deleted archive appointments even from a withTrashed calendar query', function () {

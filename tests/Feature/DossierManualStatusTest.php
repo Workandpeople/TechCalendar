@@ -61,6 +61,7 @@ afterEach(function () {
 
 it('allows every manual business state from every business state for managers and planners', function (string $from, int $role) {
     $this->row->update(['appointment_id' => null]);
+    $this->appointment->delete();
     $this->actor->forceFill(['role' => $role])->save();
     $this->actingAs($this->actor);
     foreach (DossierStatusCatalog::manualStates() as $to => $status) {
@@ -199,7 +200,7 @@ it('rejects concurrent changes foreign operations and deleted dossiers', functio
 
 it('releases only the chosen lot reservation and reopens its booking queue', function () {
     $other = $this->dossier->operations()->create(['service_id' => $this->service->id]);
-    $other->forceFill(['legacy_status' => 'CONTROLE RT'])->save();
+    $other->forceFill(['legacy_status' => 'RDV ATTENTE VISITE'])->save();
     $otherAppointment = $this->appointment->replicate()->forceFill(['dossier_operation_id' => $other->id]);
     $otherAppointment->save();
     $this->lot->appointments()->create(['customer_name' => 'Autre fiche', 'appointment_id' => $otherAppointment->id,
@@ -211,7 +212,7 @@ it('releases only the chosen lot reservation and reopens its booking queue', fun
 
     $this->patch($this->url, [...$this->data, 'status' => 'pending'])->assertSessionHasNoErrors();
     $this->assertSoftDeleted($this->appointment);
-    expect($other->fresh()->legacy_status)->toBe('CONTROLE RT')
+    expect($other->fresh()->legacy_status)->toBe('RDV ATTENTE VISITE')
         ->and(Appointment::query()->onPlanning()->pluck('id')->all())->toBe([$otherAppointment->id])
         ->and($this->operation->fresh()->legacy_status)->toBe('PRISE DE RDV')
         ->and($this->row->fresh()->only(['status', 'appointment_id', 'dossier_operation_id', 'processing_mode']))->toBe([

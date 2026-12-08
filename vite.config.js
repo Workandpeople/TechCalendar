@@ -10,6 +10,14 @@ export default defineConfig({
         }),
         tailwindcss(),
     ],
+    worker: {
+        rolldownOptions: {
+            output: {
+                // Production release manifests accept only alphanumeric, dash and underscore asset stems.
+                entryFileNames: ({ name }) => `assets/${name.replace(/[^A-Za-z0-9_-]/g, '-')}-[hash].js`,
+            },
+        },
+    },
     server: {
         watch: {
             ignored: ['**/storage/framework/views/**'],

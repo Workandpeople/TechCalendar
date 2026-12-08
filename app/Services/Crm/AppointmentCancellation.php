@@ -77,7 +77,6 @@ class AppointmentCancellation
             return [];
         }
 
-        $leavesPlanning = DossierStatusCatalog::describe($operation->legacy_status)['key'] === 'awaiting_visit';
         $canReopenLot = in_array($next, ['pending', 'cancelled'], true);
         $released = [];
         $candidates = $operation->appointments()
@@ -87,8 +86,7 @@ class AppointmentCancellation
             if (! self::isLocalReservation($appointment) || ! PostVisitWorkflow::canChangePlanning($operation, $appointment)) {
                 continue;
             }
-            $mustRelease = $appointment->status === Appointment::STATUS_SCHEDULED
-                && ($leavesPlanning || PostVisitWorkflow::isFollowUp($operation, $appointment));
+            $mustRelease = $appointment->status === Appointment::STATUS_SCHEDULED;
             if (! $mustRelease && ! $canReopenLot) {
                 continue;
             }

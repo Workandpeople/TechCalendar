@@ -76,6 +76,8 @@ Route::prefix('v2')->name('v2.')->middleware(['auth', EnsureCrmV2Enabled::class,
         Route::patch('/dossiers/{dossier}/rendez-vous/{appointment}/technicien', [DossierAppointmentController::class, 'update'])->whereNumber('appointment')->name('dossiers.appointments.technician');
         Route::patch('/dossiers/{dossier}/suivi-planning', DossierPlanningAssignmentController::class)->name('dossiers.planning-assignment');
         Route::patch('/dossiers/{dossier}/prestations/{operation}/etat', [DossierWorkflowController::class, 'status'])->name('dossiers.operations.status');
+        Route::post('/dossiers/{dossier}/prestations/{operation}/etat-jumeau', [DossierWorkflowController::class, 'linkedStatus'])
+            ->middleware('throttle:20,1')->name('dossiers.operations.linked-status');
         Route::post('/dossiers/{dossier}/prestations/{operation}/apres-visite', [DossierWorkflowController::class, 'postVisit'])->name('dossiers.operations.post-visit');
         Route::post('/dossiers/{dossier}/prestations/{operation}/reprendre', [DossierWorkflowController::class, 'reopen'])->name('dossiers.operations.reopen');
         Route::post('/dossiers/{dossier}/prestations/{operation}/probleme', [DossierWorkflowController::class, 'problem'])->name('dossiers.operations.problem');

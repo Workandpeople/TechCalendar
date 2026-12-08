@@ -13,13 +13,13 @@ class MymarBookingPlanning
 {
     public function __construct(private MymarPendingBookings $pending, private MymarActionSettings $settings, private PlanningAddressGeocoder $geocoder) {}
 
-    public function resolve(int $id): array
+    public function resolve(int $id, bool $fresh = false): array
     {
         $config = $this->settings->load();
         if (! config('crm.v2_enabled') || ! ($config['writes_enabled'] ?? false)) {
             throw ValidationException::withMessages(['mymar_dossier_id' => 'Le placement MAR n’est pas activé.']);
         }
-        $item = $this->pending->find($id);
+        $item = $fresh ? $this->pending->find($id, fresh: true) : $this->pending->find($id);
         if ($item === null || ! MymarPendingBookings::isAfterWorksRequest($item)) {
             throw ValidationException::withMessages(['mymar_dossier_id' => 'Seules les demandes MAR après travaux en prise de RDV peuvent être placées ici. Actualisez la liste.']);
         }

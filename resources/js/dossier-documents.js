@@ -103,7 +103,7 @@ export function documentPreviewKind(response) {
     return ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mime) ? 'img' : null;
 }
 
-export function initDocumentPreview(root = document, browser = window) {
+export function initDocumentPreview(root = document, browser = window, loadPdfPreview = () => import('./document-preview-pdf.js')) {
     const dialog = root.querySelector('[data-document-preview]');
     if (!dialog || typeof dialog.showModal !== 'function' || typeof browser.fetch !== 'function') return;
     const owner = dialog.ownerDocument;
@@ -163,8 +163,18 @@ export function initDocumentPreview(root = document, browser = window) {
             });
             if (current !== request) return;
             const kind = documentPreviewKind(response);
-            if (!kind || (kind === 'iframe' && browser.navigator?.pdfViewerEnabled === false)) {
+            if (!kind) {
                 fail(request);
+                return;
+            }
+            if (kind === 'iframe' && (browser.navigator?.pdfViewerEnabled === false || /Android|iPhone|iPad|iPod/i.test(browser.navigator?.userAgent || ''))) {
+                const { renderPdfPreview } = await loadPdfPreview();
+                if (current !== request) return;
+                await renderPdfPreview(url.href, title, content, request.controller.signal);
+                if (current !== request) return;
+                browser.clearTimeout(request.timer);
+                status.hidden = true;
+                dialog.setAttribute('aria-busy', 'false');
                 return;
             }
             const media = owner.createElement(kind);

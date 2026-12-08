@@ -1,3 +1,5 @@
+import { mymarFollowUp } from './mymar-follow-up.js';
+
 export function pendingPage(value, after) {
     if (!value || value.format !== 'cofrac.mymar-pending-bookings' || value.version !== 1 || value.read_only !== true
         || !Array.isArray(value.items) || value.items.length > 25 || !Number.isSafeInteger(value.checked_at)
@@ -14,7 +16,7 @@ export function pendingPage(value, after) {
     return value;
 }
 
-export function renderPendingRows(list, items, actions = null) {
+export function renderPendingRows(list, items, actions = null, details = null) {
     list.replaceChildren();
     const element = (tag, className, text) => {
         const node = list.ownerDocument.createElement(tag);
@@ -38,9 +40,15 @@ export function renderPendingRows(list, items, actions = null) {
             element('span', 'gc-booking-request-postal', item.postal_code ? `CP ${item.postal_code}` : 'CP non renseigné'));
         const phone = element('strong', 'gc-booking-request-phone', item.phone || 'Téléphone non renseigné');
         row.append(client, phone, location, service);
-        if (actions) {
+        if (actions || details) {
             const controls = element('div', 'gc-booking-request-actions');
-            for (const [title, method, style] of [['Placer le RDV', 'choose', 'primary'], ['Problème RDV', 'problem', 'warning']]) {
+            if (details) {
+                const open = element('button', 'gc-booking-request-action', 'Voir');
+                open.type = 'button';
+                open.setAttribute('aria-label', `Voir : ${item.last_name} ${item.first_name}`.trim());
+                open.addEventListener('click', () => details(item, address, actions, open)); controls.append(open);
+            }
+            for (const [title, method, style] of (actions ? [['Placer le RDV', 'choose', 'primary'], ['Problème RDV', 'problem', 'warning']] : [])) {
                 const button = element('button', `gc-booking-request-action gc-booking-request-action-${style}`, title);
                 button.type = 'button';
                 button.setAttribute('aria-label', `${title} : ${item.last_name} ${item.first_name}`.trim());
@@ -64,6 +72,7 @@ export function initMymarPending(root = document, browser = window) {
     const next = panel.querySelector('[data-mymar-next]');
     const pager = panel.querySelector('[data-mymar-pagination]');
     if (!list || !status || !refresh || !previous || !next || !pager || !panel.querySelector('[data-mymar-page]')) return;
+    const details = mymarFollowUp(panel, browser);
     let endpoint;
     try {
         endpoint = new URL(panel.dataset.url, browser.location.origin);
@@ -107,7 +116,7 @@ export function initMymarPending(root = document, browser = window) {
             loaded = true;
             lastLoaded = Date.now();
             const actions = value.actions_enabled === true ? browser.CofracMymarActions : null;
-            renderPendingRows(list, value.items, actions);
+            renderPendingRows(list, value.items, actions, details);
             const note = panel.querySelector('[data-mymar-readonly-note]');
             if (note) note.hidden = Boolean(actions);
             status.textContent = value.items.length ? `${value.items.length} demande(s) après travaux sur cette page${actions ? '' : ' · lecture seule'}` : 'Aucune demande MAR après travaux à placer sur cette page.';

@@ -157,8 +157,11 @@ final readonly class MymarBookingClient
         }
         try {
             [$status, $data] = $this->exchange('GET', '/v1/scheduled-bookings/'.$rdvId, [], 16384);
-            if ($status !== 200 || count($data) !== 10 || ($data['format'] ?? null) !== 'cofrac.mymar-scheduled-booking'
+            if ($status !== 200 || count($data) !== (array_key_exists('email', $data) ? 11 : 10) || ($data['format'] ?? null) !== 'cofrac.mymar-scheduled-booking'
                 || ($data['version'] ?? null) !== 1 || ($data['rdv_id'] ?? null) !== $rdvId) {
+                throw new RuntimeException;
+            }
+            if (isset($data['email']) && (! is_string($data['email']) || ! filter_var($data['email'], FILTER_VALIDATE_EMAIL))) {
                 throw new RuntimeException;
             }
             foreach (['customer' => 1024, 'address' => 4096] as $field => $limit) {

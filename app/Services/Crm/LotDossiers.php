@@ -207,12 +207,19 @@ final class LotDossiers
 
     public function attachPlacement(Dossier $dossier, DossierOperation $operation, Appointment $appointment): void
     {
-        if ($operation->source !== 'lot' || ! ctype_digit((string) $operation->source_reference)) {
-            return;
-        }
-        $row = LotAppointment::query()->lockForUpdate()->find($operation->source_reference);
+        $explicitSource = $operation->source === 'lot' && ctype_digit((string) $operation->source_reference);
+        $rows = LotAppointment::query()->where(function ($query) use ($operation, $explicitSource): void {
+            $query->where('dossier_operation_id', $operation->id);
+            if ($explicitSource) {
+                $query->orWhere('id', (int) $operation->source_reference);
+            }
+        })->orderBy('id')->lockForUpdate()->limit(2)->get();
+        $row = $rows->count() === 1 ? $rows->first() : null;
         if (! $row) {
             return;
+        }
+        if ($row->dossier_operation_id && $row->dossier_operation_id !== $operation->id) {
+            throw ValidationException::withMessages(['lot_appointment_id' => 'Cette ligne est liée à une autre fiche. Aucun lien modifié.']);
         }
         $lot = Lot::query()->lockForUpdate()->findOrFail($row->lot_id);
         if (Lot::isArchivedStatus($lot->status) || $row->physical_satisfaction !== null || $row->contact_satisfaction !== null

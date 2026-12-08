@@ -120,6 +120,18 @@ test('only after-works rows render, keeping locality and missing data explicit',
     }
 });
 
+test('opens the MAR details with the full address even when source writes are disabled', () => {
+    const ui = fixture(), calls = [], item = page(0, 1).items[0];
+    renderPendingRows(ui.children.list, [item], null, (...args) => calls.push(args));
+    assert.equal(calls.length, 0);
+    const buttons = ui.nodes.filter(node => node.tag === 'button');
+    assert.equal(buttons.length, 1);
+    assert.equal(buttons[0].textContent, 'Voir');
+    buttons[0].dispatch('click');
+    assert.deepEqual(calls, [[item, 'Lieu-dit, 01560 Lescheroux', null, buttons[0]]]);
+    assert.equal(ui.calls.length, 0);
+});
+
 test('uses keyset pagination with previous navigation and refresh preserving rows', async () => {
     const ui = fixture({ hidden: false, fetch: async url => {
         const cursor = Number(new URL(url).searchParams.get('after'));

@@ -6,6 +6,7 @@ use App\Models\Lot;
 use App\Models\LotAppointment;
 use App\Models\Service;
 use App\Models\User;
+use App\Services\Crm\DossierMapPreview;
 use App\Services\Crm\DossierLocation;
 use App\Services\Crm\LotDossiers;
 use App\Services\LotImportLocation;
@@ -62,6 +63,52 @@ it('offers a precise adjacent row and requires separate consent for placing and 
     expect($other->fresh()->starts_at->equalTo($anchor->fresh()->starts_at))->toBeTrue()
         ->and(Appointment::count())->toBe(2);
 });
+
+it('uses the verified lot coordinates for a prepared neighboring fiche without recalculating the address', function () {
+    $neighbor = app(LotDossiers::class)->prepare($this->second);
+    $neighbor->dossier->forceFill(['inspection_geocode' => null])->save();
+    $token = ($this->place)()->assertCreated()->json('linked_lot_offer.token');
+    $this->mock(DossierMapPreview::class)->shouldNotReceive('coordinates');
+    ($this->confirmPair)($token)->assertOk();
+
+    expect(Appointment::count())->toBe(2)
+        ->and($this->second->fresh()->appointment->latitude)->toBe($this->second->latitude);
+});
+
+it('offers the linked neighbor when the first fiche is placed from the CRM instead of the lot list', function () {
+    $operation = app(LotDossiers::class)->prepare($this->first);
+    $operation->forceFill(['source' => 'coffrac', 'source_reference' => 'legacy-fixture'])->save();
+    $response = $this->postJson(route('planner.book.appointments.store'), $this->slot + ['crm_appointment_id' => 'dossier-'.$operation->id])
+        ->assertCreated()->assertJsonPath('linked_lot_offer.move', false);
+    ($this->confirmPair)($response->json('linked_lot_offer.token'))->assertOk();
+
+    expect(Appointment::count())->toBe(2)->and($this->first->fresh()->appointment_id)->toBe($response->json('appointment_id'))
+        ->and($this->second->fresh()->appointment->starts_at->equalTo($this->first->fresh()->appointment->starts_at))->toBeTrue();
+});
+
+it('offers the same state to a uniquely matched neighbor without applying it before confirmation', function (bool $stale) {
+    $source = app(LotDossiers::class)->prepare($this->first);
+    $target = app(LotDossiers::class)->prepare($this->second);
+    $url = route('v2.dossiers.operations.status', [$source->dossier_id, $source]);
+    $this->patch($url, ['version' => $source->dossier->version, 'status' => 'problem'])
+        ->assertRedirect()->assertSessionHas('linked_lot_status');
+    $offer = session('linked_lot_status');
+    expect($source->fresh()->legacy_status)->toBe('Problème rendez- vous')
+        ->and($target->fresh()->legacy_status)->toBe('PRISE DE RDV');
+
+    if ($stale) {
+        $target->dossier->increment('version');
+    }
+    $response = $this->postJson(route('v2.dossiers.operations.linked-status', [$source->dossier_id, $source]), ['token' => $offer['token']]);
+    if ($stale) {
+        $response->assertUnprocessable();
+        expect($target->fresh()->legacy_status)->toBe('PRISE DE RDV');
+    } else {
+        $response->assertRedirect();
+        expect($target->fresh()->legacy_status)->toBe('Problème rendez- vous');
+    }
+    expect(Appointment::count())->toBe(0);
+})->with([false, true]);
 
 it('does not propose grouping when any source matching criterion fails', function (array $change) {
     $this->second->forceFill($change)->save();

@@ -191,6 +191,7 @@ final class MymarBookingSource
                 'rdv_id' => $rdvId, 'expected_revision' => $revision, 'technician_id' => (int) $record['technicien_id'],
                 'starts_at' => $command->payload['starts_at'], 'duration_minutes' => $command->payload['duration_minutes'],
                 'customer' => trim(($record['prenom'] ?? '').' '.($record['nom'] ?? '')),
+                'email' => filter_var(trim((string) $record['email']), FILTER_VALIDATE_EMAIL) ?: null,
                 'address' => trim(implode(', ', array_filter([$record['adress'], trim(($record['zip'] ?? '').' '.($record['ville'] ?? ''))])))];
         } catch (Throwable $error) {
             throw $this->failure($error);

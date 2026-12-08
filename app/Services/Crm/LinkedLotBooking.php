@@ -11,6 +11,7 @@ use App\Services\LotBookingQueue;
 use App\Services\LotImportLocation;
 use App\Support\LotBeneficiaryName;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -71,13 +72,17 @@ final class LinkedLotBooking
             $target = $pair[1];
             $existing = $target->appointment;
             $operation = $existing?->dossierOperation ?? $target->crmOperation ?? app(LotDossiers::class)->prepare($target);
+            if ($operation->id === $anchor->dossier_operation_id
+                || ($existing === null && DossierStatusCatalog::describe($operation->legacy_status)['key'] !== 'pending')) {
+                throw $this->stale();
+            }
             $dossier = $operation->dossier;
 
             $appointment = app(DossierAppointmentRescheduler::class)->reschedule($actor, $dossier, $operation, [
                 'version' => $dossier->version, 'appointment_id' => $existing?->id, 'updated_at' => $existing?->updated_at?->toIso8601String(),
                 'technician_id' => $anchor->technician_id, 'starts_at' => AppointmentDateTime::formatStored($anchor->starts_at),
                 'duration_minutes' => $existing?->duration_minutes ?? $anchor->duration_minutes,
-            ], allowAdditionalLotRow: $additional, confirmedLotNeighborId: $anchor->id);
+            ], allowAdditionalLotRow: $additional, confirmedLotNeighborId: $anchor->id, confirmedLotRow: $target);
             $dossier->activities()->create([
                 'author_id' => $actor->id, 'kind' => 'appointment_grouped',
                 'body' => 'Créneau de la ligne voisine confirmé avec le RDV #'.$anchor->id,
@@ -87,6 +92,21 @@ final class LinkedLotBooking
 
             return $appointment;
         }, 3);
+    }
+
+    public function statusNeighbor(LotAppointment $origin, bool $lock = false): ?LotAppointment
+    {
+        if (! $origin->row_number || ! $this->participates($origin) || ! $this->confirmedStreet($origin, null)) {
+            return null;
+        }
+
+        $matches = $this->adjacentRows($origin, $lock)
+            ->filter(fn (LotAppointment $row) => $this->participates($row)
+                && $this->sameBeneficiary($origin, $row)
+                && $this->confirmedStreet($row, null)
+                && $this->siteKey($row) === $this->siteKey($origin))->values();
+
+        return $matches->count() === 1 ? $matches->first() : null;
     }
 
     /** @return array{LotAppointment,LotAppointment}|null */
@@ -109,8 +129,7 @@ final class LinkedLotBooking
             return null;
         }
 
-        $matches = $origin->lot->appointments()->whereIn('row_number', [$origin->row_number - 1, $origin->row_number + 1])
-            ->with($relations)->orderBy('id')->when($lock, fn ($query) => $query->lockForUpdate())->limit(8)->get()
+        $matches = $this->adjacentRows($origin, $lock)
             ->filter(function (LotAppointment $row) use ($anchor, $actor, $move, $address, $origin): bool {
                 if (! $this->mutable($row) || $row->appointment_id === $anchor->id) {
                     return false;
@@ -136,10 +155,24 @@ final class LinkedLotBooking
         return $matches->count() === 1 ? [$origin, $matches->first()] : null;
     }
 
+    /** @return Collection<int, LotAppointment> */
+    private function adjacentRows(LotAppointment $origin, bool $lock): Collection
+    {
+        $rows = $origin->lot->appointments()->whereIn('row_number', [$origin->row_number - 1, $origin->row_number + 1])
+            ->with(['lot', 'crmOperation.dossier', 'appointment.dossierOperation.dossier'])
+            ->orderBy('id')->when($lock, fn ($query) => $query->lockForUpdate())->limit(9)->get();
+
+        return $rows->count() <= 8 ? $rows : new Collection;
+    }
+
+    private function participates(LotAppointment $row): bool
+    {
+        return $row->lot && ! Lot::isArchivedStatus($row->lot->status) && ! $row->excluded_from_lot_stats;
+    }
+
     private function mutable(LotAppointment $row): bool
     {
-        return $row->lot?->supportsPhysicalProcessing() && ! Lot::isArchivedStatus($row->lot->status)
-            && ! $row->excluded_from_lot_stats && $row->physical_satisfaction === null
+        return $this->participates($row) && $row->lot->supportsPhysicalProcessing() && $row->physical_satisfaction === null
             && $row->contact_satisfaction === null && $row->contact_processed_at === null
             && $row->processing_mode !== LotAppointment::PROCESSING_MODE_CONTACT;
     }

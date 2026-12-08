@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Planner;
 
 use App\Http\Controllers\Controller;
+use App\Services\Mymar\MymarAppointmentConfirmation;
 use App\Services\Mymar\MymarBookingActions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -39,6 +40,36 @@ final class MymarBookingActionController extends Controller
     public function reschedule(Request $request, MymarBookingActions $actions): JsonResponse
     {
         return $this->submit($request, $actions, 'reschedule');
+    }
+
+    public function quick(Request $request, int $dossier, MymarBookingActions $actions): JsonResponse
+    {
+        $this->authorizeActor($request);
+        abort_if($dossier < 1, 404);
+        try {
+            return response()->json($actions->quickPlacement($request->user(), $dossier))->header('Cache-Control', 'private, no-store');
+        } catch (RuntimeException $exception) {
+            if ($exception instanceof HttpExceptionInterface) {
+                throw $exception;
+            }
+            abort(503, 'Le placement rapide MAR n’est pas disponible. Actualisez la liste.');
+        }
+    }
+
+    public function confirmationMail(Request $request, int $rdv, MymarAppointmentConfirmation $confirmations): JsonResponse
+    {
+        $this->authorizeActor($request);
+        abort_if($rdv < 1, 404);
+        $data = $request->validate(['expected_revision' => ['required', 'regex:/^[a-f0-9]{64}$/']]);
+        try {
+            return response()->json($confirmations->queue($request->user(), $rdv, $data['expected_revision']))
+                ->header('Cache-Control', 'private, no-store');
+        } catch (RuntimeException $exception) {
+            if ($exception instanceof HttpExceptionInterface) {
+                throw $exception;
+            }
+            abort(503, 'Le rendez-vous confirmé ne peut pas être vérifié dans MYMAR.');
+        }
     }
 
     public function status(Request $request, string $id, MymarBookingActions $actions): JsonResponse

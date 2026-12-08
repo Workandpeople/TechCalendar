@@ -20,6 +20,7 @@ use App\Http\Controllers\Manager\ManagerUserController;
 use App\Http\Controllers\Planner\AppointmentChangeReviewController;
 use App\Http\Controllers\Planner\BookingPendingCountController;
 use App\Http\Controllers\Planner\MymarBookingActionController;
+use App\Http\Controllers\Planner\MymarFollowUpController;
 use App\Http\Controllers\Planner\MymarPendingBookingController;
 use App\Http\Controllers\Planner\PlannerAbsenceController;
 use App\Http\Controllers\Planner\PlannerAppointmentCancellationController;
@@ -208,9 +209,17 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/planner/book/mar', MymarPendingBookingController::class)->middleware('throttle:60,1')->name('planner.book.mar.index');
     Route::post('/planner/book/mar/place', [MymarBookingActionController::class, 'place'])->middleware('throttle:15,1')->name('planner.book.mar.place');
     Route::post('/planner/book/mar/problem', [MymarBookingActionController::class, 'problem'])->middleware('throttle:15,1')->name('planner.book.mar.problem');
+    Route::get('/planner/book/mar/dossiers/{dossier}/placement-rapide', [MymarBookingActionController::class, 'quick'])
+        ->whereNumber('dossier')->middleware('throttle:30,1')->name('planner.book.mar.quick');
+    Route::get('/planner/book/mar/dossiers/{dossier}/suivi', [MymarFollowUpController::class, 'index'])
+        ->whereNumber('dossier')->middleware('throttle:45,1')->name('planner.book.mar.follow-up');
+    Route::post('/planner/book/mar/dossiers/{dossier}/suivi', [MymarFollowUpController::class, 'store'])
+        ->whereNumber('dossier')->middleware('throttle:15,1')->name('planner.book.mar.follow-up.store');
     Route::get('/planner/book/mar/requests/{id}', [MymarBookingActionController::class, 'status'])->middleware('throttle:60,1')->name('planner.book.mar.status');
     Route::get('/planner/book/mar/appointments/{rdv}/replacement-rapide', [MymarBookingActionController::class, 'scheduled'])
         ->whereNumber('rdv')->middleware('throttle:30,1')->name('planner.book.mar.scheduled');
+    Route::post('/planner/book/mar/appointments/{rdv}/confirmation-mail', [MymarBookingActionController::class, 'confirmationMail'])
+        ->whereNumber('rdv')->middleware('throttle:15,1')->name('planner.book.mar.confirmation-mail');
     Route::post('/planner/book/mar/reschedule', [MymarBookingActionController::class, 'reschedule'])
         ->middleware('throttle:20,1')->name('planner.book.mar.reschedule');
     Route::get('/planner/appointments/modify', [PlannerBookingController::class, 'index'])->name('planner.appointments.modify');

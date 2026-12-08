@@ -60,6 +60,12 @@ Le message et les logs indiquent l'étape (`resolve_intervention`, `assign_techn
 
 Lors d'une reprise, l'installateur et ses coordonnées sont restaurés depuis `global_plus_payload.last_request.entreprise`, y compris en saisie manuelle ou si l'entrée a disparu du référentiel. Ils restent en lecture seule, car seul le technicien et les horaires sont renvoyés. La liste d'installateurs est regroupée avec leurs coordonnées dans la colonne de droite du formulaire de confirmation.
 
+### Fiche erronée après création
+
+La version du formulaire est choisie à la création. Le connecteur ne dispose pas d'une modification confirmée de cette fiche sur une demande existante. Modifier la correspondance de prestation dans le CRM ne corrige donc pas les demandes déjà envoyées.
+
+Conserver l'identifiant de la demande existante et le verrou anti-doublon. Demander à Global+ s'il peut corriger la fiche sur place, avec conservation du numéro, du RDV et des pièces, et si cette opération est autorisée pour le compte d'intégration. Si le remplacement sur place est impossible, faire confirmer par Global+ le traitement de l'ancienne demande avant d'envisager une nouvelle création. Ne pas effacer l'identifiant dans le CRM ni rejouer le POST pour contourner le blocage.
+
 ### Diagnostic de l'affectation
 
 Les traces dédiées sont écrites dans `storage/logs/global-plus-YYYY-MM-DD.log`, avec rotation sur 14 jours et niveau `info` indépendant de `LOG_LEVEL`. Elles contiennent l'identifiant d'opération, le dossier, le numéro de tentative, les routes/statuts HTTP, le nombre de candidats et la raison de leur exclusion. Aucun corps de requête/réponse, clé, adresse, email ou document n'est journalisé. Le détail de l'étape reste également en base, même si le journal Laravel principal filtre les avertissements ou utilise un autre canal.

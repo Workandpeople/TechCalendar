@@ -63,4 +63,6 @@ export function initDossierDetail(root = document, view = window) {
     if (view.location.hash) revealHash();
     const invalid = page.querySelector('[data-dialog-reopen]');
     if (invalid) revealDossierSection(page, `#${invalid.id}`);
+    const linkedStatus = page.querySelector('[data-linked-status-offer]');
+    if (linkedStatus && !invalid) revealDossierSection(page, linkedStatus.getAttribute('href'));
 }

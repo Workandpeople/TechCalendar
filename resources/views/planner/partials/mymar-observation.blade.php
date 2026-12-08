@@ -3,6 +3,7 @@
 <div data-mymar-actions data-place-url="{{ route('planner.book.mar.place', [], false) }}" data-problem-url="{{ route('planner.book.mar.problem', [], false) }}"
     data-status-url="{{ route('planner.book.mar.status', ['id' => '__REQUEST__'], false) }}"
     data-reschedule-url="{{ route('planner.book.mar.reschedule', [], false) }}" data-scheduled-url="{{ route('planner.book.mar.scheduled', ['rdv' => '__RDV__'], false) }}"
+    data-mail-url="{{ route('planner.book.mar.confirmation-mail', ['rdv' => '__RDV__'], false) }}"
     data-user-id="{{ auth()->id() }}" data-csrf="{{ csrf_token() }}">
     <button type="button" class="gc-btn-secondary mb-3" data-mymar-resume style="display:none">Confirmation MAR à vérifier</button>
 </div>
@@ -97,6 +98,10 @@
             const replan = node('button', 'Replacer rapidement');
             replan.type = 'button'; replan.className = 'gc-btn-warning'; replan.dataset.mymarRescheduleId = String(props.source_rdv_id);
             dialog.append(replan);
+            const mail = node('button', 'Envoyer le mail de confirmation');
+            mail.type = 'button'; mail.className = 'gc-btn-secondary';
+            mail.addEventListener('click', () => { dialog.close(); void window.CofracMymarActions?.confirmByMail(props.source_rdv_id); });
+            dialog.append(mail);
             const full = node('a', 'Replanifier avec le planning', 'gc-btn-secondary');
             full.href = @json(route('planner.book', [], false)) + '?mymar_rdv_id=' + encodeURIComponent(props.source_rdv_id);
             dialog.append(full);

@@ -38,6 +38,22 @@
             </x-dossier-dialog>
         @endcan
         @include('crm.dossiers.notice')
+        @php($linkedStatus = session('linked_lot_status'))
+        @if (is_array($linkedStatus) && $linkedStatus['dossier'] === $dossier->id)
+            <x-dossier-dialog id="etat-dossier-jumeau" title="Appliquer aussi cet état au dossier jumeau ?">
+                <form method="POST" action="{{ route('v2.dossiers.operations.linked-status', [$dossier, $linkedStatus['operation']]) }}" class="space-y-3">
+                    @csrf
+                    <input type="hidden" name="token" value="{{ $linkedStatus['token'] }}">
+                    <p class="font-semibold">{{ $linkedStatus['label'] }} · {{ $linkedStatus['reference'] }}</p>
+                    <p>Nouvel état : {{ $linkedStatus['state'] }}. Le premier dossier est déjà enregistré.</p>
+                    <footer class="gc-dialog-actions">
+                        <button type="button" class="gc-btn-secondary" data-dialog-close>Garder le changement sur le premier</button>
+                        <button type="submit" class="gc-btn-primary">Modifier aussi le dossier jumeau</button>
+                    </footer>
+                </form>
+            </x-dossier-dialog>
+            <a href="#etat-dossier-jumeau" class="gc-link text-sm" data-linked-status-offer>Modifier aussi le dossier jumeau</a>
+        @endif
         @php($billingSummary = \App\Services\Crm\DossierBillingService::summary($dossier))
         <div class="flex flex-wrap items-center gap-2">
             <a href="#facturation" class="inline-block"><x-billing-badge :label="$billingSummary['label']" :tone="$billingSummary['tone']" /></a>

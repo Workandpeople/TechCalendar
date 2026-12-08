@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\Appointment;
 use App\Models\Lot;
 use App\Models\LotAppointment;
+use App\Services\Crm\LotDossierStatus;
 use App\Services\Crm\DossierStatusCatalog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -11,6 +13,8 @@ use Illuminate\Support\Facades\DB;
 
 final class LotBookingQueue
 {
+    private const PHYSICAL_WORKFLOW_STATES = ['awaiting_visit', 'visited', 'rt_control', 'non_compliant', 'recontrol', 'report'];
+
     public function eligible(Builder $lots, ?string $channel = null): Builder
     {
         $lots->where('lots.status', '!=', Lot::STATUS_ARCHIVED)->whereHas('appointments', $this->pendingRows(...));
@@ -45,12 +49,36 @@ final class LotBookingQueue
         $rows->whereNull('appointment_id')->whereIn('status', [LotAppointment::STATUS_PENDING, LotAppointment::STATUS_NEEDS_REVIEW])
             ->where('excluded_from_lot_stats', false);
         if (config('crm.v2_enabled')) {
-            $rows->where(fn (Builder $eligible) => $eligible->where('processing_mode', LotAppointment::PROCESSING_MODE_PHYSICAL)
-                ->orWhere(fn (Builder $new) => $new->whereNull('contact_satisfaction')
-                    ->where(fn (Builder $mode) => $mode->whereNull('processing_mode')->orWhere('processing_mode', '!=', LotAppointment::PROCESSING_MODE_CONTACT))))
-                ->whereDoesntHave('crmOperation', fn (Builder $operation) => $operation->whereNotNull('legacy_status')
-                    ->whereNotIn('legacy_status', DossierStatusCatalog::STATUSES['pending']['values']));
+            $rows->whereNull('contact_satisfaction')
+                ->where(fn (Builder $mode) => $mode->whereNull('processing_mode')->orWhere('processing_mode', '!=', LotAppointment::PROCESSING_MODE_CONTACT))
+                ->whereDoesntHave('crmOperation', fn (Builder $operation) => $operation->where(fn (Builder $state) => $state
+                    ->whereNull('legacy_status')->orWhereNotIn('legacy_status', DossierStatusCatalog::STATUSES['pending']['values'])));
         }
+    }
+
+    public function rowCanBeQueued(LotAppointment $row): bool
+    {
+        $status = config('crm.v2_enabled') ? LotDossierStatus::forRow($row)['key'] ?? null : null;
+
+        return ! $row->excluded_from_lot_stats && $row->appointment_id === null
+            && in_array($row->status, [LotAppointment::STATUS_PENDING, LotAppointment::STATUS_NEEDS_REVIEW], true)
+            && $row->processing_mode !== LotAppointment::PROCESSING_MODE_CONTACT && $row->contact_satisfaction === null
+            && in_array($status, [null, 'pending'], true);
+    }
+
+    public function filterStatus(LotAppointment $row): string
+    {
+        $status = config('crm.v2_enabled') ? LotDossierStatus::forRow($row)['key'] ?? null : null;
+
+        return match (true) {
+            $status !== null && $status !== 'pending' && $status !== 'awaiting_visit' => $status,
+            $row->appointment?->status === Appointment::STATUS_CANCELLED => 'cancelled',
+            $status === 'awaiting_visit', $row->appointment_id !== null, $row->status === LotAppointment::STATUS_PLACED => 'placed',
+            $row->processing_mode === LotAppointment::PROCESSING_MODE_CONTACT, $row->status === LotAppointment::STATUS_CONTACT_PROCESSED,
+                $row->contact_satisfaction !== null => 'contact_processed',
+            $this->rowCanBeQueued($row) => 'pending',
+            default => 'other',
+        };
     }
 
     public function canProcess(LotAppointment $row, string $channel): bool
@@ -62,13 +90,26 @@ final class LotBookingQueue
             })->exists();
     }
 
+    public function rowCountsAsPhysical(LotAppointment $row): bool
+    {
+        return $row->processing_mode !== LotAppointment::PROCESSING_MODE_CONTACT
+            && ($row->processing_mode === LotAppointment::PROCESSING_MODE_PHYSICAL || $row->appointment_id !== null
+                || $row->status === LotAppointment::STATUS_PLACED || $row->physical_satisfaction !== null
+                || $row->physical_satisfaction_synced_at !== null
+                || (config('crm.v2_enabled') && in_array(LotDossierStatus::forRow($row)['key'] ?? null, self::PHYSICAL_WORKFLOW_STATES, true)));
+    }
+
     public function physicalProcessedRows(Builder $rows): void
     {
         $rows->where('excluded_from_lot_stats', false)
             ->where(fn (Builder $mode) => $mode->whereNull('processing_mode')->orWhere('processing_mode', '!=', LotAppointment::PROCESSING_MODE_CONTACT))
             ->where(fn (Builder $done) => $done->whereNotNull('appointment_id')->orWhere('status', LotAppointment::STATUS_PLACED)
                 ->orWhere('processing_mode', LotAppointment::PROCESSING_MODE_PHYSICAL)
-                ->orWhereNotNull('physical_satisfaction')->orWhereNotNull('physical_satisfaction_synced_at'));
+                ->orWhereNotNull('physical_satisfaction')->orWhereNotNull('physical_satisfaction_synced_at')
+                ->when(config('crm.v2_enabled'), fn (Builder $done) => $done->orWhereHas('crmOperation',
+                    fn (Builder $operation) => $operation->whereIn('legacy_status', array_merge(...array_map(
+                        fn (string $state) => DossierStatusCatalog::STATUSES[$state]['values'], self::PHYSICAL_WORKFLOW_STATES,
+                    ))))));
     }
 
     private function contactProcessedRows(Builder $rows): void

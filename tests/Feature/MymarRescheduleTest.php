@@ -1,12 +1,18 @@
 <?php
 
 use App\Models\Appointment;
+use App\Jobs\SendMymarConfirmation;
+use App\Mail\MailTemplateMailable;
+use App\Models\MailTemplate;
 use App\Models\MymarBookingRequest;
+use App\Models\MymarConfirmationDelivery;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\MapboxAddressGeocoder;
 use App\Services\MapboxDrivingRouteService;
+use App\Services\GlobalMailConfiguration;
 use App\Services\Mymar\MymarActionSettings;
+use App\Services\Mymar\MymarAppointmentConfirmation;
 use App\Services\Mymar\MymarBookingReaderSettings;
 use App\Services\Mymar\MymarObservationSync;
 use App\Services\Mymar\MymarPendingBookings;
@@ -14,6 +20,8 @@ use App\Services\Mymar\MymarSlotGuard;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -92,6 +100,54 @@ it('loads fresh replacement data and only offers active mapped MAR-qualified tec
         ->assertJsonPath('duration_minutes', 120)->assertJsonCount(1, 'technicians');
     Http::assertSentCount(1);
     expect(MymarBookingRequest::count())->toBe(0);
+});
+
+it('queues the confirmation only after explicit request with a current MAR recipient, and never queues it twice', function () {
+    Queue::fake();
+    Mail::fake();
+    config(['mail.delivery_enabled' => true, 'mail.default' => 'smtp', 'simulation.enabled' => false]);
+    $template = MailTemplate::create(['name' => 'MAR confirmation', 'slug' => 'mar-confirmation-test',
+        'subject' => 'Votre rendez-vous du {{ appointment_date }}', 'markdown_body' => 'Bonjour {{ customer_name }}', 'is_active' => true]);
+    $this->service->forceFill(['booking_confirmation_template_id' => $template->id])->save();
+    $url = route('planner.book.mar.confirmation-mail', 555);
+    $payload = ['expected_revision' => $this->source['expected_revision']];
+    $this->actingAs($this->actor)->postJson($url, $payload)->assertUnprocessable();
+    Queue::assertNothingPushed();
+
+    $this->source['email'] = 'mymar@example.test';
+    $this->postJson($url, ['expected_revision' => str_repeat('b', 64)])->assertUnprocessable();
+    $this->postJson($url, $payload)->assertOk()->assertJsonPath('state', 'queued');
+    $this->postJson($url, $payload)->assertOk()->assertJsonPath('state', 'queued');
+    Queue::assertPushed(SendMymarConfirmation::class, 1);
+    Mail::assertNothingOutgoing();
+    $delivery = MymarConfirmationDelivery::sole();
+    $this->mock(GlobalMailConfiguration::class)->shouldReceive('refresh')->once();
+    $service = app(MymarAppointmentConfirmation::class);
+    $service->deliver($delivery->id);
+    $service->deliver($delivery->id);
+    Mail::assertSent(MailTemplateMailable::class, 1);
+    Mail::assertSent(MailTemplateMailable::class, fn ($mail) => $mail->hasTo('mymar@example.test')
+        && str_contains($mail->renderedSubject, 'Votre rendez-vous'));
+    expect(Appointment::count())->toBe(0);
+    Http::assertNotSent(fn ($request) => $request->method() !== 'GET');
+});
+
+it('does not send a queued confirmation when the recipient or slot has changed', function () {
+    Queue::fake();
+    Mail::fake();
+    config(['mail.delivery_enabled' => true, 'mail.default' => 'smtp', 'simulation.enabled' => false]);
+    $template = MailTemplate::create(['name' => 'MAR confirmation', 'slug' => 'mar-confirmation-stale',
+        'subject' => 'RDV', 'markdown_body' => 'Votre rendez-vous', 'is_active' => true]);
+    $this->service->forceFill(['booking_confirmation_template_id' => $template->id])->save();
+    $this->source['email'] = 'original@example.test';
+    $this->actingAs($this->actor)->postJson(route('planner.book.mar.confirmation-mail', 555),
+        ['expected_revision' => $this->source['expected_revision']])->assertOk();
+    $this->source['email'] = 'changed@example.test';
+    $this->mock(GlobalMailConfiguration::class)->shouldReceive('refresh')->once();
+    $delivery = MymarConfirmationDelivery::sole();
+    app(MymarAppointmentConfirmation::class)->deliver($delivery->id);
+    expect($delivery->fresh()->state)->toBe('blocked');
+    Mail::assertNothingOutgoing();
 });
 
 it('opens the complete MAR planning flow with the existing visit duration and no write', function () {

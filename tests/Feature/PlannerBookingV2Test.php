@@ -7,6 +7,8 @@ use App\Models\Dossier;
 use App\Models\ExternalApiSync;
 use App\Models\ExternalAppointmentRequest;
 use App\Models\ExternalDelegataire;
+use App\Models\Lot;
+use App\Models\LotAppointment;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\Crm\DossierBooking;
@@ -107,6 +109,24 @@ it('rejects obsolete collection requests from stale tabs without queuing a job i
     Http::assertNothingSent();
     Queue::assertNothingPushed();
     expect(ExternalApiSync::query()->count())->toBe(0);
+});
+
+it('uses the CRM status for quick lot filters and excludes visited and reviewed rows from the pending count', function () {
+    $actor = User::factory()->create(['role' => 1, 'admin' => false]);
+    $service = Service::create(['type' => Service::TYPE_COFFRAC, 'name' => 'Inspection de test', 'average_duration_minutes' => 60]);
+    $lot = Lot::create(['name' => 'Lot 327 fictif', 'type' => Lot::TYPE_FULL_CONTROL, 'service_id' => $service->id, 'created_by' => $actor->id]);
+    foreach (['PRISE DE RDV', 'RDV VISITE', 'CONTROLE RT', 'RAPPORT GENIUS', 'PROBLÈME RENDEZ-VOUS'] as $index => $state) {
+        $dossier = Dossier::create(['reference' => 'FILTER-'.$index, 'company_name' => 'Filtre '.$index, 'address' => 'Rue Test', 'city' => 'Paris']);
+        $op = $dossier->operations()->forceCreate(['service_id' => $service->id, 'legacy_status' => $state]);
+        $lot->appointments()->forceCreate(['customer_name' => 'Filtre '.$index, 'status' => LotAppointment::STATUS_PENDING,
+            'dossier_operation_id' => $op->id, 'row_number' => 4 + $index]);
+    }
+
+    $this->actingAs($actor)->get(route('planner.book'))->assertOk()
+        ->assertSee('1 à traiter')->assertSee('1 en problème RDV')
+        ->assertSee('data-lot-filter-status="visited"', false)->assertSee('data-lot-filter-status="rt_control"', false)
+        ->assertSee('data-lot-filter-status="report"', false)
+        ->assertViewHas('lotRequests', fn ($lots) => $lots->first()['placeable_count'] === 1 && $lots->first()['placed_count'] === 3);
 });
 
 function nativeBookingFixture(string $status = 'PRISE DE RDV'): array

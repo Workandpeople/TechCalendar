@@ -59,7 +59,12 @@ class DossierPlanning
 
             // A link must not trigger booking notifications, CRM calls or a date update.
             DB::table('appointments')->where('id', $appointment->id)->update(['dossier_operation_id' => $operation->id]);
-            $this->record($locked, $actor, 'appointment_linked', 'RDV #'.$appointment->id.' rattaché à la prestation #'.$operation->id.'.');
+            $changes = [];
+            if ($appointment->status === Appointment::STATUS_SCHEDULED && $appointment->starts_at?->isFuture()
+                && DossierStatusCatalog::describe($operation->legacy_status)['key'] === 'pending') {
+                $changes = $this->updateStatus($operation, 'awaiting_visit');
+            }
+            $this->record($locked, $actor, 'appointment_linked', 'RDV #'.$appointment->id.' rattaché à la prestation #'.$operation->id.'.', $changes);
         }, 3);
     }
 
@@ -74,7 +79,13 @@ class DossierPlanning
             $this->checkVersion($locked, $version);
             PostVisitWorkflow::assertPlanningMutable($operation);
             DB::table('appointments')->where('id', $appointment->id)->update(['dossier_operation_id' => null]);
-            $this->record($locked, $actor, 'appointment_unlinked', 'Liaison du RDV #'.$appointment->id.' retirée de la prestation #'.$operation->id.'. Le rendez-vous est conservé.');
+            $changes = [];
+            if (! $appointment->trashed() && $appointment->status === Appointment::STATUS_SCHEDULED && $appointment->starts_at?->isFuture()
+                && DossierStatusCatalog::describe($operation->legacy_status)['key'] === 'awaiting_visit'
+                && ! $operation->appointments()->where('status', Appointment::STATUS_SCHEDULED)->where('starts_at', '>', now())->exists()) {
+                $changes = $this->updateStatus($operation, 'pending');
+            }
+            $this->record($locked, $actor, 'appointment_unlinked', 'Liaison du RDV #'.$appointment->id.' retirée de la prestation #'.$operation->id.'. Le rendez-vous est conservé.', $changes);
         }, 3);
     }
 
@@ -91,9 +102,18 @@ class DossierPlanning
         }
     }
 
-    private function record(Dossier $dossier, User $actor, string $kind, string $body): void
+    private function updateStatus(DossierOperation $operation, string $state): array
+    {
+        $previous = $operation->legacy_status;
+        $operation->forceFill(['legacy_status' => DossierStatusCatalog::STATUSES[$state]['values'][0]])->save();
+
+        return ['operation_id' => $operation->id, 'previous_status' => $previous, 'status' => $operation->legacy_status,
+            'link_only' => true];
+    }
+
+    private function record(Dossier $dossier, User $actor, string $kind, string $body, array $changes = []): void
     {
         $dossier->increment('version');
-        $dossier->activities()->create(['author_id' => $actor->id, 'kind' => $kind, 'body' => $body]);
+        $dossier->activities()->create(['author_id' => $actor->id, 'kind' => $kind, 'body' => $body, 'changed_fields' => $changes ?: null]);
     }
 }

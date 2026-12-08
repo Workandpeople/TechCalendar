@@ -685,6 +685,9 @@
                                                 <option value="pending_only">À placer uniquement</option>
                                                 <option value="problem">Problème RDV</option>
                                                 <option value="cancelled">Dossier annulé</option>
+                                                @foreach (['visited', 'rt_control', 'non_compliant', 'recontrol', 'report'] as $state)
+                                                    <option value="{{ $state }}">{{ \App\Services\Crm\DossierStatusCatalog::STATUSES[$state]['label'] }}</option>
+                                                @endforeach
                                             @endif
                                             <option value="all">Tous les traitements</option>
                                             <option value="placed">RDV placé</option>
@@ -748,13 +751,7 @@
                                         $appointment['row_number'] ?? null,
                                         $appointment['service_label'] ?? null,
                                     ])));
-                                    $lotAppointmentFilterStatus = match (true) {
-                                        $isProblem => 'problem',
-                                        $isCancelled => 'cancelled',
-                                        $isPlaced => 'placed',
-                                        $isContactProcessed => 'contact_processed',
-                                        default => 'pending',
-                                    };
+                                    $lotAppointmentFilterStatus = $appointment['filter_status'];
                                     $lotAppointmentFilterProcessing = $appointment['processing_mode'] ?: match (true) {
                                         $isPlaced => 'physical',
                                         $isContactProcessed => 'contact',
@@ -848,7 +845,7 @@
                                         </div>
                                     @endif
 
-                                    @if ($isProblem || $isCancelled)
+                                    @if ($isProblem || $isCancelled || ! in_array($lotAppointmentFilterStatus, ['pending', 'placed', 'contact_processed'], true))
                                         <div class="gc-booking-request-actions text-xs font-medium text-orange-900">À suivre depuis la fiche CRM.</div>
                                     @elseif ($isPlaced)
                                         <div class="gc-booking-request-actions">
@@ -919,12 +916,15 @@
                 <div id="booking-mymar-source" class="hidden space-y-3" role="tabpanel" aria-labelledby="booking-source-tab-mymar" data-mymar-pending data-url="{{ route('planner.book.mar.index', [], false) }}"
                     data-place-url="{{ route('planner.book.mar.place', [], false) }}" data-problem-url="{{ route('planner.book.mar.problem', [], false) }}"
                     data-reschedule-url="{{ route('planner.book.mar.reschedule', [], false) }}" data-scheduled-url="{{ route('planner.book.mar.scheduled', ['rdv' => '__RDV__'], false) }}"
+                    data-quick-url="{{ route('planner.book.mar.quick', ['dossier' => '__DOSSIER__'], false) }}" data-follow-up-url="{{ route('planner.book.mar.follow-up', ['dossier' => '__DOSSIER__'], false) }}"
+                    data-mail-url="{{ route('planner.book.mar.confirmation-mail', ['rdv' => '__RDV__'], false) }}"
                     data-status-url="{{ route('planner.book.mar.status', ['id' => '__REQUEST__'], false) }}" data-user-id="{{ auth()->id() }}" data-csrf="{{ csrf_token() }}" hidden>
                     <header class="flex items-center justify-between gap-3"><h3 class="text-sm font-semibold" style="color:var(--gc-text);">Demandes MAR à placer <span class="font-normal" style="color:var(--gc-text-soft);">· Après travaux uniquement</span></h3><button class="gc-booking-request-action" type="button" data-mymar-refresh>Actualiser</button></header>
                     <p class="mt-2 text-sm" style="color:var(--gc-text-soft);" data-mymar-readonly-note hidden>Le placement et le signalement d'un problème depuis cet espace ne sont pas encore activés. Continuez à les effectuer dans MYMAR pour le moment.</p>
                     <button type="button" class="gc-btn-secondary" data-mymar-resume style="display:none">Confirmation MAR à vérifier</button>
                     <p class="text-xs" style="color:var(--gc-text-soft);">Les RDV MAR sont gérés dans MYMAR et affichés au planning pour les techniciens du pilote, sans copie du dossier.</p>
                     <p class="text-sm" role="status" aria-live="polite" data-mymar-status>La liste se charge à l’ouverture de cet onglet.</p>
+                    <p class="text-sm" role="status" aria-live="polite" data-mymar-reschedule-feedback hidden></p>
                     <div class="gc-booking-request-list" role="list" data-mymar-list></div>
                     <footer data-mymar-pagination hidden><div class="flex items-center justify-between gap-3"><button type="button" class="gc-btn-secondary" data-mymar-previous>Précédent</button><span class="text-sm" data-mymar-page>Page 1</span><button type="button" class="gc-btn-secondary" data-mymar-next>Suivant</button></div></footer>
                 </div>
@@ -6315,6 +6315,7 @@
             'pending_only',
             'problem',
             'cancelled',
+            'visited', 'rt_control', 'non_compliant', 'recontrol', 'report',
             'placed',
             'contact_processed',
         ]);

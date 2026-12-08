@@ -2,12 +2,14 @@
 
 use App\Models\Appointment;
 use App\Models\Dossier;
+use App\Models\MymarFollowUpNote;
 use App\Models\User;
 use App\Services\Mymar\MymarBookingReaderSettings;
 use App\Services\Mymar\MymarPendingBookings;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -44,6 +46,18 @@ it('reads pending pages only on their dedicated request and stores no native dos
     expect(Dossier::count())->toBe(0)->and(Appointment::count())->toBe(0);
     Http::assertSentCount(1);
     Http::assertSent(fn ($request) => $request->method() === 'GET' && $request->url() === 'http://127.0.0.1:19847/v1/pending-bookings?after=0&limit=25');
+});
+
+it('keeps follow-up notes local encrypted and scoped to the verified MAR dossier', function () {
+    Http::fake(fn ($request) => Http::response(($this->sourcePage)(122, str_contains($request->url(), 'after=122') ? 1 : 0)));
+    $notes = route('planner.book.mar.follow-up', 123);
+    $this->actingAs($this->actor)->postJson($notes, ['body' => 'NRP, rappeler demain'])->assertCreated();
+    $this->getJson($notes)->assertOk()->assertJsonCount(1, 'notes')->assertJsonPath('notes.0.body', 'NRP, rappeler demain');
+    $this->postJson(route('planner.book.mar.follow-up.store', 124), ['body' => 'Ne pas créer'])->assertNotFound();
+    expect(MymarFollowUpNote::count())->toBe(1)->and(Dossier::count())->toBe(0)->and(Appointment::count())->toBe(0)
+        ->and(DB::table('mymar_follow_up_notes')->value('body'))->not->toContain('NRP');
+    Http::assertNotSent(fn ($request) => $request->method() !== 'GET');
+    $this->actingAs(User::factory()->create(['role' => 2, 'admin' => false]))->getJson($notes)->assertForbidden();
 });
 
 it('caches encrypted projections briefly and bounds manual refreshes', function () {

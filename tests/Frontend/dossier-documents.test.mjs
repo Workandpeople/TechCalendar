@@ -144,7 +144,7 @@ function element() {
     };
 }
 
-function previewHarness(fetch = async () => response()) {
+function previewHarness(fetch = async () => response(), loadPdfPreview) {
     const content = element();
     const status = element();
     const title = element();
@@ -171,7 +171,7 @@ function previewHarness(fetch = async () => response()) {
         setTimeout: (callback) => { const id = ++nextTimer; timers.set(id, callback); return id; },
         clearTimeout: (id) => timers.delete(id),
     };
-    initDocumentPreview({ querySelector: () => dialog, querySelectorAll: () => [link] }, browser);
+    initDocumentPreview({ querySelector: () => dialog, querySelectorAll: () => [link] }, browser, loadPdfPreview);
     const click = (extra = {}) => link.handlers.click({ button: 0, preventDefault() { this.defaultPrevented = true; }, ...extra });
     return { content, status, title, download, external, close, owner, dialog, link, browser, calls, timers, click };
 }
@@ -187,6 +187,22 @@ test('only successful inline PDF and raster responses can become preview element
     for (const invalid of [response('application/pdf', 'attachment'), response('application/pdf', ''),
         response('application/pdf', 'inline-bogus'), response('application/pdf', 'inline', { ok: false }),
         response('application/pdf', 'inline', { redirected: true })]) assert.equal(documentPreviewKind(invalid), null);
+});
+
+test('mobile PDF opens the local canvas renderer and closing cancels the document', async () => {
+    let active;
+    const ui = previewHarness(undefined, async () => ({ renderPdfPreview(url, title, content, signal) {
+        active = { url, title, signal };
+        content.replaceChildren({ tagName: 'canvas' });
+    } }));
+    ui.browser.navigator.userAgent = 'Android';
+    await ui.click();
+    assert.equal(active.url, ui.link.href);
+    assert.equal(ui.content.children[0].tagName, 'canvas');
+    assert.equal(ui.status.hidden, true);
+    ui.dialog.close();
+    assert.equal(active.signal.aborted, true);
+    assert.equal(ui.content.children.length, 0);
 });
 
 test('preflights with same-origin HEAD then embeds a PDF without a blocking sandbox or blob copy', async () => {
@@ -284,8 +300,8 @@ test('never embeds attachments, login pages, permission errors or network failur
     }
 });
 
-test('offers fallback instead of embedding on browsers without a native PDF viewer', async () => {
-    const ui = previewHarness();
+test('offers fallback when the local PDF renderer cannot display the document', async () => {
+    const ui = previewHarness(undefined, async () => { throw new Error('renderer unavailable'); });
     ui.browser.navigator.pdfViewerEnabled = false;
     await ui.click();
     assert.equal(ui.content.children.length, 0);

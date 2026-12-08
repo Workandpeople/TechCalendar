@@ -27,13 +27,26 @@ class MymarBookingActions
         $currentId = collect($config['bindings'])->firstWhere('source_technician_id', $source['technician_id'])['cofrac_user_id'] ?? null;
         abort_unless($currentId !== null, 403);
         $service = app(MymarAfterWorksService::class)->resolve();
-        $technicians = User::query()->internal()->where('role', 2)->where('admin', false)
+        return [...$source, 'technician_id' => $currentId, 'technicians' => $this->technicians($config, $service->id), 'service' => 'MAR · Visite après travaux'];
+    }
+
+    public function quickPlacement(User $actor, int $dossierId): array
+    {
+        $config = $this->configuration($actor, true);
+        $source = app(MymarBookingPlanning::class)->resolve($dossierId, fresh: true);
+        return ['dossier_id' => $source['mymar_dossier_id'], 'expected_revision' => $source['expected_revision'], 'address' => $source['address'],
+            'customer' => $source['customer_name'],
+            'duration_minutes' => $source['service']['average_duration_minutes'], 'technicians' => $this->technicians($config, $source['service']['id']),
+            'service' => 'MAR · Visite après travaux'];
+    }
+
+    private function technicians(array $config, int $serviceId): array
+    {
+        return User::query()->internal()->where('role', 2)->where('admin', false)
             ->whereIn('id', array_column($config['bindings'], 'cofrac_user_id'))
-            ->whereHas('services', fn ($query) => $query->whereKey($service->id))
+            ->whereHas('services', fn ($query) => $query->whereKey($serviceId))
             ->orderBy('first_name')->orderBy('last_name')->get(['id', 'first_name', 'last_name'])
             ->map(fn (User $user) => ['id' => $user->id, 'name' => trim($user->first_name.' '.$user->last_name)])->all();
-
-        return [...$source, 'technician_id' => $currentId, 'technicians' => $technicians, 'service' => 'MAR · Visite après travaux'];
     }
 
     public function submit(User $actor, array $data, string $action): array

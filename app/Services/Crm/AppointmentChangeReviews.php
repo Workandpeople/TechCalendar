@@ -88,6 +88,9 @@ final class AppointmentChangeReviews
             return;
         }
         $change = $activity->changed_fields ?? [];
+        if ($activity->kind === 'appointment_linked' && ($change['link_only'] ?? false) === true) {
+            return;
+        }
         $previous = $change['previous_status'] ?? data_get($change, 'before.legacy_status');
         $status = $change['status'] ?? data_get($change, 'after.legacy_status');
         $actor = $activity->author;

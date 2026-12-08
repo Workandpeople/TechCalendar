@@ -1181,6 +1181,23 @@ date/duree dans les deux sens et d'une taille de page 10/25/50/100. Les bornes s
 identiques pour les RDV Cofrac et MAR. La pagination native reste bornee ; les
 RDV MAR proviennent du cache local avec sa periode de couverture affichee.
 
+### Suivi interne et confirmation apres travaux (8 decembre 2026)
+
+Les demandes MAR apres travaux a placer ouvrent une fiche avec coordonnees
+copiables et notes internes (ex. NRP). Ces notes sont chiffrees dans la base
+Cofrac V2 ; elles ne modifient ni le statut MYMAR ni les dossiers clients.
+Le placement rapide reutilise les controles de disponibilite et le recu MYMAR.
+Le replacement d'un RDV existant reste accessible depuis son planning.
+
+Le planning propose un envoi manuel de confirmation depuis un RDV apres travaux
+confirme. Il faut un modele de confirmation actif associe a la prestation MAR,
+l'envoi reel active et le lecteur MAR mis a jour pour renvoyer le seul email
+du beneficiaire du RDV. Le lecteur precedent reste compatible, mais n'autorise
+pas l'envoi sans adresse. Le worker relit le RDV avant SMTP et bloque tout
+envoi si le destinataire, le creneau ou la configuration ont change.
+Les clics repetes pour le meme creneau ne creent pas un second envoi.
+Aucune campagne ni confirmation automatique n'est activee.
+
 ### Factures et devis de travaux : activation separee en lecture seule
 
 Les techniciens disposent d'un acces `Factures et devis` depuis leurs rendez-vous
