@@ -27,13 +27,15 @@ final class LinkedLotBooking
             return null;
         }
         [$origin, $target] = $pair;
-        $additional = $target->appointment === null && ! app(LotBookingQueue::class)->canProcess($target, 'physical');
+        $rebookProblem = (LotDossierStatus::forRow($target)['key'] ?? null) === 'problem';
+        $additional = ! $rebookProblem && $target->appointment === null && ! app(LotBookingQueue::class)->canProcess($target, 'physical');
 
         return [
             'url' => route('planner.book.lots.pair', absolute: false),
             'token' => Crypt::encryptString(json_encode([$actor->id, $anchor->id, $move, $additional, $target->id,
                 $this->proof($origin, $target, $anchor), now()->addMinutes(5)->timestamp], JSON_THROW_ON_ERROR)),
             'move' => $target->appointment !== null,
+            'rebook_problem' => $rebookProblem,
             'additional' => $additional,
             'customer' => $target->customer_name,
             'address' => $this->address($target),
@@ -73,15 +75,20 @@ final class LinkedLotBooking
             $existing = $target->appointment;
             $operation = $existing?->dossierOperation ?? $target->crmOperation ?? app(LotDossiers::class)->prepare($target);
             if ($operation->id === $anchor->dossier_operation_id
-                || ($existing === null && DossierStatusCatalog::describe($operation->legacy_status)['key'] !== 'pending')) {
+                || ($existing === null && ! in_array(DossierStatusCatalog::describe($operation->legacy_status)['key'], ['pending', 'problem'], true))) {
                 throw $this->stale();
             }
             $dossier = $operation->dossier;
 
-            $appointment = app(DossierAppointmentRescheduler::class)->reschedule($actor, $dossier, $operation, [
+            $rescheduler = app(DossierAppointmentRescheduler::class);
+            $duration = $existing?->duration_minutes ?? $anchor->duration_minutes;
+            if ($existing === null && DossierStatusCatalog::describe($operation->legacy_status)['key'] === 'problem') {
+                $duration = $rescheduler->context($actor, $dossier, $operation, includeTechnicians: false)['duration_minutes'];
+            }
+            $appointment = $rescheduler->reschedule($actor, $dossier, $operation, [
                 'version' => $dossier->version, 'appointment_id' => $existing?->id, 'updated_at' => $existing?->updated_at?->toIso8601String(),
                 'technician_id' => $anchor->technician_id, 'starts_at' => AppointmentDateTime::formatStored($anchor->starts_at),
-                'duration_minutes' => $existing?->duration_minutes ?? $anchor->duration_minutes,
+                'duration_minutes' => $duration,
             ], allowAdditionalLotRow: $additional, confirmedLotNeighborId: $anchor->id, confirmedLotRow: $target);
             $dossier->activities()->create([
                 'author_id' => $actor->id, 'kind' => 'appointment_grouped',
@@ -139,11 +146,17 @@ final class LinkedLotBooking
                     return false;
                 }
                 $state = $operation ? DossierStatusCatalog::describe($operation->legacy_status)['key'] : null;
-                if ($row->appointment ? (! $move || $row->appointment->status !== Appointment::STATUS_SCHEDULED
-                    || ! $row->appointment->starts_at?->isFuture() || $state !== 'awaiting_visit'
-                    || in_array($row->appointment->external_source, ['mar', 'mymar'], true)
-                    || ($row->appointment->technician_id === $anchor->technician_id && $row->appointment->starts_at->equalTo($anchor->starts_at)))
-                    : (! LotDossiers::canPrepare($row, $row->lot) || ($operation ? $state !== 'pending' : ! Gate::forUser($actor)->allows('create', Dossier::class)))) {
+                if ($existing = $row->appointment) {
+                    $problemToRebook = $state === 'problem' && $existing->status === Appointment::STATUS_PROBLEM;
+                    $scheduledToMove = $move && $state === 'awaiting_visit' && $existing->status === Appointment::STATUS_SCHEDULED
+                        && $existing->starts_at?->isFuture()
+                        && ($existing->technician_id !== $anchor->technician_id || ! $existing->starts_at->equalTo($anchor->starts_at));
+                    if (! $existing->dossierOperation || in_array($existing->external_source, ['mar', 'mymar'], true)
+                        || (! $problemToRebook && ! $scheduledToMove)) {
+                        return false;
+                    }
+                } elseif (! LotDossiers::canPrepare($row, $row->lot)
+                    || ($operation ? ! in_array($state, ['pending', 'problem'], true) : ! Gate::forUser($actor)->allows('create', Dossier::class))) {
                     return false;
                 }
                 $serviceId = $operation?->service_id ?? $row->service_id ?? $row->lot->service_id;
@@ -286,8 +299,12 @@ final class LinkedLotBooking
             $appointment->only(['id', 'status', 'technician_id', 'starts_at', 'ends_at', 'updated_at', 'address']),
             $appointment->external_payload['location_precision'] ?? null,
         ] : null;
-        $row = fn (LotAppointment $row) => [$row->id, $row->row_number, $row->updated_at, $this->address($row), $this->name($row),
-            $row->crmOperation?->dossier?->version, $row->crmOperation?->legacy_status, LotImportLocation::planningMetadata($row)['location_precision']];
+        $row = function (LotAppointment $row): array {
+            $operation = $row->appointment?->dossierOperation ?? $row->crmOperation;
+
+            return [$row->id, $row->row_number, $row->updated_at, $this->address($row), $this->name($row), $operation?->id,
+                $operation?->dossier?->version, $operation?->legacy_status, LotImportLocation::planningMetadata($row)['location_precision']];
+        };
 
         return hash('sha256', json_encode([$row($origin), $row($target), $slot($anchor), $slot($target->appointment)], JSON_THROW_ON_ERROR));
     }

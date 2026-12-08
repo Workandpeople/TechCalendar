@@ -58,3 +58,14 @@ test('confirms the second appointment once and indicates that it is being moved 
     assert.deepEqual(ui.calls, [['https://crm.test/planner/book/lots/pair', 'POST', { token: 'fixture-token' }, 'csrf-fixture']]);
     assert.deepEqual(ui.events, ['techcalendar:booking-pending-changed']);
 });
+
+test('offers to replan a problem appointment without calling its old slot current', async () => {
+    const ui = harness();
+    const result = offerLinkedLotBooking({ ...offer, move: true, rebook_problem: true, previous_start: offer.start }, ui.root, ui.browser);
+    assert.equal(ui.dialog().children[0].children[0].textContent, 'Replanifier aussi le dossier voisin ?');
+    assert.ok(ui.dialog().children[1].children.some(element => element.textContent?.startsWith('Ancien créneau')));
+    assert.equal(ui.buttons()[1].textContent, 'Replanifier le second RDV');
+    ui.buttons()[0].emit('click');
+    assert.equal(await result, null);
+    assert.deepEqual(ui.calls, []);
+});

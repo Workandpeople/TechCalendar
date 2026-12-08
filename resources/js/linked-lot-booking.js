@@ -11,7 +11,8 @@ export async function offerLinkedLotBooking(offer, root = document, browser = wi
     const dialog = element('dialog', '', 'gc-dossier-dialog');
     if (typeof dialog.showModal !== 'function') return null;
     const heading = element('header', '');
-    const title = element('h2', offer.move ? 'Replacer aussi le dossier voisin ?' : 'Placer aussi le dossier voisin ?');
+    const title = element('h2', offer.rebook_problem ? 'Replanifier aussi le dossier voisin ?'
+        : offer.move ? 'Replacer aussi le dossier voisin ?' : 'Placer aussi le dossier voisin ?');
     title.id = 'linked-lot-booking-title'; heading.append(title);
     dialog.setAttribute('aria-labelledby', title.id);
     const body = element('div', '', 'gc-dossier-dialog-body space-y-3');
@@ -19,12 +20,13 @@ export async function offerLinkedLotBooking(offer, root = document, browser = wi
         element('p', offer.address),
         element('p', [formatAppointmentDateTime(offer.start, { dateStyle: 'short', timeStyle: 'short' }), offer.technician].filter(Boolean).join(' · ')),
         element('p', 'Le premier RDV est déjà enregistré. Le second ne sera modifié que si tu confirmes.', 'text-sm text-slate-600'));
-    if (offer.previous_start) body.append(element('p', `Créneau actuel du dossier voisin : ${formatAppointmentDateTime(offer.previous_start, { dateStyle: 'short', timeStyle: 'short' })}${offer.previous_technician ? ` · ${offer.previous_technician}` : ''}`, 'text-sm text-slate-600'));
+    if (offer.previous_start) body.append(element('p', `${offer.rebook_problem ? 'Ancien créneau' : 'Créneau actuel'} du dossier voisin : ${formatAppointmentDateTime(offer.previous_start, { dateStyle: 'short', timeStyle: 'short' })}${offer.previous_technician ? ` · ${offer.previous_technician}` : ''}`, 'text-sm text-slate-600'));
     if (offer.location_warning) body.append(element('p', offer.location_warning, 'text-sm font-semibold text-amber-900'));
     if (offer.additional) body.append(element('p', 'L’objectif du lot est atteint. Confirmer ajoute une visite supplémentaire.', 'text-sm font-semibold text-amber-900'));
     const footer = element('footer', '', 'gc-dialog-actions');
     const no = element('button', 'Non, garder uniquement le premier', 'gc-btn-secondary'); no.type = 'button'; no.autofocus = true;
-    const yes = element('button', offer.move ? 'Replacer le second RDV' : 'Placer le second RDV', 'gc-btn-primary'); yes.type = 'button';
+    const yes = element('button', offer.rebook_problem ? 'Replanifier le second RDV'
+        : offer.move ? 'Replacer le second RDV' : 'Placer le second RDV', 'gc-btn-primary'); yes.type = 'button';
     const feedback = element('p', '', 'text-sm text-rose-700'); feedback.setAttribute('role', 'status');
     footer.append(no, yes); body.append(feedback, footer); dialog.append(heading, body); root.body.append(dialog);
     const result = await new Promise(resolve => {

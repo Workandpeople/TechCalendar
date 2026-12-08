@@ -8,6 +8,7 @@ use App\Models\Service;
 use App\Models\User;
 use App\Services\Crm\DossierMapPreview;
 use App\Services\Crm\DossierLocation;
+use App\Services\Crm\DossierWorkflow;
 use App\Services\Crm\LotDossiers;
 use App\Services\LotImportLocation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -186,6 +187,77 @@ it('offers to place an unbooked neighbor when replacing its paired appointment',
     ($this->confirmPair)($next['token'])->assertOk();
     expect($this->second->fresh()->appointment->starts_at->equalTo($first->fresh()->starts_at))->toBeTrue();
 })->with(['quick replacement' => [false], 'calendar replacement' => [true]]);
+
+it('offers a neighboring problem appointment even after its old slot was withdrawn or passed', function (bool $withdrawn, bool $viaCalendar) {
+    $initial = ($this->place)()->assertCreated()->json('linked_lot_offer.token');
+    ($this->confirmPair)($initial)->assertOk();
+    $first = $this->first->fresh()->appointment;
+    $second = $this->second->fresh()->appointment;
+    $second->update(['duration_minutes' => 40, 'ends_at' => $second->starts_at->copy()->addMinutes(40)]);
+    if (! $withdrawn) {
+        $this->travelTo($first->starts_at->copy()->addHours(2));
+    }
+
+    foreach ([$first, $second] as $previous) {
+        $operation = $previous->dossierOperation;
+        if ($withdrawn) {
+            $this->patch(route('v2.dossiers.operations.status', [$operation->dossier, $operation]), [
+                'version' => $operation->dossier->version, 'status' => 'problem',
+            ])->assertRedirect();
+        } else {
+            app(DossierWorkflow::class)->reportProblem($this->actor, $operation->dossier, $operation, [
+                'version' => $operation->dossier->version, 'appointment_id' => $previous->id, 'comment' => 'Absent (test).',
+            ]);
+        }
+    }
+
+    $operation = $first->dossierOperation->fresh();
+    $startsAt = '2026-12-08T11:00:00+01:00';
+    $slot = [...$this->slot, 'starts_at' => $startsAt];
+    if ($viaCalendar) {
+        $request = ['crm_appointment_id' => 'rebook-'.$operation->id];
+        $context = $this->postJson(route('planner.book.analyze'), $request)->assertOk()->json('crm_appointment.reschedule_context');
+        $response = $this->postJson(route('planner.book.appointments.store'), $slot + $request + ['reschedule_context' => $context]);
+    } else {
+        $old = $first->fresh();
+        $response = $this->patchJson(route('v2.dossiers.appointments.reschedule', [$operation->dossier, $operation]), $slot + [
+            'appointment_id' => $withdrawn ? null : $old->id,
+            'version' => $operation->dossier->version, 'updated_at' => $withdrawn ? null : $old->updated_at->toIso8601String(),
+        ]);
+    }
+
+    $offer = $response->assertSuccessful()->assertJsonPath('linked_lot_offer.rebook_problem', true)
+        ->assertJsonPath('linked_lot_offer.additional', false)->assertJsonPath('linked_lot_offer.move', ! $withdrawn)->json('linked_lot_offer');
+    expect(Appointment::onPlanning()->count())->toBe(1)
+        ->and($this->second->fresh()->appointment_id)->toBe($withdrawn ? null : $second->id);
+    ($this->confirmPair)($offer['token'])->assertOk();
+    ($this->confirmPair)($offer['token'])->assertUnprocessable();
+
+    $anchor = $this->first->fresh()->appointment;
+    $neighbor = $this->second->fresh()->appointment;
+    expect($neighbor->starts_at->equalTo($anchor->starts_at))->toBeTrue()
+        ->and($neighbor->technician_id)->toBe($anchor->technician_id)
+        ->and($neighbor->duration_minutes)->toBe(40)
+        ->and($neighbor->dossierOperation->legacy_status)->toBe('RDV ATTENTE VISITE')
+        ->and(Appointment::onPlanning()->count())->toBe(2)
+        ->and(Appointment::withTrashed()->count())->toBe($withdrawn ? 4 : 2);
+})->with([
+    'quick replacement after withdrawal' => [true, false],
+    'calendar replacement after withdrawal' => [true, true],
+    'quick replacement of a past problem' => [false, false],
+    'calendar replacement of a past problem' => [false, true],
+]);
+
+it('does not replan a neighboring problem if its status changes after the offer', function () {
+    $neighbor = app(LotDossiers::class)->prepare($this->second);
+    $neighbor->forceFill(['legacy_status' => 'PROBLÈME RENDEZ-VOUS'])->save();
+    $token = ($this->place)()->assertCreated()->assertJsonPath('linked_lot_offer.rebook_problem', true)
+        ->json('linked_lot_offer.token');
+    $neighbor->forceFill(['legacy_status' => 'RAPPORT GENIUS'])->save();
+
+    ($this->confirmPair)($token)->assertUnprocessable();
+    expect(Appointment::count())->toBe(1)->and($this->second->fresh()->appointment_id)->toBeNull();
+});
 
 it('does not group two rows that share only a town or an approximate position', function (string $firstAddress, string $secondAddress) {
     $this->first->address = $firstAddress;

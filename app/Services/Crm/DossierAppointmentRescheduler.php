@@ -132,6 +132,9 @@ final class DossierAppointmentRescheduler
                 $conflicts[] = ['field' => 'technician_id', 'type' => 'qualification', 'message' => 'Ce technicien ne couvre pas cette prestation.'];
             }
             $rows = $this->lotRows($operation, $appointment);
+            if ($confirmedLotRow !== null && ($rows->count() !== 1 || ! $rows->first()->is($confirmedLotRow))) {
+                throw ValidationException::withMessages(['pair' => 'Le rattachement du dossier voisin a changé. Aucun second RDV modifié.']);
+            }
             if (! $allowAdditionalLotRow && $appointment === null && $rows->isNotEmpty()
                 && ! $operation->appointments()->withTrashed()->exists()
                 && DossierStatusCatalog::describe($operation->legacy_status)['key'] === 'pending'
