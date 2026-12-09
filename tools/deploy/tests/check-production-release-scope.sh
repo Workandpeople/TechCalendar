@@ -34,7 +34,14 @@ tools/deploy/update-production-release.sh
 FILES
 bash "$HERE/update-production-release.sh" --check-scope "$WORK/allowed"
 identifier='[0-9]{4}_[0-9]{2}_[0-9]{2}_[0-9]{6}_[a-z0-9_]+'
-sed -n '/^for migration in /,/; do$/p' "$HERE/update-production-release.sh" | grep -Eo "$identifier" | sort > "$WORK/migrations"
+sed -n '/^for migration in /,/; do$/p' "$HERE/update-production-release.sh" |
+    sed '1s/^for migration in //; $s/; do$//; s/\\$//' | tr '[:blank:]' '\n' |
+    sed '/^$/d' > "$WORK/migration-tokens"
+if grep -Ev "^$identifier$" "$WORK/migration-tokens"; then
+    echo 'FAIL : argument inattendu dans la boucle des migrations.' >&2
+    exit 1
+fi
+sort "$WORK/migration-tokens" > "$WORK/migrations"
 sed -n '/^    \$allowed = /,/];$/p' "$HERE/update-production-release.php" | grep -Eo "$identifier" | sort > "$WORK/database-guard"
 sed -n '/array_diff(\$pending,/p' "$HERE/templates/production-release-launcher.sh.in" | grep -Eo "$identifier" | sort > "$WORK/launcher-guard"
 cmp "$WORK/migrations" "$WORK/database-guard"

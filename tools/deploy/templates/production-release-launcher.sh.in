@@ -13,6 +13,7 @@ PACKAGE=@PACKAGE@
 REV=@REVISION@
 RECOVERY_REV=''
 RECOVERY_DIR=''
+RECOVERY_STAGE=''
 
 stop() { printf 'STOP : %s\n' "$1" >&2; exit 1; }
 [ "${EUID:-$(id -u)}" = 0 ] && [ "$(hostname -s)" = ns365601 ] && [ "$#" = 0 ] \
@@ -43,13 +44,38 @@ if [ -n "$RECOVERY_REV" ]; then
     [ "$CURRENT" = "$RECOVERY_REV" ] && [ "$CURRENT" != "$BASE" ] && [ "$CURRENT" != "$REV" ] \
         || stop 'revision interrompue differente : ne pas utiliser ce paquet de reprise.'
     [ -d "$FAILED" ] && [ ! -L "$FAILED" ] && [ "$(stat -c %u:%a "$FAILED")" = 0:700 ] \
-        && [ -f "$FAILED/preflight.json" ] && [ ! -L "$FAILED/preflight.json" ] && [ ! -s "$FAILED/preflight.json" ] \
+        && [ -f "$FAILED/preflight.json" ] && [ ! -L "$FAILED/preflight.json" ] \
         && [ ! -L "$FAILED/prepared.before.json" ] \
         && cmp -s "$FAILED/prepared.before.json" "$STATE/RUNTIME-PREPARED.json" \
-        || stop 'etat du precontrole interrompu non confirme.'
-    for path in database-before.sql.gz php-fpm.before.conf build.before migrations.log caches.log; do
-        [ ! -e "$FAILED/$path" ] && [ ! -L "$FAILED/$path" ] || stop 'le lancement precedent a depasse le precontrole.'
-    done
+        || stop 'etat de la mise a jour interrompue non confirme.'
+    case "$RECOVERY_STAGE" in
+        ''|preflight)
+            [ ! -s "$FAILED/preflight.json" ] || stop 'le lancement precedent a depasse le precontrole.'
+            for path in database-before.sql.gz php-fpm.before.conf build.before migrations.log caches.log; do
+                [ ! -e "$FAILED/$path" ] && [ ! -L "$FAILED/$path" ] || stop 'le lancement precedent a depasse le precontrole.'
+            done
+            ;;
+        migration-path)
+            for path in BACKUP-SHA256SUMS database-before.sql.gz code-before.tar.gz assets-before.tar.gz php-fpm.before.conf migrations.log; do
+                [ -f "$FAILED/$path" ] && [ ! -L "$FAILED/$path" ] && [ -s "$FAILED/$path" ] \
+                    && [ "$(stat -c %u:%a "$FAILED/$path")" = 0:600 ] || stop 'sauvegarde ou journal de migration manquant.'
+            done
+            [ -f "$FAILED/env.before" ] && [ ! -L "$FAILED/env.before" ] \
+                && [ "$(stat -c %u:%a "$FAILED/env.before")" = 0:640 ] || stop 'copie privee de la configuration manquante.'
+            [ -d "$FAILED/build.before" ] && [ ! -L "$FAILED/build.before" ] \
+                && [ ! -e "$FAILED/caches.log" ] && [ ! -L "$FAILED/caches.log" ] \
+                && grep -Fq 'File does not exist at path /var/www/cofrac2/database/migrations/+.php.' "$FAILED/migrations.log" \
+                && cmp -s "$FAILED/env.before" "$APP/.env" \
+                && php8.4 -r '
+                    $p=json_decode(file_get_contents($argv[1]),true,32,JSON_THROW_ON_ERROR);
+                    exit(($p["from_revision"]??null)===$argv[2] && ($p["revision"]??null)===$argv[3]
+                        && ($p["pending_migrations"]??null)===["2026_12_09_130000_add_portal_lot_follow_up"] ? 0 : 1);
+                ' "$FAILED/preflight.json" "$BASE" "$CURRENT" \
+                || stop 'echec attendu sur le chemin de migration non confirme.'
+            (cd "$FAILED" && sha256sum --strict -c BACKUP-SHA256SUMS >/dev/null) || stop 'sauvegarde precedente non verifiee.'
+            ;;
+        *) stop 'etape de reprise non prise en charge.' ;;
+    esac
     [ ! -e "$STATE/INTERNAL-SITE-OPEN.json" ] && [ ! -L "$STATE/INTERNAL-SITE-OPEN.json" ] \
         && [ ! -e /etc/apache2/conf-enabled/cofrac2-runtime-modules.conf ] \
         && [ ! -L /etc/apache2/conf-enabled/cofrac2-runtime-modules.conf ] && [ ! -L "$SITE" ] \
@@ -151,6 +177,12 @@ php8.4 -r '
         exit(1);
     }
 ' "$CHECK/package.json"
+if [ "$RECOVERY_STAGE" = migration-path ]; then
+    php8.4 -r '
+        $p=json_decode(file_get_contents($argv[1]),true,32,JSON_THROW_ON_ERROR);
+        exit(($p["pending_migrations"]??null)===["2026_12_09_130000_add_portal_lot_follow_up"] ? 0 : 1);
+    ' "$CHECK/package.json" || stop 'suite des migrations differente de la reprise approuvee.'
+fi
 php8.4 -r 'if (PHP_VERSION_ID < 80401 || !class_exists(\Dom\HTMLDocument::class)) exit(1);' \
     || stop 'PHP 8.4.1+ avec le parseur HTML5 DOM requis pour les commentaires.'
 git_app show "$REV:tools/deploy/production-runtime.php" > "$CHECK/runtime-check.php"
