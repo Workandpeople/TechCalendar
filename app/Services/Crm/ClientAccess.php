@@ -7,6 +7,7 @@ use App\Models\DossierActivity;
 use App\Models\DossierOperation;
 use App\Models\ExternalDelegataire;
 use App\Models\Lot;
+use App\Models\LotAppointment;
 use App\Models\Service;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -164,6 +165,10 @@ class ClientAccess
             return $rows->whereRaw('1 = 0');
         }
         $visible = $this->categories->restrict(Dossier::query(), $allowed)->select('dossiers.id');
+        $rows->where(fn (Builder $query) => $query->whereNull('lot_appointments.source')
+            ->orWhere('lot_appointments.source', '!=', LotAppointment::SOURCE_CRM_LINK)
+            ->orWhereHas('crmOperation.dossier', fn (Builder $dossier) => $dossier->whereNull('dossiers.deleted_at')
+                ->where('dossiers.delegataire_id', $user->external_client_id)));
         $forbiddenOperations = DossierOperation::query()->whereNotIn('dossier_id', $visible)->select('id');
         // Query the appointment table directly to include cancelled/soft-deleted appointments.
         $forbiddenAppointments = DB::table('appointments')
@@ -172,8 +177,11 @@ class ClientAccess
             ->orWhereNotIn('lot_appointments.dossier_operation_id', $forbiddenOperations));
         $rows->where(fn ($query) => $query->whereNull('appointment_id')->orWhereNotIn('appointment_id', $forbiddenAppointments));
         if (! in_array('unknown', $allowed, true)) {
-            $rows->whereIn('appointment_id', DB::table('appointments')
-                ->whereIn('dossier_operation_id', DossierOperation::query()->whereIn('dossier_id', $visible)->select('id'))->select('id'));
+            $visibleOperations = DossierOperation::query()->whereIn('dossier_id', $visible)->select('id');
+            $rows->where(fn (Builder $query) => $query->whereIn('appointment_id', DB::table('appointments')
+                ->whereIn('dossier_operation_id', $visibleOperations)->select('id'))
+                ->orWhere(fn (Builder $linked) => $linked->where('lot_appointments.source', LotAppointment::SOURCE_CRM_LINK)
+                    ->whereIn('lot_appointments.dossier_operation_id', $visibleOperations)));
         }
 
         return $rows;

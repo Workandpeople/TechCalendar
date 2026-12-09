@@ -16,6 +16,7 @@
                 </button>
             </div>
         </x-workspace-heading>
+        @if (session('status'))<p role="status" class="gc-alert">{{ session('status') }}</p>@endif
         <div class="flex flex-wrap items-center gap-3 text-sm">
             <span class="rounded-full px-3 py-1 text-xs font-semibold" style="background:{{ $lot['status_background'] }};color:{{ $lot['status_color'] }};">{{ $lot['status_label'] }}</span>
             @if ($lot['imported_at'])<span class="text-slate-500">Importé le {{ $lot['imported_at']->format('d/m/Y H:i') }}</span>@endif
@@ -939,7 +940,7 @@
                             </div>
                             <div>
                                 <label class="gc-label" for="lot_physical_global_plus_installer">Installateur Global+</label>
-                                <select id="lot_physical_global_plus_installer" class="gc-input">
+                                <select id="lot_physical_global_plus_installer" class="gc-input" data-global-plus-installer-select>
                                     <option value="">Chargement...</option>
                                 </select>
                                 <p id="lot-physical-global-plus-installer-hint" class="mt-1 text-xs" style="color:var(--gc-text-soft);">Si l’installateur n’est pas dans la liste, la saisie manuelle ci-dessous sera envoyée.</p>
@@ -947,29 +948,30 @@
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <label>
                                     <span class="gc-label">Installateur manuel</span>
-                                    <input id="lot_physical_global_plus_installer_name" type="text" class="gc-input" />
+                                    <input id="lot_physical_global_plus_installer_name" type="text" class="gc-input" data-global-plus-installer-field="name" />
                                 </label>
                                 <label>
                                     <span class="gc-label">SIREN</span>
-                                    <input id="lot_physical_global_plus_installer_siren" type="text" class="gc-input" maxlength="20" />
+                                    <input id="lot_physical_global_plus_installer_siren" type="text" class="gc-input" maxlength="20" inputmode="numeric" data-global-plus-installer-field="siren" />
                                 </label>
                                 <label>
                                     <span class="gc-label">Adresse installateur</span>
-                                    <input id="lot_physical_global_plus_installer_address" type="text" class="gc-input" />
+                                    <input id="lot_physical_global_plus_installer_address" type="text" class="gc-input" data-global-plus-installer-field="address" />
                                 </label>
                                 <label>
                                     <span class="gc-label">CP installateur</span>
-                                    <input id="lot_physical_global_plus_installer_postal_code" type="text" class="gc-input" maxlength="20" />
+                                    <input id="lot_physical_global_plus_installer_postal_code" type="text" class="gc-input" maxlength="20" data-global-plus-installer-field="postal_code" />
                                 </label>
                                 <label>
                                     <span class="gc-label">Ville installateur</span>
-                                    <input id="lot_physical_global_plus_installer_city" type="text" class="gc-input" />
+                                    <input id="lot_physical_global_plus_installer_city" type="text" class="gc-input" data-global-plus-installer-field="city" />
                                 </label>
                                 <label>
                                     <span class="gc-label">Téléphone installateur</span>
-                                    <input id="lot_physical_global_plus_installer_phone" type="text" class="gc-input" />
+                                    <input id="lot_physical_global_plus_installer_phone" type="text" class="gc-input" data-global-plus-installer-field="phone" />
                                 </label>
                             </div>
+                            <x-global-plus-installer-lookup />
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <label>
                                     <span class="gc-label">Titre Global+</span>
@@ -2633,6 +2635,7 @@
                 physicalGlobalPlusSendDocuments.checked = true;
                 physicalGlobalPlusSendDocuments.disabled = Boolean(appointment.global_plus_demand_id);
             }
+            physicalGlobalPlusForm.dispatchEvent(new Event('global-plus:installer-reset'));
         }
 
         function selectedGlobalPlusInstaller() {

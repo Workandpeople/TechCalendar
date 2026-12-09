@@ -63,6 +63,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class LotAppointment extends Model
 {
+    public const SOURCE_CRM_LINK = 'crm_link';
+
     public const STATUS_PENDING = 'pending';
 
     public const STATUS_NEEDS_REVIEW = 'needs_review';

@@ -26,7 +26,7 @@ beforeEach(function () {
     $this->client = User::factory()->create(['role' => User::ROLE_EXTERNAL, 'admin' => false, 'external_client_id' => $organisation->id,
         'portal_enabled' => true, 'portal_permissions' => ClientAccess::defaults('client')]);
     $service = Service::create(['name' => 'Test adresse', 'type' => 'COFRAC', 'average_duration_minutes' => 40]);
-    $this->payload = ['company_name' => 'Test', 'address' => '8 rue Test', 'postal_code' => '75001', 'city' => 'Paris',
+    $this->payload = ['company_name' => 'Test', 'phone' => '0600000000', 'address' => '8 rue Test', 'postal_code' => '75001', 'city' => 'Paris',
         'service_ids' => [$service->id], 'submission_id' => (string) Str::uuid(), 'address_precision' => 'address', 'mapbox_id' => 'address.selected'];
     $this->feature = ['id' => 'address.selected', 'place_type' => ['address'], 'relevance' => 1,
         'address' => '8', 'text' => 'rue Test', 'place_name' => '8 rue Test, 75001 Paris, France', 'center' => [2.35, 48.85],

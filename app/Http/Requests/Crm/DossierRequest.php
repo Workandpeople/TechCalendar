@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Crm;
 
 use App\Models\Dossier;
+use App\Services\Crm\DossierInternalReference;
 use App\Services\MapboxAddressGeocoder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -32,6 +33,8 @@ class DossierRequest extends FormRequest
             'email' => ['nullable', 'email:rfc', 'max:190'],
             'phone' => ['nullable', 'string', 'max:500'],
             'site_name' => ['nullable', 'string', 'max:190'],
+            'legacy_reference' => ['sometimes', 'nullable', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/',
+                'not_regex:'.DossierInternalReference::GENERATED_PATTERN],
             'legacy_lot_name' => ['sometimes', 'nullable', 'string', 'max:256', 'not_regex:/[\x00-\x1F\x7F]/'],
             'address' => [$dossier ? 'required_unless:address_precision,city' : 'required', 'nullable', 'string', 'max:500', 'not_regex:/[;\x00-\x1F\x7F]/'],
             'postal_code' => ['required_if:address_precision,city', 'nullable', 'string', 'max:10'],
@@ -68,6 +71,7 @@ class DossierRequest extends FormRequest
     {
         return [
             'reference' => 'référence', 'company_name' => 'raison sociale',
+            'legacy_reference' => 'référence interne du tableau Excel',
             'last_name' => 'nom du bénéficiaire', 'address' => 'adresse du lieu d’inspection',
             'city' => 'ville', 'postal_code' => 'code postal', 'mapbox_id' => 'adresse sélectionnée', 'installer_siren' => 'SIREN', 'service_ids' => 'fiche technique', 'service_ids.*' => 'fiche technique',
             'version' => 'version du dossier',
@@ -81,6 +85,7 @@ class DossierRequest extends FormRequest
             'service_ids.size' => 'Sélectionnez une seule fiche technique par dossier.',
             'mapbox_id.required' => 'Choisissez une adresse dans les suggestions ou cliquez sur « Adresse non trouvée » et renseignez le code postal et la ville.',
             'postal_code.regex' => 'Le code postal doit contenir exactement 5 chiffres.',
+            'legacy_reference.not_regex' => 'Recopiez la référence du tableau Excel, sans utiliser un identifiant généré par le CRM.',
         ];
     }
 }

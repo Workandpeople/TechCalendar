@@ -29,7 +29,7 @@ beforeEach(function () {
     $this->service = Service::create(['name' => 'Test', 'type' => 'COFRAC', 'average_duration_minutes' => 45]);
     $this->commune = ['code' => '01212', 'nom' => 'Lescheroux', 'codesPostaux' => ['01560'],
         'centre' => ['type' => 'Point', 'coordinates' => [5.15, 46.4]], 'departement' => ['nom' => 'Ain']];
-    $this->payload = ['company_name' => 'Bénéficiaire', 'address' => 'Lieu-dit introuvable', 'postal_code' => '01560', 'city' => 'Lescheroux',
+    $this->payload = ['company_name' => 'Bénéficiaire', 'phone' => '0600000000', 'address' => 'Lieu-dit introuvable', 'postal_code' => '01560', 'city' => 'Lescheroux',
         'address_precision' => 'city', 'mapbox_id' => 'commune.01212_01560', 'service_ids' => [$this->service->id], 'submission_id' => (string) Str::uuid()];
 });
 

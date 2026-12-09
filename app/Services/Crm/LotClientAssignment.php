@@ -4,8 +4,10 @@ namespace App\Services\Crm;
 
 use App\Models\Dossier;
 use App\Models\Lot;
+use App\Models\LotAppointment;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class LotClientAssignment
 {
@@ -18,7 +20,16 @@ class LotClientAssignment
             $previous = $locked->delegataire_id;
             $previousName = $locked->name;
             $previousKind = $locked->client?->kind;
-            $locked->fill($attributes)->save();
+            $locked->fill($attributes);
+            $linked = $locked->appointments()->where('source', LotAppointment::SOURCE_CRM_LINK);
+            if ($locked->isDirty(['delegataire_id', 'service_id']) && (clone $linked)->exists()) {
+                throw ValidationException::withMessages(['lot' => 'Le délégataire et la prestation ne peuvent pas changer tant que des dossiers CRM sont rattachés au lot.']);
+            }
+            if ($locked->isDirty('type') && (($locked->isContactOnly() && (clone $linked)->where('processing_mode', LotAppointment::PROCESSING_MODE_PHYSICAL)->exists())
+                || ($locked->isPhysicalOnly() && (clone $linked)->where('processing_mode', LotAppointment::PROCESSING_MODE_CONTACT)->exists()))) {
+                throw ValidationException::withMessages(['type' => 'Le nouveau type de lot ne couvre pas le mode de traitement de certains dossiers rattachés.']);
+            }
+            $locked->save();
             app(LotClientTracking::class)->save($locked, $tracking);
             $locked->unsetRelation('client');
             if (config('crm.v2_enabled') && $previousName !== $locked->name) {
@@ -26,6 +37,8 @@ class LotClientAssignment
                     ->whereHas('operations.lotAppointments', fn ($rows) => $rows->where('lot_id', $locked->id))
                     ->orWhereHas('appointments.lotAppointments', fn ($rows) => $rows->where('lot_id', $locked->id))
                     ->orWhere(fn ($owned) => $owned->where('source', 'lot')->whereIn('source_reference', $locked->appointments()->select('id'))))
+                    ->whereDoesntHave('operations.lotAppointments', fn ($rows) => $rows
+                        ->where('lot_id', $locked->id)->where('source', LotAppointment::SOURCE_CRM_LINK))
                     ->orderBy('id')->lockForUpdate()->chunkById(100, function ($dossiers) use ($locked, $actor): void {
                         foreach ($dossiers as $dossier) {
                             $dossier->update(['legacy_lot_name' => $locked->name]);

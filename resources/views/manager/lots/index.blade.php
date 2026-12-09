@@ -1,6 +1,9 @@
 <x-layouts.app>
     <div class="space-y-6" data-ajax-list="lots">
-        <x-workspace-heading title="Les lots" eyebrow="Campagnes de contrôle" description="Importez vos dossiers, suivez les objectifs et retrouvez les résultats. Ouvrez un lot pour accéder à son détail.">
+        <x-workspace-heading title="Les lots" eyebrow="Campagnes de contrôle" description="Importez un fichier ou rassemblez des dossiers CRM existants. Ouvrez un lot pour suivre ses objectifs et ses résultats.">
+            @if (config('crm.v2_enabled'))
+                <a href="{{ route('manager.lots.from-dossiers') }}" class="gc-btn-secondary justify-center"><x-nav-icon name="plus" /> Créer depuis des dossiers</a>
+            @endif
             <button id="lot-import-form-open" type="button" class="gc-btn-primary justify-center">
                 <x-nav-icon name="upload" /> Importer un lot
             </button>
@@ -1041,18 +1044,18 @@
             lotActionDelegataire.value = clientValue;
             updateLotActionSamplingState();
 
-            const placedCount = Number(lot.placed_count || 0);
-            const contactProcessedCount = Number(lot.contact_processed_count || 0);
-            const tracedCount = placedCount + contactProcessedCount;
+            const linkedCount = Number(lot.linked_dossiers_count || 0);
             const appointmentsCount = Number(lot.appointments_count || 0);
-            lotActionDeleteSubmit.disabled = tracedCount > 0 && !canForceDeleteStartedLots;
-            lotActionDeleteNote.textContent = tracedCount > 0
-                ? (canForceDeleteStartedLots
-                    ? `${placedCount} RDV placé(s) et ${contactProcessedCount} contact(s) traité(s) sur ${appointmentsCount}. Suppression locale autorisée pour admin, sans modification Cofrac.`
-                    : `${placedCount} RDV placé(s) et ${contactProcessedCount} contact(s) traité(s) sur ${appointmentsCount}. Suppression bloquée pour conserver la traçabilité.`)
-                : `${appointmentsCount} RDV non placé(s) seront supprimés avec ce lot.`;
-            if (@json(config('crm.v2_enabled')) && !lotActionDeleteSubmit.disabled) {
-                lotActionDeleteNote.textContent += ' Les dossiers CRM liés seront également retirés des listes actives.';
+            const ownedCount = appointmentsCount - linkedCount;
+            lotActionDeleteSubmit.disabled = lot.has_processed_owned_rows && !canForceDeleteStartedLots;
+            lotActionDeleteNote.textContent = lotActionDeleteSubmit.disabled
+                ? 'Des lignes issues de l’import sont déjà traitées. Seul un administrateur peut supprimer ce lot.'
+                : ownedCount > 0 ? `${ownedCount} ligne(s) issue(s) de l’import seront supprimées avec ce lot.` : '';
+            if (@json(config('crm.v2_enabled')) && !lotActionDeleteSubmit.disabled && ownedCount > 0) {
+                lotActionDeleteNote.textContent += ' Les dossiers issus de ces lignes seront retirés des listes actives.';
+            }
+            if (linkedCount > 0) {
+                lotActionDeleteNote.textContent += ` ${linkedCount} dossier(s) CRM rattaché(s) seront conservés avec leurs RDV et rapports.`;
             }
 
             lotActionModal?.classList.remove('hidden');

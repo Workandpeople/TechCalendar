@@ -2,6 +2,26 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { applyInstallerSuggestion, normalizeInstallerSiren } from '../../resources/js/global-plus-installer-lookup.js';
+
+test('normalizes only nine digit SIRENs, including spaced input', () => {
+    assert.equal(normalizeInstallerSiren('123 456 789'), '123456789');
+    assert.equal(normalizeInstallerSiren('12345678900012'), '');
+    assert.equal(normalizeInstallerSiren('SIREN123456789'), '');
+});
+
+test('public lookup fills missing coordinates without replacing manual data or injecting a phone', () => {
+    const fields = { address: { value: '' }, city: { value: '' }, phone: { value: '01 23 45 67 89' } };
+    const saved = new Map();
+    applyInstallerSuggestion(fields, { address: '12 rue Test', city: 'Paris', phone: null }, saved);
+    assert.equal(fields.address.value, '12 rue Test');
+    assert.equal(fields.city.value, 'Paris');
+    assert.equal(fields.phone.value, '01 23 45 67 89');
+    fields.city.value = 'Ville corrigée';
+    applyInstallerSuggestion(fields, { address: '14 rue Test', city: 'Paris' }, saved);
+    assert.equal(fields.address.value, '14 rue Test');
+    assert.equal(fields.city.value, 'Ville corrigée');
+});
 
 const forms = [
     ['manager', 'resources/views/manager/lots/show.blade.php', 'physicalGlobalPlus', 'currentGlobalPlusReferences',
@@ -19,6 +39,8 @@ for (const [name, file, prefix, references, start, end, populate, option] of for
                 const elements = {};
                 const context = {
                     document: { getElementById: () => ({ textContent: '' }) },
+                    Event,
+                    [prefix + 'Form']: new EventTarget(),
                     [references]: null,
                     [option]: (label, value = '', selected = false) => `<option value="${value}"${selected ? ' selected' : ''}>${label}</option>`,
                 };

@@ -16,6 +16,8 @@ use App\Http\Controllers\Crm\DossierPlanningController;
 use App\Http\Controllers\Crm\DossierServiceController;
 use App\Http\Controllers\Crm\DossierSmsController;
 use App\Http\Controllers\Crm\DossierWorkflowController;
+use App\Http\Controllers\Crm\GlobalPlusInstallerLookupController;
+use App\Http\Controllers\Crm\LotDossierMembershipController;
 use App\Http\Middleware\EnsureCrmV2Enabled;
 use App\Models\Dossier;
 use App\Services\Crm\DossierGlobalPlusLimit;
@@ -23,6 +25,8 @@ use App\Services\Crm\DossierMailLimit;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v2')->name('v2.')->middleware(['auth', EnsureCrmV2Enabled::class, 'can:viewAny,'.Dossier::class])->group(function (): void {
+    Route::get('/global-plus/installateurs/recherche', GlobalPlusInstallerLookupController::class)
+        ->middleware('throttle:15,1,global-plus-installer-lookup')->name('global-plus.installers.lookup');
     Route::get('/dossiers', [DossierController::class, 'index'])->name('dossiers.index');
     Route::get('/dossiers/export', DossierExportController::class)->middleware('throttle:5,1')->name('dossiers.export');
     Route::get('/dossiers/nouveau', [DossierController::class, 'create'])->name('dossiers.create');
@@ -36,6 +40,9 @@ Route::prefix('v2')->name('v2.')->middleware(['auth', EnsureCrmV2Enabled::class,
     Route::post('/dossiers/{dossier}/sms', [DossierSmsController::class, 'store'])->middleware('throttle:10,1')->name('dossiers.sms.store');
     Route::post('/dossiers/{dossier}/sms/{sms}/file', [DossierSmsController::class, 'resume'])->middleware('throttle:10,1')->name('dossiers.sms.resume');
     Route::get('/dossiers/{dossier}/modifier', [DossierController::class, 'edit'])->name('dossiers.edit');
+    Route::get('/dossiers/{dossier}/lot', [LotDossierMembershipController::class, 'edit'])->name('dossiers.lot.edit');
+    Route::put('/dossiers/{dossier}/lot', [LotDossierMembershipController::class, 'update'])
+        ->middleware('throttle:20,1,dossier-lot-membership')->name('dossiers.lot.update');
     Route::get('/dossiers/{dossier}/adresse/suggestions', [DossierAddressController::class, 'suggestions'])->middleware('throttle:60,1')->name('dossiers.address.suggestions');
     Route::patch('/dossiers/{dossier}/adresse', [DossierAddressController::class, 'update'])->middleware('throttle:10,1')->name('dossiers.address.update');
     Route::post('/dossiers/{dossier}/email/apercu', [DossierMailController::class, 'preview'])->middleware('throttle:30,1,dossier-mail-preview')->name('dossiers.mail.preview');

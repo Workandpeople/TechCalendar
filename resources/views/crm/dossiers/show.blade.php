@@ -5,7 +5,14 @@
     @endphp
     <div class="gc-dossier-detail space-y-5" data-dossier-id="{{ $dossier->id }}" @if(session('booking_queue_changed')) data-booking-queue-changed @endif>
         <a href="{{ route('v2.dossiers.index') }}" class="gc-link text-sm">← Tous les dossiers</a>
-        <x-workspace-heading :title="$dossier->beneficiaryLabel()" eyebrow="Détail du dossier" :description="'Créé le '.$dossier->created_at?->format('d/m/Y').($dossier->legacy_lot_name ? ' · Lot '.$dossier->legacy_lot_name : '')">
+        <x-workspace-heading :title="$dossier->beneficiaryLabel()" eyebrow="Détail du dossier" :description="'Créé le '.$dossier->created_at?->format('d/m/Y').($dossier->listing_lot ? ' · Lot : '.$dossier->listing_lot : '')">
+            @if (\App\Services\Crm\LotDossierMembership::allows(auth()->user()))
+                @if ($membershipLot)
+                    <a class="gc-btn-secondary" href="{{ route('manager.lots.show', $membershipLot) }}"><x-nav-icon name="lots" /> Voir le lot</a>
+                @else
+                    <a class="gc-btn-secondary" href="{{ route('v2.dossiers.lot.edit', $dossier) }}"><x-nav-icon name="lots" /> Rattacher à un lot</a>
+                @endif
+            @endif
             @if ($bookingActions->count() === 1)
                 @include('crm.dossiers.detail.booking-actions', ['bookingAction' => $bookingActions->first()])
             @endif

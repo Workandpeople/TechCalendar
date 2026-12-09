@@ -28,6 +28,7 @@ use App\Services\Crm\DossierMapPreview;
 use App\Services\Crm\DossierPlanningAssignment;
 use App\Services\Crm\DossierRegistry;
 use App\Services\Crm\DossierTable;
+use App\Services\Crm\LotDossierMembership;
 use App\Services\Sms\DossierSmsService;
 use App\Services\Sms\SmsConfiguration;
 use Illuminate\Http\JsonResponse;
@@ -130,6 +131,9 @@ class DossierController extends Controller
         return view('crm.dossiers.show', [
             ...app(DossierRegistry::class)->references(),
             'dossier' => $dossier,
+            'membershipLot' => LotDossierMembership::allows($request->user())
+                ? LotDossierMembership::rowsForDossier($dossier)->with('lot:id,name')->orderBy('id')->first()?->lot
+                : null,
             'bookingActions' => app(DossierAppointmentRescheduler::class)->availableActions($request->user(), $dossier),
             'mailTemplates' => app(DossierMail::class)->templates(),
             'mailDeliveries' => $request->user()->can('update', $dossier) ? app(DossierMailDelivery::class)->recent($dossier) : [],

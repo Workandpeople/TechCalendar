@@ -1,6 +1,8 @@
 <x-layouts.app>
     <div class="space-y-5">
-        <x-workspace-heading title="Dossiers des lots" eyebrow="Campagnes de contrôle" description="Tous les dossiers de lots, dans un seul tableau." />
+        <x-workspace-heading title="Dossiers des lots" eyebrow="Campagnes de contrôle" description="Tous les dossiers de lots, dans un seul tableau.">
+            <a href="{{ route('manager.lots.from-dossiers') }}" class="gc-btn-secondary"><x-nav-icon name="plus" /> Créer depuis des dossiers</a>
+        </x-workspace-heading>
         @include('manager.lots.view-switch', ['current' => 'dossiers'])
         <form class="gc-card grid items-end gap-3 p-4 md:grid-cols-2 xl:grid-cols-5" action="{{ route('manager.lots') }}">
             <input type="hidden" name="view" value="dossiers">

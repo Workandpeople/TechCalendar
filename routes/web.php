@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
+use App\Http\Controllers\Crm\LotDossierMembershipController;
 use App\Http\Controllers\LocalCalendarController;
 use App\Http\Controllers\Manager\LotFollowUpController;
 use App\Http\Controllers\Manager\LotSynthesisController;
@@ -187,6 +188,11 @@ Route::middleware('auth')->group(function (): void {
     Route::patch('/manager/lots/appointments/{lotAppointment}', [ManagerLotController::class, 'updateAppointment'])->name('manager.lots.appointments.update');
     Route::get('/manager/lots/{lot}/download', [ManagerLotController::class, 'download'])->name('manager.lots.download');
     Route::middleware(EnsureCrmV2Enabled::class)->group(function (): void {
+        Route::get('/manager/lots/depuis-dossiers', [LotDossierMembershipController::class, 'create'])->name('manager.lots.from-dossiers');
+        Route::get('/manager/lots/depuis-dossiers/recherche', [LotDossierMembershipController::class, 'candidates'])
+            ->middleware('throttle:60,1,lot-dossier-search')->name('manager.lots.from-dossiers.search');
+        Route::post('/manager/lots/depuis-dossiers', [LotDossierMembershipController::class, 'store'])
+            ->middleware('throttle:10,1,lot-dossier-create')->name('manager.lots.from-dossiers.store');
         Route::get('/manager/lots/{lot}/synthesis', [LotSynthesisController::class, 'show'])->name('manager.lots.synthesis.show');
         Route::post('/manager/lots/{lot}/synthesis', [LotSynthesisController::class, 'store'])
             ->middleware('throttle:10,1,lot-synthesis')->name('manager.lots.synthesis.store');

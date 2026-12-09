@@ -9,6 +9,7 @@ use App\Models\Lot;
 use App\Models\LotAppointment;
 use App\Models\LotAppointmentDocument;
 use App\Models\User;
+use App\Services\Crm\DossierInternalReference;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -197,7 +198,7 @@ final class DossierGlobalPlus
         // Adapt the shared Global+ request mapper without creating any lot or lot row.
         $projection = new LotAppointment([...$dossier->only(['company_name', 'site_name', 'installer_name', 'installer_siren',
             'address', 'city', 'postal_code', 'beneficiary_address', 'beneficiary_city', 'beneficiary_postal_code']),
-            'internal_reference' => filled($dossier->legacy_reference) ? $dossier->legacy_reference : $dossier->reference,
+            'internal_reference' => DossierInternalReference::businessValue($dossier->legacy_reference),
             'customer_first_name' => $dossier->first_name,
             'customer_last_name' => $dossier->last_name ?: $dossier->company_name, 'customer_name' => $dossier->beneficiaryLabel(),
             'company_name' => $dossier->company_name ?: $dossier->beneficiaryLabel(), 'customer_email' => $dossier->email, 'customer_phone' => $dossier->phone]);

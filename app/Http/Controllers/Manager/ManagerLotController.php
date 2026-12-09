@@ -1204,7 +1204,7 @@ class ManagerLotController extends Controller
                 'service.externalAliases:id,service_id,source,external_name',
                 'coffracServiceAlias:id,service_id,source,external_name',
                 'appointments' => fn ($query) => $query
-                    ->select(['id', 'lot_id', 'appointment_id', 'status', 'processing_mode',
+                    ->select(['id', 'lot_id', 'appointment_id', 'status', 'processing_mode', 'source',
                         'physical_satisfaction', 'physical_satisfaction_synced_at', 'contact_satisfaction',
                         'excluded_from_lot_stats', 'department_code'])
                     ->when(config('crm.v2_enabled'), fn ($rows) => $rows->addSelect('dossier_operation_id')->with([
@@ -1380,6 +1380,7 @@ class ManagerLotController extends Controller
     private function serializeLot(Lot $lot, LotAutoCompletionCalculator $autoCompletion, $displayAppointments = null): array
     {
         $appointments = $lot->appointments;
+        $owned = $appointments->reject(fn (LotAppointment $row) => $row->source === LotAppointment::SOURCE_CRM_LINK);
         $statsAppointments = $appointments->reject(fn (LotAppointment $appointment): bool => $this->isExcludedFromLotStats($appointment));
         $physicalProcessedAppointments = $statsAppointments->filter(fn (LotAppointment $appointment): bool => $this->isPhysicalProcessedLotAppointment($appointment));
         $placeableAppointments = $statsAppointments->filter(fn (LotAppointment $appointment): bool => $this->isPlaceableLotAppointment($appointment));
@@ -1447,6 +1448,9 @@ class ManagerLotController extends Controller
             'appointment_targets' => $appointmentTargets,
             'appointments' => $displayAppointments ?? $appointments->map(fn (LotAppointment $appointment): array => $this->serializeLotAppointment($appointment, $lot))->values(),
             'appointments_count' => $appointments->count(),
+            'linked_dossiers_count' => $appointments->count() - $owned->count(),
+            'has_processed_owned_rows' => $owned->contains(fn (LotAppointment $row) => $row->appointment_id
+                || in_array($row->status, [LotAppointment::STATUS_PLACED, LotAppointment::STATUS_CONTACT_PROCESSED], true)),
             'processed_count' => $processedAppointments->count(),
             'stats_excluded_count' => $appointments->count() - $statsAppointments->count(),
             'placed_count' => $physicalProcessedAppointments->count(),

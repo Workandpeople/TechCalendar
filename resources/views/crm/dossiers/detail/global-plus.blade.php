@@ -28,14 +28,18 @@
                     <label class="block"><span class="gc-label">Client / délégataire Global+</span><select name="client_address_id" class="gc-input" data-searchable required></select></label>
                     <label class="block"><span class="gc-label">Prestation Global+</span><select name="version_formulaire_id" class="gc-input" data-searchable required></select></label>
                     <label class="flex items-center gap-2 text-sm md:col-span-2"><input name="client_delegataire_confirmed" type="checkbox" value="1"> Je confirme la correspondance avec l’organisation du dossier si elle n’est pas reconnue automatiquement.</label>
-                    <label class="block md:col-span-2"><span class="gc-label">Installateur Global+</span><select name="installer_address_id" class="gc-input" data-searchable></select></label>
+                    <label class="block md:col-span-2"><span class="gc-label">Installateur Global+</span><select name="installer_address_id" class="gc-input" data-searchable data-global-plus-installer-select></select></label>
                     <div class="grid gap-3 md:col-span-2 md:grid-cols-2" data-global-plus-installer>
                         @foreach (['installer_name' => ['Nom de l’installateur', 255], 'installer_siren' => ['SIREN', 20], 'installer_phone' => ['Téléphone', 40], 'installer_address' => ['Adresse', 255], 'installer_postal_code' => ['Code postal', 20], 'installer_city' => ['Ville', 120]] as $field => [$label, $maximum])
-                            <label class="block"><span class="gc-label">{{ $label }}</span><input name="{{ $field }}" class="gc-input" maxlength="{{ $maximum }}"></label>
+                            <label class="block"><span class="gc-label">{{ $label }}</span><input name="{{ $field }}" class="gc-input" maxlength="{{ $maximum }}" data-global-plus-installer-field="{{ substr($field, 10) }}" @if ($field === 'installer_siren') inputmode="numeric" @endif></label>
                         @endforeach
                     </div>
+                    <div class="md:col-span-2"><x-global-plus-installer-lookup /></div>
                     <label class="block"><span class="gc-label">Titre Global+</span><input data-global-plus-title class="gc-input" readonly></label>
-                    <label class="block"><span class="gc-label">Sous-titre Global+ (référence interne)</span><input data-global-plus-sub-title class="gc-input" placeholder="Référence non renseignée" readonly></label>
+                    <div>
+                        <label class="block"><span class="gc-label">Sous-titre Global+ (référence interne)</span><input data-global-plus-sub-title class="gc-input" placeholder="Référence non renseignée" readonly></label>
+                        <p class="mt-1 text-xs text-slate-600" data-global-plus-missing-business-reference hidden>Si vous avez la référence Excel, ajoutez-la dans <a href="{{ route('v2.dossiers.edit', $dossier) }}" class="gc-link" data-dialog-target="modifier-dossier">Modifier les informations</a>, puis préparez à nouveau l’envoi.</p>
+                    </div>
                     <label class="block"><span class="gc-label">Précarité</span><input type="number" name="precariousness" class="gc-input" min="0" max="10"></label>
                     <label class="flex items-center gap-2 text-sm"><input name="send_documents" type="checkbox" value="1"> Joindre les documents</label>
                 </fieldset>

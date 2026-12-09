@@ -8,6 +8,7 @@ use App\Models\ExternalDelegataire;
 use App\Models\LotAppointment;
 use App\Models\LotAppointmentDocument;
 use App\Models\User;
+use App\Services\Crm\DossierInternalReference;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Bus;
@@ -1260,7 +1261,16 @@ class GlobalPlusAppointmentService
 
     private function subTitle(LotAppointment $lotAppointment): string
     {
-        return $this->limit($lotAppointment->internalReference(), self::SUB_TITLE_MAX_LENGTH) ?? '';
+        $reference = $lotAppointment->source === LotAppointment::SOURCE_CRM_LINK
+            ? $lotAppointment->crmOperation?->dossier?->legacy_reference
+            : $lotAppointment->internalReference();
+        $reference = DossierInternalReference::businessValue($reference);
+        if ($reference === null && $lotAppointment->exists && $lotAppointment->source !== LotAppointment::SOURCE_CRM_LINK) {
+            $operation = $lotAppointment->crmOperation ?? $lotAppointment->appointment?->dossierOperation;
+            $reference = DossierInternalReference::businessValue($operation?->dossier?->legacy_reference);
+        }
+
+        return $this->limit($reference, self::SUB_TITLE_MAX_LENGTH) ?? '';
     }
 
     /**

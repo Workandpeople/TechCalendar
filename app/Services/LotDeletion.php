@@ -22,7 +22,9 @@ final class LotDeletion
         return DB::transaction(function () use ($actor, $lot): Lot {
             $current = Lot::query()->lockForUpdate()->findOrFail($lot->id);
             $rows = $current->appointments()->orderBy('id')->lockForUpdate()
-                ->get(['id', 'appointment_id', 'dossier_operation_id', 'status']);
+                ->get(['id', 'appointment_id', 'dossier_operation_id', 'status', 'source']);
+            // These rows are memberships, not ownership of the original dossier or its appointments.
+            $rows = $rows->reject(fn (LotAppointment $row) => $row->source === LotAppointment::SOURCE_CRM_LINK);
             if (! $actor->admin && $rows->contains(fn (LotAppointment $row) => $row->appointment_id
                 || in_array($row->status, [LotAppointment::STATUS_PLACED, LotAppointment::STATUS_CONTACT_PROCESSED], true))) {
                 throw ValidationException::withMessages(['lot' => 'Impossible de supprimer ce lot : des RDV ou des contacts sont déjà traités.']);

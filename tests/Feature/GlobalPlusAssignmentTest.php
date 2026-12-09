@@ -125,10 +125,10 @@ it('queues a native CRM export without creating a lot and reads the public dossi
     config(['crm.v2_enabled' => true]);
     Bus::fake([ExportDossierToGlobalPlus::class]);
     $appointment = $this->row->appointment;
-    $dossier = Dossier::create(['reference' => 'TEST-GLOBAL-NATIVE', 'first_name' => 'Camille', 'last_name' => 'Martin',
+    $dossier = Dossier::create(['reference' => 'DOS-01M9DF0JF1FDSNFQTYBBZQCRZ0', 'first_name' => 'Camille', 'last_name' => 'Martin',
         'address' => '12 Rue Inspection', 'postal_code' => '60110', 'city' => 'Esches']);
     $dossier->forceFill(['legacy_reference' => $legacyReference])->save();
-    $expectedReference = $legacyReference ?? $dossier->reference;
+    $expectedReference = $legacyReference ?? '';
     $operation = $dossier->operations()->create(['service_id' => $appointment->service_id]);
     $appointment->forceFill(['dossier_operation_id' => $operation->id, 'status' => Appointment::STATUS_SCHEDULED])->save();
     $this->row->update(['appointment_id' => null]);
@@ -157,7 +157,31 @@ it('queues a native CRM export without creating a lot and reads the public dossi
     Http::assertSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')
         && $request['title'] === 'Référence Interne' && $request['subTitle'] === $expectedReference);
     expect(Http::recorded(fn ($request) => $request->method() === 'GET' && str_ends_with($request->url(), '/Demande/5637')))->toHaveCount(1);
-})->with([[true, null], [false, 'REF-INTERNE-HISTORIQUE']]);
+})->with([[true, null], [false, 'DOS00061648-c']]);
+
+it('keeps the business reference separate when editing or linking an existing CRM dossier to a lot', function () {
+    config(['crm.v2_enabled' => true]);
+    $dossier = Dossier::create(['reference' => 'DOS-01M9DF0JF1FDSNFQTYBBZQCRZ0', 'last_name' => 'Martin',
+        'address' => '12 Rue Inspection', 'postal_code' => '60110', 'city' => 'Esches']);
+    $operation = $dossier->operations()->create(['service_id' => $this->row->service_id]);
+    $this->row->appointment->forceFill(['dossier_operation_id' => $operation->id])->save();
+    $this->row->forceFill(['dossier_operation_id' => $operation->id, 'source' => LotAppointment::SOURCE_CRM_LINK,
+        'internal_reference' => $dossier->reference])->save();
+    $refs = route('v2.dossiers.global-plus.references', [$dossier, $operation]);
+    $this->getJson($refs)->assertOk()->assertJsonPath('default_sub_title', '');
+
+    $data = ['version' => $dossier->fresh()->version, 'last_name' => 'Martin', 'address' => $dossier->address, 'city' => $dossier->city];
+    $this->putJson(route('v2.dossiers.update', $dossier), [...$data, 'legacy_reference' => $dossier->reference])
+        ->assertUnprocessable()->assertJsonValidationErrors('legacy_reference');
+    $this->put(route('v2.dossiers.update', $dossier), [...$data, 'legacy_reference' => 'DOS00061648-c'])->assertSessionHasNoErrors();
+    expect($dossier->fresh()->reference)->toBe($dossier->reference);
+    $this->getJson($refs)->assertOk()->assertJsonPath('default_title', 'Référence Interne')->assertJsonPath('default_sub_title', 'DOS00061648-c');
+    $this->getJson(route('manager.lots.appointments.global-plus.references', $this->row))->assertOk()
+        ->assertJsonPath('default_sub_title', 'DOS00061648-c');
+    $payload = app(GlobalPlusAppointmentService::class)->demandPayload($this->row->fresh(), $this->payload + ['sub_title' => 'WRONG']);
+    expect($payload['subTitle'])->toBe('DOS00061648-c');
+    Http::assertNotSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande'));
+});
 
 it('records the public number on a placed lot even when ByDemande has only technical fields', function () {
     config(['crm.v2_enabled' => true]);

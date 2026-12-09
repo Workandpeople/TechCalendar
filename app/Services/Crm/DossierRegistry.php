@@ -282,6 +282,10 @@ class DossierRegistry
                     throw ValidationException::withMessages(['version' => 'Ce dossier a été modifié entre-temps. Recharge la fiche avant de réessayer.']);
                 }
                 $locked->fill(Arr::except($data, ['version', 'service_ids', 'address_precision', 'mapbox_id']));
+                if ($locked->isDirty('delegataire_id') && $locked->operations()->whereHas('lotAppointments',
+                    fn ($rows) => $rows->where('source', \App\Models\LotAppointment::SOURCE_CRM_LINK))->exists()) {
+                    throw ValidationException::withMessages(['portal_delegataire_id' => 'Ce dossier est rattaché à un lot. Son délégataire ne peut pas changer.']);
+                }
                 if ($geocode) {
                     $locked->forceFill(['inspection_geocode' => DossierLocation::metadata($locked, $geocode)]);
                 }

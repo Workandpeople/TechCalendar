@@ -87,6 +87,48 @@ it('creates a dossier with one fiche in prise de RDV for its own client', functi
         ->assertViewHas('dossiers', fn ($rows) => $rows->total() === 1 && $rows->first()->id === $dossier->id);
 });
 
+it('requires a phone only on the installer portal creation form', function () {
+    $form = $this->actingAs($this->client)->get(route('client.dossiers.create'))->assertOk()
+        ->assertSee('Téléphone *')->assertSee('Sans numéro dédié au site');
+    $phone = \Dom\HTMLDocument::createFromString($form->getContent(), LIBXML_NOERROR)->getElementById('phone');
+    expect($phone->hasAttribute('required'))->toBeTrue();
+
+    $staff = User::factory()->create(['role' => 0, 'admin' => false]);
+    $form = $this->actingAs($staff)->get(route('v2.dossiers.create'))->assertOk();
+    $phone = \Dom\HTMLDocument::createFromString($form->getContent(), LIBXML_NOERROR)->getElementById('phone');
+    expect($phone->hasAttribute('required'))->toBeFalse();
+    $this->post(route('v2.dossiers.store'), [...$this->data, 'phone' => null])->assertSessionHasNoErrors();
+});
+
+it('refuses to create a portal dossier without a usable phone or the fallback number', function (mixed $phone) {
+    $this->actingAs($this->client)->postJson(route('client.dossiers.store'), [...$this->data, 'phone' => $phone])
+        ->assertUnprocessable()->assertJsonValidationErrors('phone');
+    expect(Dossier::count())->toBe(0);
+})->with([
+    'missing' => [null],
+    'blank' => ['   '],
+    'text' => ['non communiqué'],
+    'array' => [['0600000000']],
+]);
+
+it('accepts the fallback number for separate sites but still blocks the same address', function () {
+    $this->actingAs($this->client)->post(route('client.dossiers.store'), $this->data)->assertSessionHasNoErrors();
+    foreach (['060000000', '+33 6 00 00 00 00'] as $index => $phone) {
+        $this->post(route('client.dossiers.store'), [
+            ...$this->data,
+            'submission_id' => (string) Str::uuid(),
+            'phone' => $phone,
+            'address' => (20 + $index).' rue de la Visite',
+        ])->assertSessionHasNoErrors();
+    }
+    $this->postJson(route('client.dossiers.store'), [
+        ...$this->data, 'submission_id' => (string) Str::uuid(), 'phone' => '060000000',
+    ])->assertUnprocessable()->assertJsonValidationErrors('service_ids');
+
+    expect(Dossier::query()->orderBy('id')->pluck('phone')->all())->toBe(['0600000000', '060000000', '+33 6 00 00 00 00'])
+        ->and(DossierOperation::count())->toBe(3);
+});
+
 it('lets a client select an active delegataire without exposing the client directory', function () {
     $delegataire = ExternalDelegataire::create(['source' => 'native', 'external_id' => 'DEL-TEST', 'kind' => 'delegataire',
         'name' => 'Délégataire sélectionnable', 'is_active' => true, 'email' => 'delegataire-secret@example.test']);

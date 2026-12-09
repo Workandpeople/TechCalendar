@@ -180,7 +180,8 @@ final class LinkedLotBooking
 
     private function participates(LotAppointment $row): bool
     {
-        return $row->lot && ! Lot::isArchivedStatus($row->lot->status) && ! $row->excluded_from_lot_stats;
+        return $row->source !== LotAppointment::SOURCE_CRM_LINK
+            && $row->lot && ! Lot::isArchivedStatus($row->lot->status) && ! $row->excluded_from_lot_stats;
     }
 
     private function mutable(LotAppointment $row): bool

@@ -10,6 +10,10 @@ use Illuminate\Validation\ValidationException;
 
 final class DossierDuplicateCheck
 {
+    public const PLACEHOLDER_PHONE = '0600000000';
+
+    private const NORMALIZED_PLACEHOLDER_PHONE = '+33600000000';
+
     public function ensureAvailable(array $data, bool $allowDuplicate = false): bool
     {
         // Serialize submissions of the same exact fiche, including across organisations.
@@ -18,7 +22,7 @@ final class DossierDuplicateCheck
         if (Dossier::withTrashed()->where('reference', $data['reference'])->exists()) {
             throw ValidationException::withMessages(['reference' => 'Cette référence est déjà utilisée. Le dossier n’a pas été créé en double.']);
         }
-        $phones = self::phones($data['phone'] ?? null);
+        $phones = array_diff(self::phones($data['phone'] ?? null), [self::NORMALIZED_PLACEHOLDER_PHONE]);
         $address = self::address($data);
         if ($phones === [] && $address === null) {
             return false;
@@ -50,6 +54,9 @@ final class DossierDuplicateCheck
         $normalized = [];
         foreach ($numbers as $number) {
             $number = preg_replace('/[\s.()\-]+/u', '', trim($number));
+            if ($number === '060000000') {
+                $number = self::PLACEHOLDER_PHONE;
+            }
             if (preg_match('/^[1-9][0-9]{8}$/D', $number)) {
                 $number = '0'.$number;
             } elseif (preg_match('/^(?:\+33|0033|33)0?([1-9][0-9]{8})$/D', $number, $matches)) {

@@ -27,6 +27,9 @@ final class DossierServiceAssignment
             $operation = $dossier->operations()->lockForUpdate()->findOrFail($operation->id);
             $service = Service::query()->catalog()->findOrFail($serviceId);
             if ($operation->service_id !== $service->id) {
+                if ($operation->lotAppointments()->where('source', LotAppointment::SOURCE_CRM_LINK)->exists()) {
+                    throw ValidationException::withMessages(['service_id' => 'Cette prestation est liée à un lot et ne peut pas être remplacée.']);
+                }
                 if ($operation->report_document_id || $dossier->billing_review_required || $dossier->billings()->exists()
                     || DossierStatusCatalog::describe($operation->legacy_status)['key'] === 'report') {
                     throw ValidationException::withMessages(['service_id' => 'Une fiche déjà rapportée ou facturée ne peut plus changer de prestation.']);
