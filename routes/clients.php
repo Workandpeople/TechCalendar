@@ -5,6 +5,7 @@ use App\Http\Controllers\Crm\ClientPortalController;
 use App\Http\Controllers\Crm\DossierAddressController;
 use App\Http\Controllers\Crm\GlobalPlusCatalogMappingController;
 use App\Http\Controllers\Crm\LotReportExportController;
+use App\Http\Controllers\Crm\PortalLotAppointmentRequestController;
 use App\Http\Middleware\EnsureClientPortal;
 use App\Http\Middleware\EnsureCrmV2Enabled;
 use Illuminate\Support\Facades\Route;
@@ -48,5 +49,10 @@ Route::middleware(['auth', EnsureCrmV2Enabled::class])->group(function (): void 
         Route::get('/dossiers/{dossier}/documents-lots/{document}', 'lotDocument')->whereNumber('document')->name('dossiers.lot-documents.download');
         Route::get('/lots', 'lots')->name('lots');
         Route::get('/lots/{lot}', 'lot')->whereNumber('lot')->name('lots.show');
+        Route::post('/lots/{lot}/demandes-rdv', [PortalLotAppointmentRequestController::class, 'store'])
+            ->whereNumber('lot')->middleware('throttle:10,1,portal-lot-appointment-requests')->name('lots.appointment-requests.store');
     });
+    Route::get('/planner/demandes-rdv-lots', [PortalLotAppointmentRequestController::class, 'index'])->name('planner.lot-appointment-requests');
+    Route::patch('/planner/demandes-rdv-lots/{lotRequest}', [PortalLotAppointmentRequestController::class, 'review'])
+        ->whereNumber('lotRequest')->middleware('throttle:30,1,planner-lot-appointment-requests')->name('planner.lot-appointment-requests.review');
 });

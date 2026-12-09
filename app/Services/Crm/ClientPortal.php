@@ -6,7 +6,6 @@ use App\Models\Appointment;
 use App\Models\Dossier;
 use App\Models\LotAppointment;
 use App\Models\User;
-use App\Services\LotAutoCompletionCalculator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -154,14 +153,9 @@ class ClientPortal
     {
         $lot = $this->access->lots($actor)->findOrFail($id);
         $rows = $this->access->lotRows($lot->appointments()->getQuery(), $actor);
-        $restricted = (int) $lot->delegataire_id !== $actor->external_client_id
-            || count($this->access->categoryKeys($actor)) < count(PortalCategoryAccess::catalogue());
-        // Reuse the existing sampling/satisfaction rules; no parallel calculation.
-        // Global results would reveal excluded dossiers; do not display misleading partial rates.
-        $stats = $restricted ? ['physical' => null, 'contact' => null] : app(LotAutoCompletionCalculator::class)->calculate($lot, (clone $rows)->get([
-            'id', 'lot_id', 'appointment_id', 'status', 'processing_mode', 'excluded_from_lot_stats',
-            'physical_satisfaction', 'contact_satisfaction',
-        ]));
+        $allStats = app(PortalLotOverview::class)->statistics($actor, collect([$lot]));
+        $restricted = ! isset($allStats[$lot->id]);
+        $stats = $allStats[$lot->id] ?? ['physical' => null, 'contact' => null];
 
         $showProfessional = $actor->externalClient->kind === 'delegataire';
         $professional = $showProfessional ? trim((string) $professional) : '';
@@ -170,18 +164,30 @@ class ClientPortal
         }
 
         $showUploads = $this->access->allows($actor, ClientAccess::DELEGATAIRE_UPLOAD);
-        $page = $rows->when($showUploads, fn ($query) => $query->with([
-            'crmOperation:id,dossier_id', 'appointment:id,dossier_operation_id', 'appointment.dossierOperation:id,dossier_id',
+        $page = $rows->when($showProfessional || $showUploads, fn ($query) => $query->with([
+            'crmOperation:id,dossier_id,legacy_status,inspected_on,report_document_id',
+            'appointment:id,dossier_operation_id,starts_at,status,external_source',
+            'appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,report_document_id',
         ]))->orderBy('row_number')->orderBy('id')->paginate(25, [
             'id', 'customer_name', 'company_name', 'site_name', 'address', 'postal_code', 'city',
             'status', 'processing_mode', 'physical_satisfaction', 'contact_satisfaction',
             ...($showProfessional ? ['installer_name'] : []),
-            ...($showUploads ? ['appointment_id', 'dossier_operation_id'] : []),
+            ...($showProfessional || $showUploads ? ['appointment_id', 'dossier_operation_id'] : []),
         ])->withQueryString();
+
+        $requests = app(PortalLotAppointmentRequests::class);
+        $canRequest = $requests->canRequest($actor, $lot);
+        $requestHistory = $showProfessional ? $requests->forLot($actor, $lot)->latest('id')->limit(10)->get() : collect();
+        $openCancellations = $canRequest ? $requests->forLot($actor, $lot)->where('kind', 'cancellation')->whereNull('reviewed_at')
+            ->whereIn('appointment_id', $page->getCollection()->pluck('appointment_id')->filter())
+            ->get(['appointment_id', 'requested_starts_at'])
+            ->mapWithKeys(fn ($item) => [$item->appointment_id.':'.$item->requested_starts_at?->toIso8601String() => true])->all() : [];
 
         return ['lot' => $lot, 'stats' => $stats, 'restricted' => $restricted, 'showProfessional' => $showProfessional,
             'professional' => $professional, 'rows' => $page, 'showUploads' => $showUploads,
-            'uploadDossiers' => $showUploads ? $this->uploadDossiers($actor, $page->getCollection()) : []];
+            'uploadDossiers' => $showUploads ? $this->uploadDossiers($actor, $page->getCollection()) : [],
+            'lotDetails' => $showProfessional ? app(PortalLotDetails::class)->forRows($actor, $page->getCollection()) : [],
+            'canRequest' => $canRequest, 'requestHistory' => $requestHistory, 'openCancellations' => $openCancellations];
     }
 
     private function uploadDossiers(User $actor, Collection $rows): array

@@ -19,6 +19,7 @@
         <div class="flex flex-wrap items-center gap-3 text-sm">
             <span class="rounded-full px-3 py-1 text-xs font-semibold" style="background:{{ $lot['status_background'] }};color:{{ $lot['status_color'] }};">{{ $lot['status_label'] }}</span>
             @if ($lot['imported_at'])<span class="text-slate-500">Importé le {{ $lot['imported_at']->format('d/m/Y H:i') }}</span>@endif
+            @if (config('crm.v2_enabled'))<span class="font-semibold">Remise prévisionnelle : {{ $lot['expected_delivery_label'] ?? 'non renseignée' }}</span>@endif
         </div>
         @if ($lot['comment'])
             <p class="whitespace-pre-line rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">{{ $lot['comment'] }}</p>
@@ -94,6 +95,12 @@
                             <label class="gc-label" for="lot_detail_edit_received_at">Date de réception du lot</label>
                             <input id="lot_detail_edit_received_at" name="received_at" type="date" value="{{ $lot['received_at_input'] }}" class="gc-input">
                         </div>
+                        @if (config('crm.v2_enabled'))
+                            <div>
+                                <label class="gc-label" for="lot_detail_edit_expected_delivery">Date de remise prévisionnelle</label>
+                                <input id="lot_detail_edit_expected_delivery" name="expected_delivery_on" type="date" value="{{ $lot['expected_delivery_on'] }}" class="gc-input">
+                            </div>
+                        @endif
 
                         <div>
                             <label class="gc-label" for="lot_detail_edit_type">Type de lot</label>
@@ -758,6 +765,9 @@
                                 <td class="px-4 py-3 font-semibold">{{ $appointment['dossier_status']['label'] ?? '—' }}</td>
                                 <td class="min-w-[180px] px-4 py-3" style="color:var(--gc-text);">
                                     {{ $resultLabel }}
+                                    @if ($appointment['inspected_on'])<p class="mt-1 text-xs">Visite : {{ $appointment['inspected_on'] }}</p>@endif
+                                    @if ($appointment['post_visit_outcome'])<p class="mt-1 text-xs">{{ $appointment['post_visit_outcome'] }}</p>@endif
+                                    @if ($appointment['report_url'])<a class="gc-link mt-1 inline-block" href="{{ $appointment['report_url'] }}" target="_blank" rel="noopener">Ouvrir le rapport</a>@endif
                                     @if ($appointment['can_update_visits'])
                                         <p class="mt-1 text-xs" style="color:var(--gc-text-soft);" data-lot-appointment-portes="{{ $appointment['id'] }}">
                                             Portes : {{ $appointment['unsuccessful_visits_count'] ?? 0 }}

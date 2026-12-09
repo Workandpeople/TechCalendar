@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'delegataire_id',
     'client_tracking_enabled',
     'received_at',
+    'expected_delivery_on',
     'comment',
     'original_filename',
     'original_file_disk',
@@ -240,6 +241,7 @@ class Lot extends Model
             'synthesis' => 'array',
             'import_summary' => 'array',
             'received_at' => 'date',
+            'expected_delivery_on' => 'date',
             'imported_at' => 'datetime',
         ];
     }

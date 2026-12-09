@@ -22,6 +22,9 @@
                             @if ($lot['delegataire'])
                                 <p class="mt-1 text-xs text-slate-600">Délégataire : {{ $lot['delegataire'] }}</p>
                             @endif
+                            @if ($lot['expected_delivery_label'])
+                                <p class="mt-1 text-xs font-semibold">Remise prévisionnelle : {{ $lot['expected_delivery_label'] }}</p>
+                            @endif
                         </th>
                         <td class="whitespace-nowrap px-4 py-3">
                             <span class="rounded-full px-2.5 py-1 text-xs font-semibold" style="background:{{ $lot['status_background'] }};color:{{ $lot['status_color'] }};">

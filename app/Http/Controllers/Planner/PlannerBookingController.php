@@ -30,6 +30,7 @@ use App\Services\Crm\LinkedLotBooking;
 use App\Services\Crm\LotDossierStatus;
 use App\Services\Crm\LotDossiers;
 use App\Services\Crm\NativeAppointmentPlacement;
+use App\Services\Crm\PortalLotAppointmentRequests;
 use App\Services\ExternalAppointmentSourceRegistry;
 use App\Services\GlobalPlus\GlobalPlusApiException;
 use App\Services\GlobalPlus\GlobalPlusAppointmentService;
@@ -118,6 +119,8 @@ class PlannerBookingController extends Controller
             'initialLotAppointmentId' => config('crm.v2_enabled') && ! $isReplacementMode
                 ? ($request->integer('lot_appointment_id') ?: null) : null,
             'lotRequests' => $lotRequests,
+            'portalLotRequestsCount' => config('crm.v2_enabled') && ! $isReplacementMode
+                ? app(PortalLotAppointmentRequests::class)->inbox($request->user())->whereNull('reviewed_at')->count() : 0,
             'lotQueueExplanations' => ! $isReplacementMode && $lotRequests->total() === 0
                 ? app(LotBookingQueue::class)->explainMissing(trim((string) $request->query('lot_q', ''))) : collect(),
             'initialCrmAppointmentId' => $request->query('crm_appointment_id'),

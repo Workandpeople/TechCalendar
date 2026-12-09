@@ -265,6 +265,9 @@
                                     <span> · {{ $lot['imported_at']->format('d/m/Y H:i') }}</span>
                                 @endif
                             </div>
+                            @if ($lot['expected_delivery_label'])
+                                <p class="mt-1 text-xs font-semibold">Remise prévisionnelle : {{ $lot['expected_delivery_label'] }}</p>
+                            @endif
                         </div>
                     </div>
                     @include('manager.lots.action-payload')
@@ -338,6 +341,12 @@
                                 <label class="gc-label" for="lot_action_received_at">Date de réception du lot</label>
                                 <input id="lot_action_received_at" name="received_at" type="date" class="gc-input" />
                             </div>
+                            @if (config('crm.v2_enabled'))
+                                <div>
+                                    <label class="gc-label" for="lot_action_expected_delivery">Date de remise prévisionnelle</label>
+                                    <input id="lot_action_expected_delivery" name="expected_delivery_on" type="date" class="gc-input" />
+                                </div>
+                            @endif
                             <div>
                                 <label class="gc-label" for="lot_action_type">Type de lot</label>
                                 <select id="lot_action_type" name="type" class="gc-input" required>
@@ -759,6 +768,7 @@
         const lotActionContactSamplingPercentage = document.getElementById('lot_action_contact_sampling_percentage');
         const lotActionDelegataire = document.getElementById('lot_action_delegataire');
         const lotActionReceivedAt = document.getElementById('lot_action_received_at');
+        const lotActionExpectedDelivery = document.getElementById('lot_action_expected_delivery');
         const lotActionComment = document.getElementById('lot_action_comment');
         let currentLotAction = null;
 
@@ -1024,6 +1034,7 @@
             if (lotActionPhysicalSamplingPercentage) lotActionPhysicalSamplingPercentage.value = lot.physical_sampling_percentage ?? '';
             if (lotActionContactSamplingPercentage) lotActionContactSamplingPercentage.value = lot.contact_sampling_percentage ?? '';
             if (lotActionReceivedAt) lotActionReceivedAt.value = lot.received_at || '';
+            if (lotActionExpectedDelivery) lotActionExpectedDelivery.value = lot.expected_delivery_on || '';
             if (lotActionComment) lotActionComment.value = lot.comment || '';
             const clientValue = @json((bool) config('crm.v2_enabled')) ? String(lot.delegataire_id || '') : lot.delegataire || '';
             ensureSelectOption(lotActionDelegataire, clientValue, lot.delegataire || clientValue);

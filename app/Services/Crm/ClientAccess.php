@@ -168,6 +168,8 @@ class ClientAccess
         // Query the appointment table directly to include cancelled/soft-deleted appointments.
         $forbiddenAppointments = DB::table('appointments')
             ->whereIn('dossier_operation_id', $forbiddenOperations)->select('id');
+        $rows->where(fn ($query) => $query->whereNull('lot_appointments.dossier_operation_id')
+            ->orWhereNotIn('lot_appointments.dossier_operation_id', $forbiddenOperations));
         $rows->where(fn ($query) => $query->whereNull('appointment_id')->orWhereNotIn('appointment_id', $forbiddenAppointments));
         if (! in_array('unknown', $allowed, true)) {
             $rows->whereIn('appointment_id', DB::table('appointments')

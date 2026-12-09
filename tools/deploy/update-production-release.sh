@@ -33,6 +33,7 @@ validate_release_scope() {
             database/migrations/2026_12_03_100000_add_booking_confirmation_template_to_services.php) ;;
             database/migrations/2026_12_08_100000_create_mymar_follow_up_notes_table.php) ;;
             database/migrations/2026_12_08_100100_create_mymar_confirmation_deliveries_table.php) ;;
+            database/migrations/2026_12_09_130000_add_portal_lot_follow_up.php) ;;
             config/calendar.php|vite.config.js|tools/local/*) ;;
             *) stop 'changement hors perimetre applicatif du correctif.' ;;
         esac
@@ -181,7 +182,7 @@ for migration in 2026_10_25_110000_add_reversible_dossier_deletion 2026_10_25_12
     2026_12_02_170000_add_synthesis_to_lots \
     2026_12_03_100000_add_booking_confirmation_template_to_services \
     2026_12_08_100000_create_mymar_follow_up_notes_table \
-    2026_12_08_100100_create_mymar_confirmation_deliveries_table; do
+    2026_12_08_100100_create_mymar_confirmation_deliveries_table +    2026_12_09_130000_add_portal_lot_follow_up; do
     app_cli artisan migrate --force --no-interaction --no-ansi --path="database/migrations/$migration.php" >> "$WORK/migrations.log" 2>&1 \
         || stop 'migration en echec ; consulter le journal prive, ne pas reinitialiser la base.'
 done

@@ -46,6 +46,14 @@
 
     <div class="space-y-6">
         <x-workspace-heading :title="$bookingTitle ?? 'Prise de RDV'" :eyebrow="$bookingSection ?? 'Planning'" :description="$bookingSubtitle ?? 'Sélectionnez un dossier à placer pour trouver le technicien et le créneau adaptés.'">
+            @if (config('crm.v2_enabled') && ! $isReplacementMode)
+                <a class="gc-btn-secondary self-start md:self-auto" href="{{ route('planner.lot-appointment-requests') }}">
+                    Demandes RDV des lots
+                    @if ($portalLotRequestsCount ?? 0)
+                        <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900" aria-label="{{ $portalLotRequestsCount }} demande(s) en attente">{{ $portalLotRequestsCount }}</span>
+                    @endif
+                </a>
+            @endif
             <button id="manual-booking-toggle" type="button" class="gc-btn-secondary self-start md:self-auto {{ $isReplacementMode ? 'hidden' : '' }}">
                 <x-nav-icon name="plus" /> RDV manuel
             </button>

@@ -297,7 +297,7 @@ class ManagerLotController extends Controller
             'comment' => filled($payload['comment'] ?? null) ? trim((string) $payload['comment']) : null,
             'service_id' => (int) $payload['service_id'],
             'coffrac_service_alias_id' => $coffracServiceAliasId,
-            ...array_intersect_key($payload, ['client_tracking_enabled' => true]),
+            ...array_intersect_key($payload, ['client_tracking_enabled' => true, 'expected_delivery_on' => true]),
         ], $payload['tracking'] ?? []);
 
         $this->syncOpenLotAppointmentsService($lot, (int) $payload['service_id']);
@@ -1033,6 +1033,7 @@ class ManagerLotController extends Controller
                     ->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $lot->delegataire_id))
                     ->when(! config('crm.v2_enabled'), fn ($query) => $query->where('source', CoffracAppointmentService::SOURCE)))],
             'received_at' => ['nullable', 'date'],
+            'expected_delivery_on' => [Rule::excludeIf(! config('crm.v2_enabled')), 'sometimes', 'nullable', 'date_format:Y-m-d'],
             'comment' => ['nullable', 'string', 'max:5000'],
             'type' => ['required', 'string', Rule::in(array_keys(Lot::types()))],
             'service_id' => ['required', 'integer', Rule::exists('services', 'id')],
@@ -1293,7 +1294,8 @@ class ManagerLotController extends Controller
     {
         return [
             'appointment:id,technician_id,service_id,starts_at,ends_at,dossier_operation_id,status',
-            ...((bool) config('crm.v2_enabled') ? ['appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,control_outcome,control_submitted_at,control_validated_at',
+            ...((bool) config('crm.v2_enabled') ? ['appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,control_outcome,control_submitted_at,control_validated_at,report_document_id',
+                'appointment.dossierOperation.reportDocument:id,dossier_id,document_type', 'crmOperation.reportDocument:id,dossier_id,document_type',
                 'crmOperation.dossier:id,address,postal_code,city,inspection_geocode,deleted_at'] : []),
             'service:id,type,name,average_duration_minutes',
             'appointment.service:id,type,name',
@@ -1427,6 +1429,8 @@ class ManagerLotController extends Controller
             'received_at' => $lot->received_at,
             'received_at_formatted' => $lot->received_at?->format('d/m/Y'),
             'received_at_input' => $lot->received_at?->format('Y-m-d'),
+            'expected_delivery_on' => $lot->expected_delivery_on?->format('Y-m-d'),
+            'expected_delivery_label' => $lot->expected_delivery_on?->format('d/m/Y'),
             'comment' => $lot->comment,
             'source' => $lot->source,
             'original_filename' => $lot->original_filename,
@@ -1740,6 +1744,7 @@ class ManagerLotController extends Controller
             LotImportLocation::applyDossierAddress($appointment, $dossier);
         }
         $rawPayload = $appointment->raw_payload ?? [];
+        $report = $operation?->relationLoaded('reportDocument') ? $operation->reportDocument : null;
 
         return [
             'id' => $appointment->id,
@@ -1753,6 +1758,9 @@ class ManagerLotController extends Controller
             'global_plus_documents_sync_url' => route('manager.lots.appointments.global-plus.documents.sync', $appointment),
             'reset_processing_url' => route('manager.lots.appointments.reset-processing', $appointment),
             'post_visit_url' => $operation ? route('v2.dossiers.show', $operation->dossier_id).'#documents' : null,
+            'inspected_on' => $operation?->inspected_on?->format('d/m/Y'),
+            'report_url' => $report && $report->document_type === 'report' && (int) $report->dossier_id === (int) $operation->dossier_id
+                ? route('v2.documents.download', [$report, 'preview' => 1]) : null,
             'post_visit_status' => $operation ? DossierStatusCatalog::describe($operation->legacy_status)['label'] : null,
             'dossier_status' => config('crm.v2_enabled') ? LotDossierStatus::forRow($appointment) : null,
             'post_visit_outcome' => isset(PostVisitWorkflow::OUTCOMES[$operation?->control_outcome])

@@ -22,6 +22,7 @@ database/migrations/2026_12_02_170000_add_synthesis_to_lots.php
 database/migrations/2026_12_03_100000_add_booking_confirmation_template_to_services.php
 database/migrations/2026_12_08_100000_create_mymar_follow_up_notes_table.php
 database/migrations/2026_12_08_100100_create_mymar_confirmation_deliveries_table.php
+database/migrations/2026_12_09_130000_add_portal_lot_follow_up.php
 config/report_exports.php
 config/admin.php
 config/calendar.php

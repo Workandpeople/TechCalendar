@@ -17,6 +17,7 @@ use App\Services\Crm\CollectedDossierDocuments;
 use App\Services\Crm\DossierLinkedDocuments;
 use App\Services\Crm\DossierRegistry;
 use App\Services\Crm\PortalDossierProcessing;
+use App\Services\Crm\PortalLotOverview;
 use App\Services\Crm\PostVisitWorkflow;
 use App\Services\DocumentUpload;
 use Illuminate\Http\Request;
@@ -55,10 +56,14 @@ class ClientPortalController extends Controller
             ->with('status', 'Dossier créé. Notre équipe le retrouve dans « Prise de RDV » pour organiser la visite.');
     }
 
-    public function lots(Request $request, ClientAccess $access)
+    public function lots(Request $request, ClientAccess $access, PortalLotOverview $overview)
     {
-        return view('client.lots', ['lots' => $access->lots($request->user())
-            ->withCount(['appointments' => fn ($rows) => $access->lotRows($rows, $request->user())])->latest('id')->paginate(12)]);
+        $actor = $request->user();
+        $lots = $access->lots($actor)->withCount(['appointments' => fn ($rows) => $access->lotRows($rows, $actor)])->latest('id')->paginate(12);
+        $showProgress = $actor->externalClient->kind === 'delegataire';
+
+        return view('client.lots', ['lots' => $lots, 'showProgress' => $showProgress,
+            'progress' => $showProgress ? $overview->statistics($actor, $lots->getCollection()) : []]);
     }
 
     public function lot(Request $request, int $lot, ClientPortal $portal)
