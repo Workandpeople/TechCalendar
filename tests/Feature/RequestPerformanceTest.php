@@ -70,6 +70,36 @@ it('expires automatically and never adds samples to a new run with an old id', f
     expect($this->capture->report()['total'])->toBe(0);
 });
 
+it('distinguishes actual hits from misses and forced recalculations on both planning counters', function () {
+    $this->actingAs(User::factory()->create(['role' => 0, 'admin' => true]));
+    $this->capture->start();
+    $poll = ['X-Planning-Count-Mode' => 'poll'];
+
+    foreach (['planner.book.counts', 'planner.incidents.counts'] as $name) {
+        $url = route($name);
+        $this->getJson($url, $poll)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $this->getJson($url, $poll)->assertOk();
+        $this->getJson($url)->assertOk();
+    }
+
+    $rows = collect($this->capture->report()['planning_counters'])->keyBy(fn ($row) => $row['route'].':'.$row['cache']);
+    expect($rows)->toHaveCount(6);
+    foreach (['planner.book.counts', 'planner.incidents.counts'] as $name) {
+        expect($rows[$name.':hit']['count'])->toBe(1)
+            ->and($rows[$name.':hit']['avg_phases'])->toHaveKeys(['counter', 'counter_sql', 'cache_read'])
+            ->and($rows[$name.':hit']['avg_phases'])->not->toHaveKey('cache_write')
+            ->and($rows[$name.':miss']['avg_phases'])->toHaveKeys(['cache_read', 'cache_write'])
+            ->and($rows[$name.':forced']['avg_phases'])->toHaveKey('cache_write')
+            ->and($rows[$name.':forced']['avg_phases'])->not->toHaveKey('cache_read');
+    }
+    expect($rows['planner.book.counts:hit']['avg_phases'])->toHaveKey('mar')->not->toHaveKey('lots')
+        ->and($rows['planner.incidents.counts:hit']['avg_phases'])->not->toHaveKeys(['incidents', 'global_plus'])
+        ->and($rows['planner.incidents.counts:miss']['avg_phases'])->toHaveKeys(['incidents', 'global_plus']);
+    $this->get(route('admin.performance.index'))->assertOk()
+        ->assertSee('Compteurs du planning par état du cache')
+        ->assertSee('Cache utilisé')->assertSee('Cache absent ou expiré')->assertSee('Recalcul demandé')->assertSee('Hors compteur');
+});
+
 it('does not grow beyond its storage budget', function () {
     $this->capture->start();
     $path = config('app.performance_capture_path');

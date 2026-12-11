@@ -7,6 +7,7 @@ use App\Http\Requests\Tech\ChangeIncidentStatusRequest;
 use App\Http\Requests\Tech\ReviewTechnicianIncidentRequest;
 use App\Http\Requests\Tech\TechnicianIncidentListRequest;
 use App\Models\TechnicianIncident;
+use App\Services\PlanningCounterPerformance;
 use App\Services\Tech\MymarIncidentStatus;
 use App\Services\Tech\TechnicianIncidentInbox;
 use App\Services\Tech\TechnicianIncidentStatus;
@@ -27,8 +28,8 @@ class TechnicianIncidentController extends Controller
 
     public function counts(Request $request, TechnicianIncidentInbox $inbox): JsonResponse
     {
-        return response()->json($inbox->counts($request->user(),
-            refreshIndicators: $request->header('X-Planning-Count-Mode') !== 'poll'))
+        return response()->json(PlanningCounterPerformance::track('counter', fn () => $inbox->counts($request->user(),
+            refreshIndicators: $request->header('X-Planning-Count-Mode') !== 'poll')))
             ->header('Cache-Control', 'private, no-store');
     }
 

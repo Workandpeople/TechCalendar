@@ -87,17 +87,50 @@ class RequestPerformanceCapture
         }
 
         $groups = [];
+        $counterGroups = [];
         foreach (explode("\n", $snapshot['samples'] ?: '') as $line) {
             $sample = json_decode($line, true);
             if (is_array($sample)) {
                 $groups[$sample['method'].' '.$sample['route'].' '.$sample['type']][] = $sample;
+                $cache = $sample['counter_cache'] ?? null;
+                if ($sample['status'] === 200 && is_string($cache) && isset(PlanningCounterPerformance::LABELS[$cache])
+                    && isset($sample['counter_parts']['counter'], $sample['counter_parts']['counter_sql'])) {
+                    $counterGroups[$sample['route'].' '.$cache][] = $sample;
+                }
             }
         }
         unset($snapshot['samples'], $snapshot['id']);
         $routes = array_map(fn (array $samples) => $this->summarize($samples), array_values($groups));
         usort($routes, fn (array $left, array $right) => $right['p95_ms'] <=> $left['p95_ms'] ?: $right['max_ms'] <=> $left['max_ms']);
 
-        return [...$snapshot, 'routes' => $routes, 'total' => array_sum(array_column($routes, 'count'))];
+        ksort($counterGroups);
+
+        return [...$snapshot, 'routes' => $routes, 'total' => array_sum(array_column($routes, 'count')),
+            'planning_counters' => array_map($this->summarizeCounter(...), array_values($counterGroups))];
+    }
+
+    private function summarizeCounter(array $samples): array
+    {
+        $timings = [];
+        $outside = [];
+        $outsideSql = [];
+        foreach ($samples as $sample) {
+            foreach ($sample['counter_parts'] as $phase => $duration) {
+                $timings[$phase][] = $duration;
+            }
+            $outside[] = max(0, $sample['prepare_ms'] - $sample['counter_parts']['counter']);
+            $outsideSql[] = max(0, $sample['sql_ms'] - $sample['counter_parts']['counter_sql']);
+        }
+        $average = static fn (array $values): int => (int) round(array_sum($values) / count($values));
+
+        return [
+            ...$this->summarize($samples),
+            'cache' => $samples[0]['counter_cache'],
+            'avg_phases' => array_map($average, $timings),
+            'avg_outside_ms' => $average($outside),
+            'avg_outside_sql_ms' => $average($outsideSql),
+            'write_failures' => count(array_filter($samples, fn (array $sample) => $sample['counter_cache_write_failed'] ?? false)),
+        ];
     }
 
     private function summarize(array $samples): array

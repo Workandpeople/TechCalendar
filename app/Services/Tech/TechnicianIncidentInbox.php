@@ -6,6 +6,7 @@ use App\Models\TechnicianIncident;
 use App\Models\User;
 use App\Services\Crm\AppointmentChangeReviews;
 use App\Services\PlanningCounterCache;
+use App\Services\PlanningCounterPerformance;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -27,13 +28,14 @@ class TechnicianIncidentInbox
 
     private function liveCounts(User $actor, bool $canReviewBilling): array
     {
-        return [
-            'appointment_changes' => app(AppointmentChangeReviews::class)->counts($actor),
+        $changes = PlanningCounterPerformance::track('global_plus', fn () => app(AppointmentChangeReviews::class)->counts($actor));
+
+        return ['appointment_changes' => $changes] + PlanningCounterPerformance::track('incidents', fn () => [
             'pending' => TechnicianIncident::where('planning_status', 'pending')->count(),
             'billing' => $canReviewBilling
                 ? TechnicianIncident::whereIn('billing_status', ['review', 'billable'])->count() : null,
             'latest_id' => (int) TechnicianIncident::max('id'),
-        ];
+        ]);
     }
 
     public function search(User $actor, array $filters): LengthAwarePaginator

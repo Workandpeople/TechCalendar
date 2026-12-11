@@ -2,10 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\PlanningCounterPerformance;
 use App\Services\RequestPerformanceCapture;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -29,7 +29,8 @@ class MeasureRequestPerformance
         }
 
         $started = hrtime(true);
-        $sqlBefore = $this->sqlTime();
+        $sqlBefore = PlanningCounterPerformance::sqlTime();
+        $request->attributes->set(PlanningCounterPerformance::ATTRIBUTE, new PlanningCounterPerformance);
         try {
             return $next($request);
         } finally {
@@ -55,7 +56,8 @@ class MeasureRequestPerformance
                 'status' => $response->getStatusCode(),
                 'prepare_ms' => $prepared,
                 'total_ms' => $this->elapsed($started),
-                'sql_ms' => (int) round(max(0, $this->sqlTime() - $sqlBefore)),
+                'sql_ms' => (int) round(max(0, PlanningCounterPerformance::sqlTime() - $sqlBefore)),
+                ...($request->attributes->get(PlanningCounterPerformance::ATTRIBUTE)?->fields() ?? []),
             ]);
         } catch (Throwable) {
             // A full or unavailable capture must never interfere with a business request.
@@ -77,10 +79,5 @@ class MeasureRequestPerformance
     private function elapsed(int $started): int
     {
         return (int) round((hrtime(true) - $started) / 1e6);
-    }
-
-    private function sqlTime(): float
-    {
-        return array_sum(array_map(fn ($connection) => $connection->totalQueryDuration(), DB::getConnections()));
     }
 }

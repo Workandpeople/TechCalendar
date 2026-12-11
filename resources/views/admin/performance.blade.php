@@ -73,6 +73,44 @@
             @endif
         </section>
 
+        @if ($report['planning_counters'] ?? [])
+            <section class="gc-card space-y-3 p-5">
+                <h2 class="text-lg font-semibold">Compteurs du planning par état du cache</h2>
+                <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Durées des compteurs par état du cache">
+                    <table class="w-full min-w-[49rem] text-left text-sm">
+                        <thead class="border-b border-slate-200 text-slate-600">
+                            <tr>
+                                @foreach (['Compteur / cache', 'Appels', 'Serveur moy. / P95', 'Compteur moy.', 'Hors compteur moy.', 'Étapes du compteur (moy.)'] as $label)
+                                    <th scope="col" class="px-2 py-2">{{ $label }}</th>
+                                @endforeach
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            @foreach ($report['planning_counters'] as $row)
+                                <tr>
+                                    <th scope="row" class="px-2 py-2 font-semibold">
+                                        {{ $row['route'] === 'planner.book.counts' ? 'RDV à prendre' : 'Signalements / RDV modifiés' }}
+                                        <span class="block text-xs font-normal">{{ \App\Services\PlanningCounterPerformance::LABELS[$row['cache']] }}</span>
+                                        @if ($row['write_failures'])<span class="block text-xs text-amber-800">Écritures cache échouées : {{ $row['write_failures'] }}</span>@endif
+                                    </th>
+                                    <td class="px-2 py-2 tabular-nums">{{ $row['count'] }}</td>
+                                    <td class="px-2 py-2 tabular-nums">{{ $row['avg_ms'] }} ms <span class="block text-xs">P95 {{ $row['p95_ms'] }} ms</span></td>
+                                    <td class="px-2 py-2 tabular-nums">{{ $row['avg_phases']['counter'] }} ms <span class="block text-xs">SQL {{ $row['avg_phases']['counter_sql'] }} ms</span></td>
+                                    <td class="px-2 py-2 tabular-nums">{{ $row['avg_outside_ms'] }} ms <span class="block text-xs">SQL {{ $row['avg_outside_sql_ms'] }} ms</span></td>
+                                    <td class="px-2 py-2 tabular-nums">
+                                        @foreach (['cache_read' => 'Lecture cache', 'cache_write' => 'Écriture cache', 'mar' => 'MAR', 'cofrac' => 'Cofrac', 'lots' => 'Lots', 'global_plus' => 'RDV modifiés Global+', 'incidents' => 'Signalements et facturation'] as $phase => $label)
+                                            @if (isset($row['avg_phases'][$phase]))<p>{{ $label }} : {{ $row['avg_phases'][$phase] }} ms</p>@endif
+                                        @endforeach
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                <p class="text-xs text-slate-600">Appels HTTP 200 uniquement. Le cache mesuré est celui du compteur local. MAR garde son propre cache. « Hors compteur » inclut notamment la session, l’authentification et la limitation de débit.</p>
+            </section>
+        @endif
+
         @if ($probes !== [])
             <section class="gc-card space-y-3 p-5" data-performance-probes>
                 <div class="flex flex-wrap items-center justify-between gap-3">

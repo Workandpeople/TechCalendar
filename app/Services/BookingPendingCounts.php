@@ -15,7 +15,8 @@ class BookingPendingCounts
     public function snapshot(bool $refreshMar = false, ?bool $refreshIndicators = null): array
     {
         try {
-            $mar = config('crm.v2_enabled') ? $this->mar->count(cachedOnly: ! $refreshMar) : 0;
+            $mar = config('crm.v2_enabled')
+                ? PlanningCounterPerformance::track('mar', fn () => $this->mar->count(cachedOnly: ! $refreshMar)) : 0;
         } catch (Throwable) {
             $mar = null;
         }
@@ -32,10 +33,10 @@ class BookingPendingCounts
     private function localCounts(): array
     {
         return [
-            'cofrac' => config('crm.v2_enabled')
+            'cofrac' => PlanningCounterPerformance::track('cofrac', fn () => config('crm.v2_enabled')
                 ? $this->dossiers->pendingQuery()->count()
-                : app(CoffracAppointmentService::class)->pendingCountLocally(),
-            'lots' => $this->lotCount(),
+                : app(CoffracAppointmentService::class)->pendingCountLocally()),
+            'lots' => PlanningCounterPerformance::track('lots', $this->lotCount(...)),
         ];
     }
 
