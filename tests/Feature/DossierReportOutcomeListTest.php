@@ -1,0 +1,51 @@
+<?php
+
+use App\Models\Dossier;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    config(['crm.v2_enabled' => true]);
+    Http::preventStrayRequests();
+    $this->actingAs(User::factory()->create(['role' => 0, 'admin' => false]));
+});
+
+it('shows the outcome for each operation on the report list and its filtered fragments', function () {
+    $dossier = Dossier::create(['reference' => 'MULTI-OUTCOME', 'address' => '1 rue du Test', 'city' => 'Lyon']);
+    foreach (['satisfactory', 'unsatisfactory', 'unverifiable', null] as $outcome) {
+        $dossier->operations()->create()->forceFill(['legacy_status' => 'RAPPORT GENIUS', 'control_outcome' => $outcome])->save();
+    }
+
+    $url = route('v2.dossiers.index', ['status' => 'report']);
+    $this->get($url)->assertOk()->assertSeeInOrder(['Satisfaisant', 'Non satisfaisant', 'Inaccessible / non vérifiable', 'Avis non renseigné']);
+    $html = $this->getJson($url)->assertOk()->json('results');
+    expect(substr_count($html, 'data-report-outcome'))->toBe(4)
+        ->and($html)->toContain('data-tone="green">Satisfaisant', 'data-tone="red">Non satisfaisant');
+});
+
+it('uses only an explicit archived report for a dossier with one operation', function () {
+    foreach ([1, 2] as $count) {
+        $dossier = Dossier::create(['reference' => "ARCH-REPORT-$count", 'address' => '1 rue du Test', 'city' => 'Lyon']);
+        for ($index = 0; $index < $count; $index++) {
+            $dossier->operations()->create()->forceFill(['legacy_status' => 'RAPPORT GENIUS'])->save();
+        }
+        foreach ([
+            [['document_type' => 'report', 'status' => 'non satisfaisant'], null],
+            [['document_type' => 'free', 'status' => 'satisfaisant'], null],
+            [['document_type' => 'report', 'status' => 'satisfaisant'], now()],
+        ] as $index => [$payload, $hidden]) {
+            DB::table('legacy_records')->insert(['source_table' => 'dossier_document', 'source_id' => $count * 10 + $index,
+                'dossier_id' => $dossier->id, 'payload' => json_encode($payload), 'hidden_at' => $hidden]);
+        }
+    }
+
+    $url = route('v2.dossiers.index', ['status' => 'report']);
+    $html = $this->getJson($url)->assertOk()->json('results');
+    expect(substr_count($html, 'data-tone="red">Non satisfaisant'))->toBe(1)
+        ->and(substr_count($html, 'Avis non renseigné'))->toBe(2)
+        ->and($html)->not->toContain('data-tone="green">Satisfaisant');
+});

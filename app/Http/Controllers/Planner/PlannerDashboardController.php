@@ -7,6 +7,7 @@ use App\Models\Appointment;
 use App\Services\CoffracAppointmentService;
 use App\Services\Crm\DossierBooking;
 use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -16,8 +17,12 @@ class PlannerDashboardController extends Controller
     public function __invoke(
         Request $request,
         CoffracAppointmentService $coffracAppointments
-    ): View {
+    ): View|RedirectResponse {
         abort_unless($this->canAccess($request), 403);
+
+        if ($request->user()->must_change_password) {
+            return redirect()->route('profile');
+        }
 
         $now = now();
         $weekStart = $now->copy()->startOfWeek();

@@ -1,6 +1,7 @@
 @php
     $columns = $table->columns($filters);
     $columnShares = $table->columnShares($filters);
+    $archivedReportOutcomes = $table->archivedReportOutcomes($dossiers->getCollection());
     $canArchive = auth()->user()->can('manageArchiving', \App\Models\Dossier::class);
     $canSelect = $canArchive && ($filters['status'] ?? null) === 'problem';
 @endphp
@@ -109,7 +110,11 @@
                                     @case('service')
                                         @if ($dossier->trashed())<span class="gc-dossier-status" data-tone="slate">Dossier supprimé</span>@endif
                                         <ul class="space-y-2">@forelse ($dossier->operations as $operation)
-                                            <li><span class="gc-dossier-cell-lines" title="{{ $operation->service?->name ?: $operation->legacy_service_name }}">{{ $operation->service?->name ?: $operation->legacy_service_name ?: 'Prestation à rapprocher' }}</span><x-dossier-status :status="$operation->legacy_status" /></li>
+                                            <li><span class="gc-dossier-cell-lines" title="{{ $operation->service?->name ?: $operation->legacy_service_name }}">{{ $operation->service?->name ?: $operation->legacy_service_name ?: 'Prestation à rapprocher' }}</span><x-dossier-status :status="$operation->legacy_status" />
+                                                @if ($outcome = $table->reportOutcome($operation, $archivedReportOutcomes))
+                                                    <div><span class="gc-dossier-status" data-report-outcome data-tone="{{ $outcome['tone'] }}">{{ $outcome['label'] }}</span></div>
+                                                @endif
+                                            </li>
                                         @empty<li><x-dossier-status /></li>@endforelse</ul>
                                         @break
                                     @case('technician')

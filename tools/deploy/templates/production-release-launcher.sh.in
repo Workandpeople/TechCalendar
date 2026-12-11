@@ -157,7 +157,7 @@ bash -n "$CHECK/future-updater.sh"
 bash "$CHECK/future-updater.sh" --check-scope "$CHECK/changed-files.txt"
 while IFS= read -r file; do
     case "$file" in
-        app/*.php|routes/*.php|database/migrations/*.php|tools/deploy/*.php)
+        app/*.php|bootstrap/app.php|routes/*.php|database/migrations/*.php|tools/deploy/*.php)
             git_app show "$REV:$file" > "$CHECK/syntax.php"
             php8.4 -l "$CHECK/syntax.php" >> "$CHECK/code-syntax.log"
             ;;

@@ -3,14 +3,15 @@
 namespace App\Http\Controllers\Account;
 
 use App\Http\Controllers\Controller;
+use App\Rules\NewInternalAccountPassword;
+use App\Services\CompleteFirstPassword;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
 
 class FirstLoginPasswordController extends Controller
 {
-    public function update(Request $request): RedirectResponse
+    public function update(Request $request, CompleteFirstPassword $passwords): RedirectResponse
     {
         $user = $request->user();
 
@@ -21,20 +22,14 @@ class FirstLoginPasswordController extends Controller
         }
 
         $validated = $request->validate([
-            'password' => ['required', 'confirmed', Password::defaults()],
+            'password' => ['bail', 'required', 'confirmed', Password::defaults(), new NewInternalAccountPassword($user)],
         ]);
 
-        $user->forceFill([
-            'password' => Hash::make($validated['password']),
-            'must_change_password' => false,
-        ])->save();
+        $passwords->change($user, $validated['password']);
+        $request->session()->forget('internal_first_password_pending');
+        $request->session()->regenerate(true);
 
-        if ($user->isExternal()) {
-            $request->session()->regenerate();
-
-            return redirect()->route('client.dossiers')->with('status', 'Mot de passe mis à jour.');
-        }
-
-        return back()->with('status', 'Mot de passe mis à jour.');
+        return redirect()->route($user->isExternal() ? 'client.dossiers' : 'dashboard')
+            ->with('status', 'Mot de passe mis à jour.');
     }
 }

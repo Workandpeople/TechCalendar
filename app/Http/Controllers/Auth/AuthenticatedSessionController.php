@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Services\Crm\ClientAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -34,7 +35,7 @@ class AuthenticatedSessionController extends Controller
         $request->session()->regenerate();
 
         if ($request->user()->isExternal()) {
-            if (! app(\App\Services\Crm\ClientAccess::class)->active($request->user())) {
+            if (! app(ClientAccess::class)->active($request->user())) {
                 Auth::guard('web')->logout();
                 $request->session()->invalidate();
                 $request->session()->regenerateToken();
@@ -42,6 +43,13 @@ class AuthenticatedSessionController extends Controller
             }
 
             return redirect()->route('dashboard');
+        }
+
+        if ($request->user()->must_change_password) {
+            $request->session()->forget('url.intended');
+            $request->session()->put('internal_first_password_pending', true);
+
+            return redirect()->route('profile');
         }
 
         return redirect()->intended(route('dashboard', absolute: false));

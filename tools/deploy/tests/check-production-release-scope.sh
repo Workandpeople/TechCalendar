@@ -5,6 +5,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf -- "$WORK"' EXIT
 cat > "$WORK/allowed" <<'FILES'
 app/Services/Crm/DossierMailDelivery.php
+bootstrap/app.php
 resources/js/dossier-mail-status.js
 routes/crm.php
 database/migrations/2026_10_28_200000_create_appointment_mail_deliveries_table.php
@@ -48,7 +49,7 @@ cmp "$WORK/migrations" "$WORK/database-guard"
 cmp "$WORK/migrations" "$WORK/launcher-guard"
 sed -E 's#^#database/migrations/#;s/$/.php/' "$WORK/migrations" > "$WORK/migration-paths"
 bash "$HERE/update-production-release.sh" --check-scope "$WORK/migration-paths"
-for file in config/database.php composer.json composer.lock node_modules/quill/quill.js database/seeders/UnapprovedSeeder.php database/migrations/2026_10_29_160000_unapproved.php public/unapproved.php .env; do
+for file in bootstrap/providers.php config/database.php composer.json composer.lock node_modules/quill/quill.js database/seeders/UnapprovedSeeder.php database/migrations/2026_10_29_160000_unapproved.php public/unapproved.php .env; do
     printf '%s\n' "$file" > "$WORK/refused"
     if bash "$HERE/update-production-release.sh" --check-scope "$WORK/refused" > "$WORK/output" 2>&1; then
         echo 'FAIL : changement hors perimetre accepte.' >&2

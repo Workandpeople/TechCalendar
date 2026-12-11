@@ -47,6 +47,7 @@
                     'collapsible' => true,
                     'items' => [
                         ['route' => 'admin.dashboard', 'label' => 'Tableau de bord', 'icon' => 'dashboard'],
+                        ['route' => 'admin.performance.index', 'active' => 'admin.performance.*', 'label' => 'Télémétrie', 'icon' => 'tracking'],
                         ['route' => 'admin.users', 'active' => 'admin.users*', 'label' => 'Utilisateurs internes', 'icon' => 'users'],
                         ['route' => 'admin.settings', 'active' => 'admin.settings*', 'label' => 'Paramètres', 'icon' => 'settings', 'badge' => $notifications['settings'], 'badge_label' => 'paramètre(s) non renseigné(s)'],
                     ],

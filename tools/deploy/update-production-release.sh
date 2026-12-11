@@ -34,7 +34,7 @@ validate_release_scope() {
             database/migrations/2026_12_08_100000_create_mymar_follow_up_notes_table.php) ;;
             database/migrations/2026_12_08_100100_create_mymar_confirmation_deliveries_table.php) ;;
             database/migrations/2026_12_09_130000_add_portal_lot_follow_up.php) ;;
-            config/calendar.php|vite.config.js|tools/local/*) ;;
+            bootstrap/app.php|config/calendar.php|vite.config.js|tools/local/*) ;;
             *) stop 'changement hors perimetre applicatif du correctif.' ;;
         esac
     done < "$1"
@@ -136,6 +136,10 @@ for directory in app config routes resources tools database lang; do
     find "$APP/$directory" -type d -exec chgrp cofrac2-app {} + -exec chmod 2750 {} +
     find "$APP/$directory" -type f -exec chgrp cofrac2-app {} + -exec chmod u+rw,g=r,o= {} +
 done
+# Git runs under umask 077; restore runtime access without touching bootstrap/cache.
+test -f "$APP/bootstrap/app.php" && test ! -L "$APP/bootstrap/app.php" || stop 'bootstrap Laravel absent ou indirect.'
+chgrp cofrac2-app "$APP/bootstrap/app.php"
+chmod 0640 "$APP/bootstrap/app.php"
 test -f "$APP/public/favicon.ico" && test ! -L "$APP/public/favicon.ico" || stop 'favicon applicatif absent ou indirect.'
 chgrp cofrac2-app "$APP/public/favicon.ico"
 chmod 0644 "$APP/public/favicon.ico"

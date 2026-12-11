@@ -3,13 +3,13 @@
 namespace App\Http\Controllers\Manager;
 
 use App\Http\Controllers\Controller;
-use App\Mail\UserCreatedCredentialsMail;
 use App\Models\Department;
 use App\Models\Service;
 use App\Models\TechnicianAbsence;
 use App\Models\User;
 use App\Rules\AvailableUserEmail;
 use App\Services\Crm\AppointmentDateTime;
+use App\Services\InternalUserProvisioning;
 use App\Services\PasswordResetLinkSender;
 use App\Services\UserAccountConflict;
 use App\Services\UserBillingPermission;
@@ -19,10 +19,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -88,7 +85,7 @@ class ManagerUserController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, InternalUserProvisioning $provisioning): RedirectResponse
     {
         abort_unless($this->canManageUsers($request), 403);
 
@@ -98,6 +95,7 @@ class ManagerUserController extends Controller
             'first_name' => ['required', 'string', 'max:120'],
             'last_name' => ['required', 'string', 'max:120'],
             'email' => ['bail', 'required', 'email', 'max:190', new AvailableUserEmail($request->user())],
+            'password' => InternalUserProvisioning::temporaryPasswordRules(),
             'role' => ['required', Rule::in([0, 1, 2])],
             'can_manage_billing' => ['sometimes', 'boolean'],
             'phone' => ['nullable', 'string', 'max:255', 'required_if:role,2'],
@@ -115,23 +113,18 @@ class ManagerUserController extends Controller
         ]);
         $payload = UserNameNormalizer::normalizePayload($payload);
 
-        $plainPassword = Str::password(10);
-        $user = User::query()->internal()->create([
+        $emailSent = $provisioning->create([
             'first_name' => $payload['first_name'],
             'last_name' => $payload['last_name'],
             'email' => $payload['email'],
             'role' => (int) $payload['role'],
             'admin' => false,
             'can_manage_billing' => UserBillingPermission::resolve($payload),
-            'password' => Hash::make($plainPassword),
-            'must_change_password' => true,
             ...$this->resolveTechFields($payload),
-        ]);
-        $this->syncTechRelations($user, $payload);
+        ], $payload['password'] ?? null, fn (User $user) => $this->syncTechRelations($user, $payload));
 
-        Mail::to($user->email)->send(new UserCreatedCredentialsMail($user, $plainPassword));
-
-        return redirect()->route('manager.users')->with('status', 'Utilisateur créé et email envoyé.');
+        return redirect()->route('manager.users')->with('status', $emailSent
+            ? 'Utilisateur créé et email envoyé.' : 'Utilisateur créé sans envoi d’e-mail. Le mot de passe devra être changé à la première connexion.');
     }
 
     public function update(Request $request, int $user): RedirectResponse

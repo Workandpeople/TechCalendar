@@ -5,6 +5,7 @@ use App\Http\Controllers\Account\ProfileController;
 use App\Http\Controllers\Admin\AdminDashboardController;
 use App\Http\Controllers\Admin\AdminSettingController;
 use App\Http\Controllers\Admin\AdminUserController;
+use App\Http\Controllers\Admin\RequestPerformanceController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
@@ -73,8 +74,12 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/', function () {
         $user = auth()->user();
 
+        if ($user->must_change_password) {
+            return redirect()->route('profile');
+        }
+
         if ($user->isExternal()) {
-            return redirect()->route($user->must_change_password ? 'profile' : 'client.dossiers');
+            return redirect()->route('client.dossiers');
         }
 
         if ($user->admin) {
@@ -120,6 +125,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/admin/dashboard/logs/clear', [AdminDashboardController::class, 'clearLogs'])->name('admin.dashboard.logs.clear');
     Route::get('/admin/dashboard/coffrac/logs', [AdminDashboardController::class, 'coffracLogs'])->name('admin.dashboard.coffrac.logs');
     Route::post('/admin/dashboard/tests/run', [AdminDashboardController::class, 'runTests'])->name('admin.dashboard.tests.run');
+    Route::get('/admin/telemetrie', [RequestPerformanceController::class, 'index'])->name('admin.performance.index');
+    Route::post('/admin/telemetrie', [RequestPerformanceController::class, 'start'])
+        ->middleware('throttle:6,1,admin-performance-start')->name('admin.performance.start');
+    Route::delete('/admin/telemetrie', [RequestPerformanceController::class, 'stop'])
+        ->middleware('throttle:6,1,admin-performance-stop')->name('admin.performance.stop');
 
     Route::get('/admin/users', [AdminUserController::class, 'index'])->name('admin.users');
     Route::post('/admin/users', [AdminUserController::class, 'store'])->name('admin.users.store');

@@ -154,6 +154,7 @@
                 @csrf
                 <div class="gc-form-modal-content space-y-4">
                     @include('manager.users.partials.form-fields', ['prefix' => 'create', 'user' => null])
+                    <x-internal-user-temporary-password />
                 </div>
                 <div class="gc-modal-actions">
                     <button type="button" class="gc-link" data-modal-close="create-user-modal">Annuler</button>

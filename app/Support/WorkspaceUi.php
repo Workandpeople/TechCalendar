@@ -23,6 +23,7 @@ final class WorkspaceUi
             Str::is('*.mail-*', $route ?? '') => 'mail',
             Str::is('*.services*', $route ?? '') => 'services',
             Str::is('*.users*', $route ?? '') => 'users',
+            Str::is('admin.performance.*', $route ?? '') => 'performance',
             Str::is('admin.settings*', $route ?? '') => 'settings',
             default => 'dashboard',
         };
@@ -82,6 +83,11 @@ final class WorkspaceUi
                 ['Retrouver une personne', 'Filtrez par nom ou par rôle. Les clients externes sont gérés dans Clients et délégataires.'],
                 ['Définir le rôle', 'Attribuez uniquement les accès nécessaires à la personne.'],
                 ['Préparer le planning', 'Vérifiez l’adresse, les prestations et les disponibilités des techniciens.'],
+            ]],
+            'performance' => ['Télémétrie', 'slate', 'tracking', [
+                ['Démarrer', 'Lancez une capture pendant que la lenteur peut être reproduite. La collecte s’arrête automatiquement.'],
+                ['Mesurer', 'Reproduisez le parcours dans un autre onglet ou lancez le test rapide en lecture seule.'],
+                ['Comparer', 'Actualisez les résultats. Comparez le P95, le nombre d’appels, les codes HTTP et le temps SQL.'],
             ]],
             'settings' => ['Paramètres', 'slate', 'settings', [
                 ['Repérer les manques', 'Les notifications du menu signalent les valeurs attendues mais non renseignées.'],

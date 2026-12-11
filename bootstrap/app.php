@@ -1,5 +1,9 @@
 <?php
 
+use App\Http\Middleware\AuthenticateMobileToken;
+use App\Http\Middleware\MeasureRequestPerformance;
+use App\Http\Middleware\RequireChangedInternalPassword;
+use App\Http\Middleware\RestrictExternalAccounts;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -13,9 +17,13 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->web(append: [App\Http\Middleware\RestrictExternalAccounts::class]);
+        $middleware->prepend(MeasureRequestPerformance::class);
+        $middleware->web(append: [
+            RestrictExternalAccounts::class,
+            RequireChangedInternalPassword::class,
+        ]);
         $middleware->alias([
-            'mobile.token' => App\Http\Middleware\AuthenticateMobileToken::class,
+            'mobile.token' => AuthenticateMobileToken::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

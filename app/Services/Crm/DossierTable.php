@@ -4,9 +4,12 @@ namespace App\Services\Crm;
 
 use App\Models\Appointment;
 use App\Models\Dossier;
+use App\Models\DossierOperation;
 use App\Services\ImportedAddressCleaner;
+use App\Support\ReportOutcome;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class DossierTable
@@ -93,6 +96,55 @@ class DossierTable
         $total = array_sum($weights);
 
         return array_map(fn ($weight) => $weight / $total, $weights);
+    }
+
+    public function archivedReportOutcomes(Collection $dossiers): array
+    {
+        // An archived report is attached to the dossier, so only match it when there is one operation.
+        $candidates = $dossiers->filter(function (Dossier $dossier): bool {
+            $operation = $dossier->operations->count() === 1 ? $dossier->operations->first() : null;
+
+            return $operation !== null && $this->hasFinalReport($operation)
+                && $operation->control_outcome === null && $operation->report_document_id === null;
+        })->pluck('id')->all();
+        if ($candidates === []) {
+            return [];
+        }
+
+        return DB::table('legacy_records')->where('source_table', 'dossier_document')->whereNull('hidden_at')
+            ->whereIn('dossier_id', $candidates)
+            ->where(fn ($query) => $query->where('payload->document_type', 'report')
+                ->orWhere(fn ($query) => $query->whereNotNull('payload->reference_controle')->where('payload->reference_controle', '<>', '')))
+            ->orderByDesc('source_id')->groupLimit(1, 'dossier_id')->get(['dossier_id', 'payload'])
+            ->mapWithKeys(function (object $record): array {
+                $payload = json_decode($record->payload, true);
+                $outcome = $payload['status'] ?? $payload['control_outcome'] ?? null;
+
+                return [$record->dossier_id => is_string($outcome) ? ReportOutcome::normalize($outcome) : null];
+            })->all();
+    }
+
+    public function reportOutcome(DossierOperation $operation, array $archivedOutcomes): ?array
+    {
+        $key = ReportOutcome::normalize($operation->control_outcome) ?? $archivedOutcomes[$operation->dossier_id] ?? null;
+        if ($key === null && ! $this->hasFinalReport($operation)) {
+            return null;
+        }
+
+        return [
+            'label' => PostVisitWorkflow::OUTCOMES[$key] ?? 'Avis non renseigné',
+            'tone' => match ($key) {
+                'satisfactory' => 'green',
+                'unsatisfactory' => 'red',
+                'unverifiable' => 'amber',
+                default => 'slate',
+            },
+        ];
+    }
+
+    private function hasFinalReport(DossierOperation $operation): bool
+    {
+        return in_array($operation->legacy_status, DossierStatusCatalog::STATUSES['report']['values'], true);
     }
 
     public function apply(Builder $query, array $filters): Builder

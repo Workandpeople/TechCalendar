@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\MobileAccessToken;
 use App\Models\MobilePushToken;
 use App\Models\User;
+use App\Rules\NewInternalAccountPassword;
+use App\Services\CompleteFirstPassword;
 use App\Services\Mobile\MobileReviewWorkspace;
 use App\Services\PasswordResetLinkSender;
 use Illuminate\Http\JsonResponse;
@@ -115,23 +117,20 @@ class MobileAuthController extends Controller
         ]);
     }
 
-    public function updateFirstPassword(Request $request): JsonResponse
+    public function updateFirstPassword(Request $request, CompleteFirstPassword $passwords): JsonResponse
     {
         $user = $request->user();
 
         abort_unless((bool) $user, 403);
 
         $payload = $request->validate([
-            'password' => ['required', 'confirmed', PasswordRule::defaults()],
+            'password' => ['bail', 'required', 'confirmed', PasswordRule::defaults(), new NewInternalAccountPassword($user)],
         ], [
             'password.required' => 'Renseigne ton nouveau mot de passe.',
             'password.confirmed' => 'La confirmation du mot de passe ne correspond pas.',
         ]);
 
-        $user->forceFill([
-            'password' => Hash::make($payload['password']),
-            'must_change_password' => false,
-        ])->save();
+        $passwords->change($user, $payload['password'], $request->attributes->get('mobile_access_token'));
 
         return response()->json([
             'message' => 'Mot de passe mis à jour.',

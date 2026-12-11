@@ -3,21 +3,18 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Mail\UserCreatedCredentialsMail;
 use App\Models\Department;
 use App\Models\Service;
 use App\Models\User;
 use App\Rules\AvailableUserEmail;
+use App\Services\InternalUserProvisioning;
 use App\Services\PasswordResetLinkSender;
 use App\Services\UserAccountConflict;
 use App\Services\UserBillingPermission;
 use App\Services\UserNameNormalizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -80,7 +77,7 @@ class AdminUserController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, InternalUserProvisioning $provisioning): RedirectResponse
     {
         abort_unless((bool) $request->user()?->admin, 403);
 
@@ -90,6 +87,7 @@ class AdminUserController extends Controller
             'first_name' => ['required', 'string', 'max:120'],
             'last_name' => ['required', 'string', 'max:120'],
             'email' => ['bail', 'required', 'email', 'max:190', new AvailableUserEmail($request->user())],
+            'password' => InternalUserProvisioning::temporaryPasswordRules(),
             'role' => ['required', Rule::in([0, 1, 2])],
             'admin' => ['required', 'boolean'],
             'can_manage_billing' => ['sometimes', 'boolean'],
@@ -108,23 +106,18 @@ class AdminUserController extends Controller
         ]);
         $payload = UserNameNormalizer::normalizePayload($payload);
 
-        $plainPassword = Str::password(10);
-        $user = User::query()->internal()->create([
+        $emailSent = $provisioning->create([
             'first_name' => $payload['first_name'],
             'last_name' => $payload['last_name'],
             'email' => $payload['email'],
             'role' => (int) $payload['role'],
             'admin' => (bool) $payload['admin'],
             'can_manage_billing' => UserBillingPermission::resolve($payload),
-            'password' => Hash::make($plainPassword),
-            'must_change_password' => true,
             ...$this->resolveTechFields($payload),
-        ]);
-        $this->syncTechRelations($user, $payload);
+        ], $payload['password'] ?? null, fn (User $user) => $this->syncTechRelations($user, $payload));
 
-        Mail::to($user->email)->send(new UserCreatedCredentialsMail($user, $plainPassword));
-
-        return redirect()->route('admin.users')->with('status', 'Utilisateur créé et email envoyé.');
+        return redirect()->route('admin.users')->with('status', $emailSent
+            ? 'Utilisateur créé et email envoyé.' : 'Utilisateur créé sans envoi d’e-mail. Le mot de passe devra être changé à la première connexion.');
     }
 
     public function update(Request $request, User $user): RedirectResponse
