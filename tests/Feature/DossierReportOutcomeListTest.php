@@ -2,6 +2,7 @@
 
 use App\Models\Dossier;
 use App\Models\User;
+use App\Services\Crm\DossierRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -48,4 +49,30 @@ it('uses only an explicit archived report for a dossier with one operation', fun
     expect(substr_count($html, 'data-tone="red">Non satisfaisant'))->toBe(1)
         ->and(substr_count($html, 'Avis non renseigné'))->toBe(2)
         ->and($html)->not->toContain('data-tone="green">Satisfaisant');
+});
+
+it('keeps comment bodies out of the report list and loads only the three latest allowed comments on demand', function () {
+    $dossier = Dossier::create(['reference' => 'LAZY-REPORT', 'first_name' => 'Client', 'last_name' => 'Test',
+        'address' => '1 rue du Test', 'city' => 'Lyon']);
+    $dossier->operations()->create()->forceFill(['legacy_status' => 'RAPPORT GENIUS', 'control_outcome' => 'satisfactory'])->save();
+    foreach (['commentaire ancien', 'commentaire deux', 'commentaire trois', 'commentaire privé <script>'] as $body) {
+        $dossier->activities()->create(['kind' => 'comment', 'body' => $body, 'author_id' => auth()->id(),
+            'changed_fields' => ['is_private' => true]]);
+    }
+    $dossier->activities()->create(['kind' => 'comment', 'body' => 'commentaire masqué', 'hidden_at' => now()]);
+
+    $url = route('v2.dossiers.comments.preview', $dossier, false);
+    $html = $this->getJson(route('v2.dossiers.index', ['status' => 'report', 'per_page' => 100]))->assertOk()->json('results');
+    expect($html)->toContain('data-dossier-comments-url="'.$url.'"', 'Voir les 4 commentaires', 'Satisfaisant')
+        ->not->toContain('commentaire deux', 'commentaire privé', 'commentaire masqué', 'data-dossier-comments-content');
+    $preview = $this->getJson($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json('preview');
+    expect($preview)->toContain('commentaire privé', 'commentaire trois', 'commentaire deux')
+        ->not->toContain('<script>', 'commentaire ancien', 'commentaire masqué');
+
+    $entry = app(DossierRegistry::class)->search(auth()->user(), ['status' => 'report'])->first();
+    expect($entry->relationLoaded('comments'))->toBeFalse()
+        ->and($entry->relationLoaded('latestStatusChange'))->toBeTrue();
+
+    $technician = User::factory()->create(['role' => 2, 'admin' => false]);
+    $this->actingAs($technician)->getJson($url)->assertForbidden();
 });

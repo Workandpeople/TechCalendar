@@ -7,6 +7,7 @@ use App\Http\Controllers\Crm\DossierAppointmentController;
 use App\Http\Controllers\Crm\DossierAppointmentRescheduleController;
 use App\Http\Controllers\Crm\DossierArchivingController;
 use App\Http\Controllers\Crm\DossierBillingController;
+use App\Http\Controllers\Crm\DossierCommentPreviewController;
 use App\Http\Controllers\Crm\DossierController;
 use App\Http\Controllers\Crm\DossierExportController;
 use App\Http\Controllers\Crm\DossierGlobalPlusController;
@@ -34,6 +35,8 @@ Route::prefix('v2')->name('v2.')->middleware(['auth', EnsureCrmV2Enabled::class,
     Route::get('/documents/{document}', [DossierController::class, 'download'])->name('documents.download');
     Route::patch('/documents/{document}/partage', [DossierController::class, 'shareDocument'])->name('documents.sharing');
     Route::patch('/dossiers/{dossier}/commentaires/{comment}/partage', [DossierController::class, 'shareComment'])->whereNumber('comment')->name('dossiers.comments.sharing');
+    Route::get('/dossiers/{dossier}/commentaires/apercu', DossierCommentPreviewController::class)
+        ->withTrashed()->middleware('throttle:60,1,dossier-comment-preview')->name('dossiers.comments.preview');
     Route::get('/dossiers/{dossier}', [DossierController::class, 'show'])->withTrashed()->name('dossiers.show');
     Route::get('/dossiers/{dossier}/sms/suivi', [DossierSmsController::class, 'status'])->middleware('throttle:60,1')->name('dossiers.sms.status');
     Route::post('/dossiers/{dossier}/sms/apercu', [DossierSmsController::class, 'preview'])->middleware('throttle:30,1')->name('dossiers.sms.preview');

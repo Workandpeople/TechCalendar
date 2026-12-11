@@ -40,6 +40,7 @@ test('updates indicators and announces new incidents even if other incidents wer
     assert.equal(ui.requests[0].options.method, undefined);
     assert.equal(ui.requests[0].options.cache, 'no-store');
     assert.equal(ui.requests[0].options.credentials, 'same-origin');
+    assert.equal(ui.requests[0].options.headers['X-Planning-Count-Mode'], 'poll');
 });
 
 test('has no polling on external or hidden pages and respects bfcache pause/resume', async () => {

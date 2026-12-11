@@ -31,7 +31,7 @@
         @php
             /** @var \App\Models\User $user */
             $user = auth()->user();
-            $notifications = app(\App\Services\SidebarNotifications::class)->forUser($user) + ['incidents' => null];
+            $notifications = app(\App\Services\SidebarNotifications::class)->forUser($user, useCachedIndicators: true) + ['incidents' => null];
             $bookingCounts = $notifications['booking_counts'] ?? ['sources' => ['cofrac' => $notifications['pending'], 'lots' => 0, 'mar' => 0], 'complete' => true];
             $bookingCountTitle = 'Cofrac : '.$bookingCounts['sources']['cofrac'].' · Lots : '.$bookingCounts['sources']['lots'].' · MAR : '.($bookingCounts['sources']['mar'] ?? 'indisponible');
 
@@ -115,7 +115,7 @@
         @endphp
 
         <div class="flex h-screen overflow-hidden" data-sidebar-storage-key="techcalendar.sidebar.sections.v2.{{ $user->id }}"
-            @if (config('crm.v2_enabled') && $user->can('viewAny', \App\Models\Dossier::class)) data-booking-counts-url="{{ route('planner.book.counts', [], false) }}" @endif>
+            @if (config('crm.v2_enabled') && $user->can('viewAny', \App\Models\Dossier::class)) data-booking-counts-url="{{ route('planner.book.counts', [], false) }}" data-booking-counts-complete="{{ $bookingCounts['complete'] ? 'true' : 'false' }}" @endif>
             @if ($showSidebar)
                 <aside id="app-sidebar" class="app-sidebar hidden h-screen shrink-0 overflow-y-auto border-r border-[color:var(--gc-border)] bg-white lg:block">
                     <div class="sidebar-header flex h-16 items-center border-b border-[color:var(--gc-border)] px-4">

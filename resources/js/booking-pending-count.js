@@ -52,19 +52,19 @@ export function initBookingPendingCounts(root = document, browser = window) {
     } catch { return; }
     panel.dataset.bookingCountsReady = 'true';
     let controller = null, timer, paused = false, stopped = false, delay = 45000;
-    const schedule = () => {
+    const schedule = (wait = delay) => {
         browser.clearTimeout(timer);
-        if (!root.hidden && !paused && !stopped) timer = browser.setTimeout(check, delay);
+        if (!root.hidden && !paused && !stopped) timer = browser.setTimeout(check, wait);
     };
     const cancel = () => { browser.clearTimeout(timer); controller?.abort(); controller = null; };
-    const check = async () => {
+    const check = async (refresh = false) => {
         if (controller || root.hidden || paused || stopped) return;
         const own = new AbortController();
         controller = own;
         const timeout = browser.setTimeout(() => own.abort(), 8000);
         try {
             const response = await browser.fetch(endpoint.href, { credentials: 'same-origin', cache: 'no-store',
-                headers: { Accept: 'application/json' }, signal: own.signal });
+                headers: { Accept: 'application/json', ...(!refresh && { 'X-Planning-Count-Mode': 'poll' }) }, signal: own.signal });
             if (controller !== own || own.signal.aborted) return;
             if (response.redirected || [401, 403, 419].includes(response.status)) { stopped = true; return; }
             if (!response.ok || !/^application\/json(?:;|$)/i.test(response.headers.get('Content-Type') || '')) throw new Error('Unavailable');
@@ -79,12 +79,13 @@ export function initBookingPendingCounts(root = document, browser = window) {
             if (controller === own) { controller = null; schedule(); }
         }
     };
-    const refresh = () => { cancel(); void check(); };
+    const refresh = () => { cancel(); void check(true); };
     root.addEventListener('visibilitychange', () => { cancel(); if (!root.hidden) void check(); });
     root.addEventListener('techcalendar:booking-pending-changed', refresh);
     root.addEventListener('techcalendar:appointment-rescheduled', refresh);
     root.querySelector('[data-mymar-pending]')?.addEventListener('cofrac:mymar:changed', refresh);
     browser.addEventListener('pagehide', () => { paused = true; cancel(); });
-    browser.addEventListener('pageshow', () => { paused = false; void check(); });
-    void check();
+    browser.addEventListener('pageshow', () => { if (paused) { paused = false; void check(); } });
+    if (panel.dataset.bookingCountsComplete === 'true') schedule(15000);
+    else void check();
 }

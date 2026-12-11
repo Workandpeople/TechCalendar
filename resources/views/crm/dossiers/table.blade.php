@@ -75,7 +75,9 @@
                                         @else<span class="gc-dossier-cell-muted">Non placé</span>@endif
                                         @break
                                     @case('client')
-                                        <a class="gc-dossier-client gc-dossier-cell-lines" data-dossier-comments-trigger href="{{ route('v2.dossiers.show', $dossier) }}">{{ $dossier->beneficiaryLabel() }}</a>
+                                        <a class="gc-dossier-client gc-dossier-cell-lines" data-dossier-comments-trigger
+                                            @if ($dossier->comments_count > 0) data-dossier-comments-url="{{ route('v2.dossiers.comments.preview', $dossier, false) }}" @endif
+                                            href="{{ route('v2.dossiers.show', $dossier) }}">{{ $dossier->beneficiaryLabel() }}</a>
                                         @foreach (\App\Services\Crm\DossierSections::badges($dossier) as $badge)<span class="gc-dossier-status" data-tone="blue">{{ $badge }}</span>@endforeach
                                         @php($billingSummary = \App\Services\Crm\DossierBillingService::summary($dossier))
                                         @if ($billingSummary['tone'] !== 'slate')<a href="{{ route('v2.dossiers.show', $dossier) }}#facturation"><x-billing-badge :label="$billingSummary['label']" :tone="$billingSummary['tone']" /></a>@endif
@@ -84,7 +86,6 @@
                                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 15a3 3 0 0 1-3 3H8l-5 4V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3z"/></svg>
                                             {{ $dossier->comments_count }}
                                         </a>
-                                        @include('crm.dossiers.comments-preview', ['dossier' => $dossier])
                                         @break
                                     @case('address')
                                         <button type="button" class="gc-dossier-map-trigger" data-dossier-map-url="{{ route('v2.dossiers.map', $dossier) }}" data-dossier-map-address="{{ $address['full'] }}"

@@ -27,7 +27,9 @@ class TechnicianIncidentController extends Controller
 
     public function counts(Request $request, TechnicianIncidentInbox $inbox): JsonResponse
     {
-        return response()->json($inbox->counts($request->user()))->header('Cache-Control', 'private, no-store');
+        return response()->json($inbox->counts($request->user(),
+            refreshIndicators: $request->header('X-Planning-Count-Mode') !== 'poll'))
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function update(ReviewTechnicianIncidentRequest $request, TechnicianIncident $incident, TechnicianIncidentInbox $inbox): RedirectResponse

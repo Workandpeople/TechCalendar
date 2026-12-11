@@ -133,6 +133,24 @@ it('uses aggregate queries without the booking page lot limit or loading individ
     expect($queries)->toHaveCount(2);
 });
 
+it('reuses the local counts for polling and refreshes the snapshot after a planning action', function () {
+    $operation = ($this->operation)();
+    $this->actingAs($this->actor);
+    $url = route('planner.book.counts');
+    $poll = ['X-Planning-Count-Mode' => 'poll'];
+    $this->getJson($url, $poll)->assertOk()->assertJsonPath('total', 1);
+    $operation->forceFill(['legacy_status' => 'RDV ATTENTE VISITE'])->save();
+
+    $this->getJson($url, $poll)->assertOk()->assertJsonPath('total', 1);
+    $this->getJson($url)->assertOk()->assertJsonPath('total', 0);
+    $this->getJson($url, $poll)->assertOk()->assertJsonPath('total', 0);
+
+    ($this->operation)();
+    $this->travel(16)->seconds();
+    $this->getJson($url, $poll)->assertOk()->assertJsonPath('total', 1);
+    Http::assertNothingSent();
+});
+
 it('reads only the MAR after works aggregate asynchronously and reuses it on every page', function () {
     ($this->enableMar)();
     ($this->operation)();

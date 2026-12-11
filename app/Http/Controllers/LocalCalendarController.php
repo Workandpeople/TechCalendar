@@ -19,7 +19,7 @@ final class LocalCalendarController extends Controller
         Auth::guard('web')->setUser($actor);
         app()->instance(SidebarNotifications::class, new class extends SidebarNotifications
         {
-            public function forUser(User $user): array
+            public function forUser(User $user, bool $useCachedIndicators = false): array
             {
                 return ['settings' => 0, 'today' => 0, 'pending' => 3];
             }

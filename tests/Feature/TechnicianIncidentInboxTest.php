@@ -75,6 +75,20 @@ it('shows a shared inbox with proofs and an independent accounting indicator', f
     expect(app(SidebarNotifications::class)->forUser($this->admin)['incidents']['pending'])->toBe(1);
 });
 
+it('shares short-lived counts only within the allowed billing scope and refreshes on demand', function () {
+    $url = route('planner.incidents.counts');
+    $poll = ['X-Planning-Count-Mode' => 'poll'];
+    $this->getJson($url, $poll)->assertOk()->assertJsonPath('billing', 1);
+    $this->actingAs($this->planner)->getJson($url, $poll)->assertOk()
+        ->assertJsonPath('pending', 1)->assertJsonPath('billing', null);
+
+    $this->incident->update(['planning_status' => 'resolved']);
+    $this->getJson($url, $poll)->assertOk()->assertJsonPath('pending', 1);
+    $this->getJson($url)->assertOk()->assertJsonPath('pending', 0)->assertJsonPath('billing', null);
+    $this->getJson($url, $poll)->assertOk()->assertJsonPath('pending', 0);
+    $this->actingAs($this->tech)->getJson($url, $poll)->assertForbidden();
+});
+
 it('never exposes incident or accounting data to technicians external or password gated accounts', function ($kind) {
     $actor = match ($kind) {
         'tech' => $this->tech,

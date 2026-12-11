@@ -15,18 +15,19 @@ export function initTechnicianIncidentNotifications(root = document, browser = w
     let changeRevision = Number(panel.dataset.changeRevision) || 0;
     let changeFingerprint = panel.dataset.changeFingerprint || '';
     let timer, controller, paused = false, stopped = false, delay = 45000;
-    const cancel = () => { browser.clearTimeout(timer); controller?.abort(); };
+    const cancel = () => { browser.clearTimeout(timer); controller?.abort(); controller = null; };
     const schedule = () => {
         browser.clearTimeout(timer);
         if (!root.hidden && !paused && !stopped) timer = browser.setTimeout(check, delay);
     };
-    const check = async () => {
+    const check = async (refresh = false) => {
         if (controller || root.hidden || paused || stopped) return;
         const current = new AbortController(); controller = current;
         const timeout = browser.setTimeout(() => current.abort(), 10000);
         try {
             const response = await browser.fetch(panel.dataset.countsUrl, { credentials: 'same-origin', cache: 'no-store',
-                headers: { Accept: 'application/json' }, signal: current.signal });
+                headers: { Accept: 'application/json', ...(!refresh && { 'X-Planning-Count-Mode': 'poll' }) }, signal: current.signal });
+            if (controller !== current || current.signal.aborted) return;
             if (response.redirected || [401, 403, 419].includes(response.status)) { stopped = true; return; }
             if (!response.ok) throw new Error('Incident counts unavailable');
             const counts = await response.json();
@@ -51,15 +52,14 @@ export function initTechnicianIncidentNotifications(root = document, browser = w
             latest = Math.max(latest, counts.latest_id);
             delay = 45000;
         } catch {
-            delay = Math.min(delay * 2, 300000);
+            if (controller === current) delay = Math.min(delay * 2, 300000);
         } finally {
             browser.clearTimeout(timeout);
-            if (controller === current) controller = null;
-            schedule();
+            if (controller === current) { controller = null; schedule(); }
         }
     };
     root.addEventListener('visibilitychange', () => { cancel(); if (!root.hidden) schedule(); });
-    root.addEventListener('techcalendar:appointment-rescheduled', () => { if (!root.hidden) void check(); });
+    root.addEventListener('techcalendar:appointment-rescheduled', () => { cancel(); void check(true); });
     browser.addEventListener('pagehide', () => { paused = true; cancel(); });
     browser.addEventListener('pageshow', () => { paused = false; schedule(); });
     schedule();

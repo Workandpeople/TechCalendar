@@ -45,28 +45,31 @@ class DossierController extends Controller
     public function index(DossierListRequest $request, DossierRegistry $registry): View|JsonResponse
     {
         $filters = $request->validated();
-        $includeCategories = ! $request->expectsJson() || $request->header('X-Dossier-Categories') !== 'unchanged';
+        $json = $request->expectsJson();
+        $table = app(DossierTable::class);
+        $includeCategories = ! $json || $request->header('X-Dossier-Categories') !== 'unchanged';
         $facets = $includeCategories ? app(DossierListFacets::class)->options($request->user(), $filters) : null;
 
         $data = [
             'filters' => $filters,
             'dossiers' => $registry->search($request->user(), $filters),
             'categories' => $includeCategories ? $registry->categories($request->user(), $filters) : [],
-            'table' => app(DossierTable::class),
-            'planningUsers' => app(DossierPlanningAssignment::class)->users(),
+            'table' => $table,
+            'planningUsers' => ! $json || isset($table->columns($filters)['planning_user'])
+                ? app(DossierPlanningAssignment::class)->users() : collect(),
             'technicians' => ($filters['status'] ?? null) === 'awaiting_visit'
                 ? User::query()->internal()->where('role', 2)->where('admin', false)->with('services:id')->orderBy('last_name')->get(['id', 'first_name', 'last_name'])
                 : collect(),
         ];
 
-        if ($request->expectsJson()) {
+        if ($json) {
             return response()->json([
                 'categories' => $includeCategories ? view('crm.dossiers.categories', $data)->render() : null,
                 'results' => view('crm.dossiers.results', $data)->render(),
                 'total' => $data['dossiers']->total(),
                 'page' => $data['dossiers']->currentPage(),
                 'filter_options' => $facets,
-            ])->header('Cache-Control', 'private, no-store');
+            ], options: JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)->header('Cache-Control', 'private, no-store');
         }
 
         return view('crm.dossiers.index', [

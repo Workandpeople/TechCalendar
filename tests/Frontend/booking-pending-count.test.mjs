@@ -13,7 +13,7 @@ function counter(text = '0') {
     return node;
 }
 
-function fixture({ enabled = true, hidden = false, endpoint = '/planner/book/counts', response = counts(), deferred = false } = {}) {
+function fixture({ enabled = true, hidden = false, endpoint = '/planner/book/counts', response = counts(), deferred = false, complete } = {}) {
     const events = {}, browserEvents = {}, marEvents = {}, timers = new Map(), requests = [], replies = [], resolvers = [];
     let nextTimer = 1;
     const pending = [counter('1'), counter('1')], sections = [counter('6'), counter('6')];
@@ -24,7 +24,7 @@ function fixture({ enabled = true, hidden = false, endpoint = '/planner/book/cou
         return node;
     });
     sections.forEach((node, index) => { node.closest = () => ({ querySelectorAll: () => [pending[index], changes[index]] }); });
-    const panel = { dataset: { bookingCountsUrl: endpoint } };
+    const panel = { dataset: { bookingCountsUrl: endpoint, bookingCountsComplete: complete } };
     const root = { hidden,
         querySelector: selector => selector === '[data-booking-counts-url]' ? (enabled ? panel : null)
             : selector === '[data-mymar-pending]' ? { addEventListener(name, fn) { marEvents[name] = fn; } } : null,
@@ -65,6 +65,15 @@ test('updates both booking badges without overwriting the sum of the folded Plan
     for (const node of ui.sections) assert.equal(node.textContent, '435');
     assert.equal(ui.requests[0].options.cache, 'no-store');
     assert.equal(ui.requests[0].options.credentials, 'same-origin');
+    assert.equal(ui.requests[0].options.headers['X-Planning-Count-Mode'], 'poll');
+});
+
+test('does not request the count immediately if the page already shows a complete count', async () => {
+    const ui = fixture({ complete: 'true' });
+    ui.browserEvents.pageshow();
+    assert.equal(ui.requests.length, 0);
+    await ui.tick(15000);
+    assert.equal(ui.requests.length, 1);
 });
 
 test('explicitly displays an incomplete MAR source instead of a false complete total', async () => {
@@ -121,6 +130,7 @@ test('refreshes on source actions and discards responses from an older in flight
     const ui = fixture({ deferred: true });
     assert.equal(ui.resolvers.length, 1);
     ui.events['techcalendar:booking-pending-changed']();
+    assert.equal(ui.requests[1].options.headers['X-Planning-Count-Mode'], undefined);
     assert.equal(ui.requests[0].options.signal.aborted, true);
     ui.resolvers[1](counts(2, 0, 3)); await settle();
     ui.resolvers[0](counts(100, 100, 100)); await settle();

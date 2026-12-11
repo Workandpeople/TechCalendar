@@ -32,18 +32,21 @@ class DossierRegistry
     {
         $query = $this->matchingQuery($actor, $filters);
 
-        $query = app(DossierTable::class)->apply($query, $filters)->with([
-            'client', 'delegataire', 'operations.service', 'operations.billing', 'planningUser:id,first_name,last_name,deleted_at',
-            'latestStatusChange',
+        $table = app(DossierTable::class);
+        $query = $table->apply($query, $filters)->with([
+            'client', 'delegataire', 'operations.service', 'operations.billing',
             'listingAppointment.technician' => fn ($query) => $query->withTrashed()->with('departments'),
-            'comments' => fn ($query) => $query->withAuthorLabel()
-                ->orderByDesc('created_at')->orderByDesc('id')->limit(3),
-        ])->withCount(['appointments', 'comments']);
+        ])->withCount('comments');
+        if (isset($table->columns($filters)['planning_user'])) {
+            $query->with('planningUser:id,first_name,last_name,deleted_at');
+        }
         $dossiers = $query->paginate($filters['per_page'] ?? 10);
         if ($dossiers->currentPage() > $dossiers->lastPage()) {
             // A deletion can remove the last page; reuse the count and keep the active filters.
             $dossiers = $query->paginate($dossiers->perPage(), ['*'], 'page', $dossiers->lastPage(), $dossiers->total());
         }
+
+        $table->loadLatestStatusChanges($dossiers->getCollection());
 
         return $dossiers->withQueryString();
     }

@@ -5,6 +5,7 @@ namespace App\Services\Tech;
 use App\Models\TechnicianIncident;
 use App\Models\User;
 use App\Services\Crm\AppointmentChangeReviews;
+use App\Services\PlanningCounterCache;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -12,14 +13,24 @@ use Illuminate\Validation\ValidationException;
 
 class TechnicianIncidentInbox
 {
-    public function counts(User $actor): array
+    public function counts(User $actor, ?bool $refreshIndicators = null): array
     {
         Gate::forUser($actor)->authorize('viewAny', TechnicianIncident::class);
+        $canReviewBilling = Gate::forUser($actor)->allows('reviewBilling', TechnicianIncident::class);
+        $compute = fn () => $this->liveCounts($actor, $canReviewBilling);
 
+        // The inbox is global to authorized staff; the billing count is not.
+        return $refreshIndicators === null ? $compute() : PlanningCounterCache::snapshot(
+            $canReviewBilling ? 'incidents:billing' : 'incidents:planning', $compute, $refreshIndicators,
+        );
+    }
+
+    private function liveCounts(User $actor, bool $canReviewBilling): array
+    {
         return [
             'appointment_changes' => app(AppointmentChangeReviews::class)->counts($actor),
             'pending' => TechnicianIncident::where('planning_status', 'pending')->count(),
-            'billing' => Gate::forUser($actor)->allows('reviewBilling', TechnicianIncident::class)
+            'billing' => $canReviewBilling
                 ? TechnicianIncident::whereIn('billing_status', ['review', 'billable'])->count() : null,
             'latest_id' => (int) TechnicianIncident::max('id'),
         ];

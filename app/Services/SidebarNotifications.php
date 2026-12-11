@@ -9,15 +9,18 @@ use App\Services\Tech\TechnicianIncidentInbox;
 
 class SidebarNotifications
 {
-    public function forUser(User $user): array
+    public function forUser(User $user, bool $useCachedIndicators = false): array
     {
         if ($user->isExternal()) {
             return ['settings' => 0, 'today' => 0, 'pending' => 0, 'incidents' => null];
         }
 
-        $incidents = $user->can('viewAny', TechnicianIncident::class) ? app(TechnicianIncidentInbox::class)->counts($user) : null;
+        $refreshIndicators = $useCachedIndicators ? false : null;
+        $incidents = $user->can('viewAny', TechnicianIncident::class)
+            ? app(TechnicianIncidentInbox::class)->counts($user, $refreshIndicators) : null;
         $booking = $user->admin || in_array($user->role, [0, 1], true)
-            ? app(BookingPendingCounts::class)->snapshot() : ['sources' => ['cofrac' => 0, 'lots' => 0, 'mar' => 0], 'total' => 0, 'complete' => true];
+            ? app(BookingPendingCounts::class)->snapshot(refreshIndicators: $refreshIndicators)
+            : ['sources' => ['cofrac' => 0, 'lots' => 0, 'mar' => 0], 'total' => 0, 'complete' => true];
 
         return [
             'appointment_changes' => $incidents['appointment_changes']['pending'] ?? 0,

@@ -4,6 +4,7 @@ namespace App\Services\Crm;
 
 use App\Models\Appointment;
 use App\Models\Dossier;
+use App\Models\DossierActivity;
 use App\Models\DossierOperation;
 use App\Services\ImportedAddressCleaner;
 use App\Support\ReportOutcome;
@@ -96,6 +97,19 @@ class DossierTable
         $total = array_sum($weights);
 
         return array_map(fn ($weight) => $weight / $total, $weights);
+    }
+
+    public function loadLatestStatusChanges(Collection $dossiers): void
+    {
+        if ($dossiers->isEmpty()) {
+            return;
+        }
+
+        // Bound the status-history scan to the current page before ranking rows.
+        $changes = DossierActivity::query()->whereIn('dossier_id', $dossiers->pluck('id'))->statusChanges()
+            ->orderByDesc('created_at')->orderByDesc('id')->groupLimit(1, 'dossier_id')
+            ->get(['id', 'dossier_id', 'kind', 'changed_fields', 'created_at'])->keyBy('dossier_id');
+        $dossiers->each(fn (Dossier $dossier) => $dossier->setRelation('latestStatusChange', $changes->get($dossier->id)));
     }
 
     public function archivedReportOutcomes(Collection $dossiers): array
