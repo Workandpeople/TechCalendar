@@ -53,6 +53,11 @@
             <input id="document" name="document" type="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx" class="block w-full min-w-0 text-sm" data-document-max-bytes="{{ \App\Services\DocumentUpload::MAX_BYTES }}">
         </label>
         <x-content-audience :value="old('audience', old('document_type') === 'report' ? 'shared' : 'client')" />
-        <footer class="gc-dialog-actions"><button type="button" class="gc-btn-secondary" data-dialog-close>Annuler</button><button type="submit" class="gc-btn-primary"><x-nav-icon name="upload" />Enregistrer le document</button></footer>
+        <footer class="gc-dialog-actions">
+            <x-document-upload-progress />
+            <p class="w-full text-sm text-red-800" role="alert" data-upload-error hidden></p>
+            <button type="button" class="gc-btn-secondary" data-dialog-close>Annuler</button>
+            <button type="submit" class="gc-btn-primary"><x-nav-icon name="upload" />Enregistrer le document</button>
+        </footer>
     </form>
 </x-dossier-dialog>

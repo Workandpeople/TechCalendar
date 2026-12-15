@@ -42,7 +42,14 @@
                         <div><label class="gc-label" for="{{ $prefix }}-name">Nom du document (facultatif)</label><input class="gc-input" id="{{ $prefix }}-name" name="document_name" maxlength="190" value="{{ $failedResponse ? old('document_name') : '' }}"></div>
                     @endcan
                     <p class="gc-portal-muted">Les éléments transmis sont partagés avec notre équipe et les comptes autorisés de votre organisation.</p>
-                    <footer class="gc-dialog-actions"><button class="gc-btn-secondary" type="button" data-dialog-close>Pas encore</button><button class="gc-btn-warning" type="submit"><x-nav-icon name="check" />Transmettre pour recontrôle</button></footer>
+                    <footer class="gc-dialog-actions">
+                        @can('uploadCorrectionDocument', $dossier)
+                            <x-document-upload-progress />
+                            <p class="w-full text-sm text-red-800" role="alert" data-upload-error hidden></p>
+                        @endcan
+                        <button class="gc-btn-secondary" type="button" data-dialog-close>Pas encore</button>
+                        <button class="gc-btn-warning" type="submit"><x-nav-icon name="check" />Transmettre pour recontrôle</button>
+                    </footer>
                 </form>
             </x-dossier-dialog>
         @endif

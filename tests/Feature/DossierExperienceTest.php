@@ -46,6 +46,37 @@ afterEach(function () {
     Queue::assertNothingPushed();
 });
 
+it('confirms a progress upload only after storage and keeps the success message for the next page', function (string $flow) {
+    $correction = $flow === 'correction';
+    if ($correction) {
+        $this->operation->forceFill(['legacy_status' => 'NON CONFORMITES'])->save();
+    }
+    if ($flow !== 'staff') {
+        $this->actingAs($this->clientUser);
+    }
+    $page = route($flow === 'staff' ? 'v2.dossiers.show' : 'client.dossiers.show', $this->dossier);
+    $this->get($page)->assertOk()->assertSee('data-upload-meter', false);
+    $url = match ($flow) {
+        'staff' => route('v2.dossiers.documents.store', $this->dossier),
+        'client' => route('client.dossiers.upload', $this->dossier),
+        'correction' => route('client.dossiers.recontrol', [$this->dossier, $this->operation]),
+    };
+    $anchor = match ($flow) {
+        'staff' => '#documents',
+        'client' => '#client-documents',
+        'correction' => '',
+    };
+    $data = $correction ? ['version' => $this->dossier->fresh()->version] : ['name' => 'Preuve'];
+    $headers = ['X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'application/json'];
+    $this->post($url, $data + ['document' => UploadedFile::fake()->create('bad.txt', 1, 'text/plain')], $headers)
+        ->assertUnprocessable()->assertJsonValidationErrors('document');
+    expect($this->dossier->documents()->count())->toBe(0);
+
+    $this->post($url, $data + ['document' => UploadedFile::fake()->image('photo.jpg')], $headers)
+        ->assertCreated()->assertExactJson(['url' => $page.$anchor])->assertSessionHas('status');
+    Storage::disk('local')->assertExists($this->dossier->documents()->sole()->path);
+})->with(['staff', 'client', 'correction']);
+
 it('finds the dossier by either assigned organisation without changing the beneficiary', function () {
     foreach ([$this->client, $this->delegataire] as $organisation) {
         $this->get(route('v2.dossiers.index', ['delegataire_id' => $organisation->id, 'sort' => 'company']))

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Crm\DossierDocumentRequest;
 use App\Http\Requests\Crm\DossierListRequest;
 use App\Http\Requests\Crm\DossierRequest;
+use App\Http\Responses\DocumentUploadResponse;
 use App\Models\Appointment;
 use App\Models\CapceeAutomaticSubmission;
 use App\Models\Dossier;
@@ -193,12 +194,13 @@ class DossierController extends Controller
         return redirect()->to(route('v2.dossiers.show', $dossier).'#commentaires')->with('status', $audience['client_visible'] ? 'Commentaire partagé selon les destinataires choisis.' : 'Commentaire interne ajouté.');
     }
 
-    public function document(DossierDocumentRequest $request, Dossier $dossier, DossierDocumentIntake $intake): RedirectResponse
+    public function document(DossierDocumentRequest $request, Dossier $dossier, DossierDocumentIntake $intake): DocumentUploadResponse
     {
         $data = $request->validated();
         $intake->store($request->user(), $dossier, $data, ContentAudience::fromRequest($request, ($data['document_type'] ?? null) === 'report' ? 'shared' : 'client'));
 
-        return redirect()->to(route('v2.dossiers.show', $dossier).'#documents')->with('status', 'Document enregistré. Pour un délégataire CAPCEE, consulte le suivi de la transmission après validation du rapport.');
+        return new DocumentUploadResponse(route('v2.dossiers.show', $dossier).'#documents',
+            'Document enregistré. Pour un délégataire CAPCEE, consulte le suivi de la transmission après validation du rapport.');
     }
 
     public function download(DossierDocument $document, Request $request, DossierRegistry $registry): BinaryFileResponse

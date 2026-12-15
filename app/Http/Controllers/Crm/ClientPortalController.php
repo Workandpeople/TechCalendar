@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Crm\ClientCorrectionRequest;
 use App\Http\Requests\Crm\ClientDossierListRequest;
 use App\Http\Requests\Crm\ClientDossierRequest;
+use App\Http\Responses\DocumentUploadResponse;
 use App\Models\Dossier;
 use App\Models\DossierDocument;
 use App\Models\DossierOperation;
@@ -99,7 +100,7 @@ class ClientPortalController extends Controller
             ['document.max' => DocumentUpload::TOO_LARGE]);
         $registry->addDocument($request->user(), $dossier, $data['document'], $data['name']);
 
-        return redirect()->route('client.dossiers.show', $dossier)->with('status', 'Document transmis à notre équipe.');
+        return new DocumentUploadResponse(route('client.dossiers.show', $dossier).'#client-documents', 'Document transmis à notre équipe.');
     }
 
     public function download(Request $request, DossierDocument $document, DossierRegistry $registry)
@@ -121,8 +122,8 @@ class ClientPortalController extends Controller
 
         $visible = app(ClientAccess::class)->viewDossier($request->user(), $dossier);
 
-        return redirect()->route($visible ? 'client.dossiers.show' : 'client.dossiers', $visible ? [$dossier] : [])
-            ->with('status', 'Votre réponse a été transmise. La prestation est maintenant en recontrôle auprès de notre équipe.');
+        return new DocumentUploadResponse(route($visible ? 'client.dossiers.show' : 'client.dossiers', $visible ? [$dossier] : []),
+            'Votre réponse a été transmise. La prestation est maintenant en recontrôle auprès de notre équipe.');
     }
 
     public function archive(Request $request, Dossier $dossier, int $document, CollectedDossierDocuments $documents)

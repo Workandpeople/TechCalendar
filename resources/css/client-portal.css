@@ -111,7 +111,7 @@
     .gc-portal-information dt { font-size: .7rem; color: var(--portal-muted); margin-bottom: .25rem; }
     .gc-portal-information dd { font-size: .85rem; line-height: 1.6; overflow-wrap: anywhere; }
     .gc-portal-muted { font-size: .75rem; color: var(--portal-muted); line-height: 1.6; }
-    .gc-portal-form { display: grid; gap: 1.25rem; }
+    .gc-portal-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
     .gc-portal-dossier .gc-dossier-dialog { width: min(680px, calc(100vw - 24px)); }
     .gc-portal-form-intro { padding: 1rem; background: #eef5ff; border: 1px solid #d3e3f9; border-radius: .7rem; color: #3f5977; font-size: .85rem; line-height: 1.65; }
     .gc-portal-form-intro strong { display: block; color: var(--portal-ink); margin-bottom: .25rem; }

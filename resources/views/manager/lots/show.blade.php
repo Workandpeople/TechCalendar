@@ -347,6 +347,7 @@
                                         </div>
                                         <form id="lot-documents-upload-form" class="mt-4 hidden space-y-3">
                                             <div id="lot-documents-upload-list" class="space-y-3"></div>
+                                            <x-document-upload-progress />
                                             <button id="lot-documents-upload-submit" type="submit" class="gc-btn-primary inline-flex h-11 w-full items-center justify-center">Ajouter au dossier</button>
                                         </form>
                                         <p id="lot-documents-upload-status" class="mt-3 hidden text-sm"></p>
@@ -859,6 +860,7 @@
                         </div>
                         <form id="lot-physical-documents-upload-form" class="mt-3 hidden space-y-3">
                             <div id="lot-physical-documents-upload-list" class="space-y-2"></div>
+                            <x-document-upload-progress />
                             <button id="lot-physical-documents-upload-submit" type="submit" class="gc-btn-primary w-full justify-center">Ajouter les documents</button>
                         </form>
                         <p id="lot-physical-documents-upload-status" class="mt-3 hidden text-sm"></p>
@@ -1072,6 +1074,7 @@
                     </div>
                     <form id="lot-contact-documents-upload-form" class="mt-3 hidden space-y-3">
                         <div id="lot-contact-documents-upload-list" class="space-y-2"></div>
+                        <x-document-upload-progress />
                         <button id="lot-contact-documents-upload-submit" type="submit" class="gc-btn-primary w-full justify-center">Ajouter les documents</button>
                     </form>
                     <p id="lot-contact-documents-upload-status" class="mt-3 hidden text-sm"></p>
@@ -1873,6 +1876,8 @@
         }
 
         function stageDocumentFiles(context, files) {
+            if (context.submit?.disabled) return;
+            context.uploadedCount = 0;
             context.stagedFiles = Array.from(files || []);
             const tooLarge = context.stagedFiles.some(file => file.size > {{ \App\Services\DocumentUpload::MAX_BYTES }});
             if (tooLarge) context.stagedFiles = [];
@@ -1897,57 +1902,30 @@
                 return;
             }
 
-            context.submit.disabled = true;
-            context.submit.textContent = 'Ajout en cours...';
-            setDocumentUploadStatus(context.status, 'Upload des documents en cours...');
-
-            let latestAppointment = appointment;
+            const meter = context.form.querySelector('[data-upload-meter]');
+            const controls = [context.dropzone, context.uploadList, ...context.lockedControls];
+            const busy = active => {
+                context.form.toggleAttribute('data-upload-busy', active);
+                context.submit.disabled = active;
+                controls.forEach(control => { control.inert = active; });
+            };
+            busy(true);
+            clearDocumentUploadStatus(context.status);
 
             try {
-                for (let index = 0; index < context.stagedFiles.length; index++) {
-                    const file = context.stagedFiles[index];
-                    const nameInput = context.uploadList?.querySelector(`[data-staged-document-name="${index}"]`);
-                    const audienceInput = context.uploadList?.querySelector(`[data-staged-document-audience="${index}"]`);
-                    const privateInput = context.uploadList?.querySelector(`[data-staged-document-private="${index}"]`);
-                    const formData = new FormData();
-
-                    formData.append('document', file);
-                    formData.append('name', fixedName || nameInput?.value || file.name);
-                    if (audienceInput) {
-                        formData.append('audience', audienceInput.value);
-                    } else {
-                        formData.append('is_private', privateInput?.checked ? '1' : '0');
-                    }
-
-                    const response = await fetch(appointment.documents_upload_url, {
-                        method: 'POST',
-                        headers: {
-                            Accept: 'application/json',
-                            'X-CSRF-TOKEN': lotDetailCsrfToken,
-                        },
-                        body: formData,
-                    });
-                    const payload = await response.json();
-
-                    if (!response.ok) {
-                        throw new Error(payload.message || Object.values(payload.errors || {})?.[0]?.[0] || 'Upload impossible.');
-                    }
-
-                    latestAppointment = payload.appointment || latestAppointment;
-                    updateLotAppointmentState(latestAppointment);
-                    context.onAppointmentUpdated?.(latestAppointment);
-                }
-
+                await window.TechCalendarHttp.uploadLotDocuments(context, appointment, fixedName, lotDetailCsrfToken);
                 context.stagedFiles = [];
                 context.form?.classList.add('hidden');
                 context.fileInput.value = '';
                 renderStagedDocumentFiles([], context.uploadList);
                 setDocumentUploadStatus(context.status, 'Documents ajoutés.', '#15803d');
             } catch (error) {
-                setDocumentUploadStatus(context.status, error.message || 'Upload impossible.', '#be123c');
+                const count = context.uploadedCount;
+                const prefix = count ? `${count}/${context.stagedFiles.length} déjà enregistrés. ` : '';
+                setDocumentUploadStatus(context.status, prefix + error.message, '#be123c');
             } finally {
-                context.submit.disabled = false;
-                context.submit.textContent = context.submitLabel;
+                meter.hidden = true;
+                busy(false);
             }
         }
 
@@ -2055,6 +2033,7 @@
         }
 
         async function loadLotDocuments() {
+            if (lotDocumentsUploadSubmit?.disabled) return;
             const url = new URL(lotDocumentsUrl, window.location.origin);
             const search = lotDocumentsSearch?.value?.trim();
 
@@ -2073,6 +2052,8 @@
                     throw new Error(payload.message || 'Chargement impossible.');
                 }
 
+                if (lotDocumentsUploadSubmit?.disabled) return;
+                stageDocumentFiles(lotDocumentsUploadContext, []);
                 lotDocumentsAppointments = Array.isArray(payload.appointments) ? payload.appointments : [];
                 lotDocumentsAppointments.forEach(updateLotAppointmentState);
                 lotDocumentsCurrentIndex = 0;
@@ -2081,6 +2062,7 @@
                     : 'Aucun dossier ne correspond à la recherche.';
                 renderLotDocumentsCard();
             } catch (error) {
+                if (lotDocumentsUploadSubmit?.disabled) return;
                 lotDocumentsStatus.textContent = error.message || 'Chargement impossible.';
                 lotDocumentsStatus.style.color = '#be123c';
                 lotDocumentsAppointments = [];
@@ -2097,7 +2079,8 @@
             uploadList: lotDocumentsUploadList,
             submit: lotDocumentsUploadSubmit,
             status: lotDocumentsUploadStatus,
-            submitLabel: 'Ajouter au dossier',
+            lockedControls: [lotDocumentsPrev, lotDocumentsNext, lotDocumentsSearch, lotDocumentsClose,
+                lotDocumentKind?.closest('label'), lotDocumentCustomName?.closest('label')].filter(Boolean),
             stagedFiles: [],
             defaultBorderColor: '#d8c27a',
             defaultBackground: '#ffffff',
@@ -2114,7 +2097,7 @@
             uploadList: physicalDocumentsUploadList,
             submit: physicalDocumentsUploadSubmit,
             status: physicalDocumentsUploadStatus,
-            submitLabel: 'Ajouter les documents',
+            lockedControls: [physicalClose],
             stagedFiles: [],
             getAppointment: () => currentPhysicalLotAppointment,
             onAppointmentUpdated: (appointment) => {
@@ -2129,7 +2112,7 @@
             uploadList: contactDocumentsUploadList,
             submit: contactDocumentsUploadSubmit,
             status: contactDocumentsUploadStatus,
-            submitLabel: 'Ajouter les documents',
+            lockedControls: [contactClose],
             stagedFiles: [],
             getAppointment: () => currentContactLotAppointment,
             onAppointmentUpdated: (appointment) => {
@@ -2250,6 +2233,7 @@
         }
 
         function closeModal(modal) {
+            if (modal?.querySelector('[data-upload-busy]')) return;
             modal?.classList.add('hidden');
             modal?.classList.remove('flex');
         }
