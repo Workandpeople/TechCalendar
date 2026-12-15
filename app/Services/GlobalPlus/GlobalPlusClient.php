@@ -273,6 +273,7 @@ class GlobalPlusClient
         try {
             $response = $this->baseRequest($upload)
                 ->withToken($this->bearerToken())
+                ->when($method === 'PATCH', fn (PendingRequest $request) => $request->contentType('application/json-patch+json'))
                 ->send($method, $this->endpoint($path), $method === 'GET'
                     ? ['query' => $payload]
                     : ['json' => $payload]);

@@ -121,13 +121,13 @@ afterEach(function () {
         && (str_contains($request->url(), 'ListInterventions') || preg_match('#/api/Intervention/\d+(?:$|\?)#', $request->url())));
 });
 
-it('queues a native CRM export without creating a lot and reads the public dossier number privately', function (bool $demandReadable, ?string $legacyReference) {
+it('queues a native CRM export without creating a lot and reads the public dossier number privately', function (bool $demandReadable, ?string $legacyReference, ?string $lotName) {
     config(['crm.v2_enabled' => true]);
     Bus::fake([ExportDossierToGlobalPlus::class]);
     $appointment = $this->row->appointment;
     $dossier = Dossier::create(['reference' => 'DOS-01M9DF0JF1FDSNFQTYBBZQCRZ0', 'first_name' => 'Camille', 'last_name' => 'Martin',
         'address' => '12 Rue Inspection', 'postal_code' => '60110', 'city' => 'Esches']);
-    $dossier->forceFill(['legacy_reference' => $legacyReference])->save();
+    $dossier->forceFill(['legacy_reference' => $legacyReference, 'legacy_lot_name' => $lotName])->save();
     $expectedReference = $legacyReference ?? '';
     $operation = $dossier->operations()->create(['service_id' => $appointment->service_id]);
     $appointment->forceFill(['dossier_operation_id' => $operation->id, 'status' => Appointment::STATUS_SCHEDULED])->save();
@@ -155,9 +155,15 @@ it('queues a native CRM export without creating a lot and reads the public dossi
         ->and($comment->delegataire_visible)->toBeFalse()->and(Lot::count())->toBe(1)->and(LotAppointment::count())->toBe(1);
     expect(Http::recorded(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')))->toHaveCount(1);
     Http::assertSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')
-        && $request['title'] === 'Référence Interne' && $request['subTitle'] === $expectedReference);
+        && $request['title'] === 'Référence Interne' && $request['subTitle'] === $expectedReference
+        && ! array_key_exists('externalReference', $request->data()));
+    [$patch] = Http::recorded(fn ($request) => $request->method() === 'PATCH')->sole();
+    expect($patch->header('Content-Type'))->toBe(['application/json-patch+json'])
+        ->and(array_slice($patch->data(), 3))->toBe($lotName === null ? [] : [
+            ['op' => 'replace', 'path' => '/ExternalReference', 'value' => $lotName],
+        ]);
     expect(Http::recorded(fn ($request) => $request->method() === 'GET' && str_ends_with($request->url(), '/Demande/5637')))->toHaveCount(1);
-})->with([[true, null], [false, 'DOS00061648-c']]);
+})->with([[true, null, null], [false, 'DOS00061648-c', 'LOT 327']]);
 
 it('keeps the business reference separate when editing or linking an existing CRM dossier to a lot', function () {
     config(['crm.v2_enabled' => true]);
@@ -271,6 +277,20 @@ it('matches by SIREN and sends beneficiary, inspection, client and reference to 
         && $request->url() === 'https://global-plus.test/api/Intervention/Patch/8123'
         && $request->data()[0] === ['op' => 'replace', 'path' => '/idControleur', 'value' => 2198]);
     expect($this->row->refresh()->global_plus_intervention_id)->toBe('8123');
+});
+
+it('uses the current lot name only on the resolved intervention, limited to 100 characters', function () {
+    $this->postJson(route('manager.lots.appointments.global-plus.store', $this->row),
+        $this->payload + ['externalReference' => 'Wrong lot'])->assertAccepted();
+    $name = 'LOT '.str_repeat('É', 96);
+    $this->row->lot->update(['name' => '  '.$name.' suite']);
+    ($this->runGlobalPlusJobs)();
+
+    [$patch] = Http::recorded(fn ($request) => $request->method() === 'PATCH')->sole();
+    expect($patch->url())->toBe('https://global-plus.test/api/Intervention/Patch/8123')
+        ->and($patch->header('Content-Type'))->toBe(['application/json-patch+json'])
+        ->and($patch->data()[3])->toBe(['op' => 'replace', 'path' => '/ExternalReference', 'value' => $name]);
+    expect($this->row->fresh()->lot->name)->toBe('  '.$name.' suite');
 });
 
 it('does not replace a missing internal reference with the lot name or an old queued value', function () {
@@ -494,6 +514,11 @@ it('retries only assignment without requiring or changing the existing client', 
     ($this->submitAndRun)($routeName, ['controller_id' => 2198])->assertOk();
     expect(data_get($this->row->refresh()->global_plus_payload, 'last_request.client.id'))->toBe(700);
     Http::assertSentCount(11);
+    $patches = Http::recorded(fn ($request) => $request->method() === 'PATCH');
+    expect($patches)->toHaveCount(2);
+    foreach ($patches as [$patch]) {
+        expect($patch->data()[3])->toBe(['op' => 'replace', 'path' => '/ExternalReference', 'value' => 'Lot client']);
+    }
     expect(Http::recorded(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande')))->toHaveCount(1);
 })->with(['manager.lots.appointments.global-plus.store', 'planner.book.lots.appointments.global-plus.store']);
 
@@ -791,6 +816,7 @@ it('keeps an ID-only successful PATCH distinct from a verified assignment after 
         ['op' => 'replace', 'path' => '/idControleur', 'value' => 2198],
         ['op' => 'replace', 'path' => '/dateIntervention', 'value' => '2026-10-01T10:00:00'],
         ['op' => 'replace', 'path' => '/dateInterventionEnd', 'value' => '2026-10-01T11:30:00'],
+        ['op' => 'replace', 'path' => '/ExternalReference', 'value' => 'Lot client'],
     ]);
     app(GlobalPlusAppointmentService::class)->syncDocuments($this->row);
     expect($this->row->refresh()->global_plus_status)->toBe('appointment_sent');

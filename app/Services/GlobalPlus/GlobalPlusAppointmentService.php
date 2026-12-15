@@ -61,6 +61,8 @@ class GlobalPlusAppointmentService
 
     private const SUB_TITLE_MAX_LENGTH = 255;
 
+    private const EXTERNAL_REFERENCE_MAX_LENGTH = 100;
+
     // Global+ radio buttons use "M.", despite the "Mr" default in their Swagger.
     private const DEFAULT_CIVILITY = 'M.';
 
@@ -379,7 +381,7 @@ class GlobalPlusAppointmentService
 
     public function syncAppointment(LotAppointment $lotAppointment, int $controllerId, int $attempt = 1, int $maxAttempts = 5): void
     {
-        $lotAppointment->loadMissing('appointment');
+        $lotAppointment->loadMissing(['appointment', 'lot:id,name']);
         $stage = 'resolve_intervention';
         $patchAcceptedAt = null;
         $diagnostic = [
@@ -403,11 +405,7 @@ class GlobalPlusAppointmentService
             if (! $startsAt || ! $endsAt) {
                 throw new RuntimeException('Le rendez-vous local doit avoir une date et une heure de fin.');
             }
-            $this->client->patchIntervention($interventionId, [
-                ['op' => 'replace', 'path' => '/idControleur', 'value' => $controllerId],
-                ['op' => 'replace', 'path' => '/dateIntervention', 'value' => $startsAt],
-                ['op' => 'replace', 'path' => '/dateInterventionEnd', 'value' => $endsAt],
-            ]);
+            $this->client->patchIntervention($interventionId, $this->assignmentPatch($lotAppointment, $controllerId, $startsAt, $endsAt));
             $patchAcceptedAt = now()->toIso8601String();
             $stage = 'verify_assignment';
             $remote = $this->resolveIntervention($lotAppointment, $diagnostic, 'verification');
@@ -505,6 +503,24 @@ class GlobalPlusAppointmentService
             && (blank($item['idDemande'] ?? null) || (string) $item['idDemande'] === $demandId));
     }
 
+    /** @return list<array{op:string,path:string,value:int|string}> */
+    private function assignmentPatch(LotAppointment $appointment, int $controllerId, string $startsAt, string $endsAt): array
+    {
+        $operations = [
+            ['op' => 'replace', 'path' => '/idControleur', 'value' => $controllerId],
+            ['op' => 'replace', 'path' => '/dateIntervention', 'value' => $startsAt],
+            ['op' => 'replace', 'path' => '/dateInterventionEnd', 'value' => $endsAt],
+        ];
+
+        // Global+ displays the intervention's ExternalReference as "Dossier", independently of the Excel reference.
+        $lotName = $this->nullableString($appointment->lot?->name);
+        if ($lotName !== null) {
+            $operations[] = ['op' => 'replace', 'path' => '/ExternalReference', 'value' => mb_substr($lotName, 0, self::EXTERNAL_REFERENCE_MAX_LENGTH)];
+        }
+
+        return $operations;
+    }
+
     /** @return array{confirmed:bool,reference:?string} */
     public function patchAndVerify(LotAppointment $projection, string $interventionId, int $controllerId): array
     {
@@ -514,11 +530,7 @@ class GlobalPlusAppointmentService
             throw new RuntimeException('Le rendez-vous local doit avoir un début et une fin.');
         }
         $this->controllerId(['controller_id' => $controllerId]);
-        $this->client->patchIntervention($interventionId, [
-            ['op' => 'replace', 'path' => '/idControleur', 'value' => $controllerId],
-            ['op' => 'replace', 'path' => '/dateIntervention', 'value' => $startsAt],
-            ['op' => 'replace', 'path' => '/dateInterventionEnd', 'value' => $endsAt],
-        ]);
+        $this->client->patchIntervention($interventionId, $this->assignmentPatch($projection, $controllerId, $startsAt, $endsAt));
         $diagnostic = [];
         $projection->global_plus_intervention_id = $interventionId;
         $remote = $this->resolveIntervention($projection, $diagnostic, 'verification');
