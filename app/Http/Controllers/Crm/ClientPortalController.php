@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Crm\ClientCorrectionRequest;
 use App\Http\Requests\Crm\ClientDossierListRequest;
 use App\Http\Requests\Crm\ClientDossierRequest;
+use App\Http\Requests\Crm\PortalDossierUpdateRequest;
 use App\Http\Responses\DocumentUploadResponse;
 use App\Models\Dossier;
 use App\Models\DossierDocument;
@@ -35,6 +36,13 @@ class ClientPortalController extends Controller
     public function show(Request $request, Dossier $dossier, ClientPortal $portal)
     {
         return view('client.dossier', $portal->dossier($request->user(), $dossier));
+    }
+
+    public function update(PortalDossierUpdateRequest $request, Dossier $dossier, ClientPortal $portal)
+    {
+        $portal->correct($request->user(), $dossier, $request->validated());
+
+        return redirect()->route('client.dossiers.show', $dossier)->with('status', 'Les corrections ont été enregistrées.');
     }
 
     public function create()

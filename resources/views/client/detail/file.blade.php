@@ -8,9 +8,15 @@
     <div class="gc-portal-file-actions">
         @if ($fileUrl)
             @if ($filePreview)
-                <a class="gc-portal-file-action" href="{{ $fileUrl }}?preview=1" data-document-open data-document-title="{{ $fileName }}" data-document-download="{{ $fileUrl }}" target="_blank" rel="noopener noreferrer" title="Aperçu de {{ $fileName }}" aria-label="Voir {{ $fileName }}"><x-nav-icon name="eye" /><span>Aperçu</span></a>
+                <a class="gc-portal-file-action" href="{{ $fileUrl }}?preview=1" data-document-open data-document-title="{{ $fileName }}"
+                    @if ($previewOnly ?? false) data-document-preview-only="1" @else data-document-download="{{ $fileUrl }}" @endif
+                    target="_blank" rel="noopener noreferrer" title="Aperçu de {{ $fileName }}" aria-label="Voir {{ $fileName }}"><x-nav-icon name="eye" /><span>Aperçu</span></a>
+            @elseif ($previewOnly ?? false)
+                <span class="gc-portal-unavailable">Aperçu indisponible</span>
             @endif
-            <a class="gc-portal-file-action" data-tone="download" href="{{ $fileUrl }}" title="Télécharger {{ $fileName }}" aria-label="Télécharger {{ $fileName }}"><x-nav-icon name="download" /><span class="sr-only">Télécharger</span></a>
+            @unless ($previewOnly ?? false)
+                <a class="gc-portal-file-action" data-tone="download" href="{{ $fileUrl }}" title="Télécharger {{ $fileName }}" aria-label="Télécharger {{ $fileName }}"><x-nav-icon name="download" /><span class="sr-only">Télécharger</span></a>
+            @endunless
         @else
             <span class="gc-portal-unavailable">Fichier indisponible</span>
         @endif

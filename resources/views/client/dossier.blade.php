@@ -11,6 +11,9 @@
     <div class="gc-dossier-detail gc-portal-dossier">
         <nav class="gc-portal-breadcrumb" aria-label="Fil d’Ariane"><a href="{{ route('client.dossiers') }}"><span aria-hidden="true">←</span> Mes dossiers</a><span aria-hidden="true">/</span><span>Suivi du dossier</span></nav>
         @include('client.notice')
+        @if ($canEditDossier)
+            @include('client.detail.edit')
+        @endif
         <header class="gc-portal-hero">
             <div class="gc-portal-hero-copy">
                 <p class="gc-portal-eyebrow"><x-nav-icon name="dossiers" />Votre espace de suivi</p>
@@ -22,6 +25,9 @@
                     @if ($dossier->listing_lot)<span><x-nav-icon name="lots" />{{ $dossier->listing_lot }}</span>@endif
                     @if ($dossier->created_at)<span>Ouvert le {{ $dossier->created_at->format('d/m/Y') }}</span>@endif
                 </div>
+                @if ($canEditDossier)
+                    <a class="gc-btn-secondary mt-3" href="#portal-edit"><x-nav-icon name="edit" /> Corriger le dossier</a>
+                @endif
             </div>
             <div class="gc-portal-hero-status" data-attention="{{ $correctionCount ? 'true' : 'false' }}">
                 <span class="gc-portal-icon"><x-nav-icon :name="$correctionCount ? 'alert' : 'tracking'" /></span>
@@ -57,7 +63,7 @@
                             'report', 'invoiced' => 'Le rapport est validé. Les documents autorisés sont accessibles ci-dessous.',
                             'cancelled' => 'Cette prestation est annulée.',
                             default => 'Notre équipe doit encore préciser l’état de cette prestation.',
-                        } }}</p></div><x-dossier-status :status="$operation->legacy_status" />
+                        } }}</p><x-report-outcome :outcome="$reportOutcomes[$operation->id] ?? null" /></div><x-dossier-status :status="$operation->legacy_status" />
                     </article>
                 @empty
                     <div class="gc-portal-empty"><x-nav-icon name="tracking" /><h3>Le suivi se prépare</h3><p>Aucune prestation n’est encore renseignée sur ce dossier.</p></div>

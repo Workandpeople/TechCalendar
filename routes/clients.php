@@ -6,6 +6,7 @@ use App\Http\Controllers\Crm\DossierAddressController;
 use App\Http\Controllers\Crm\GlobalPlusCatalogMappingController;
 use App\Http\Controllers\Crm\LotReportExportController;
 use App\Http\Controllers\Crm\PortalLotAppointmentRequestController;
+use App\Http\Controllers\Crm\PortalTeamController;
 use App\Http\Middleware\EnsureClientPortal;
 use App\Http\Middleware\EnsureCrmV2Enabled;
 use Illuminate\Support\Facades\Route;
@@ -28,6 +29,13 @@ Route::middleware(['auth', EnsureCrmV2Enabled::class])->group(function (): void 
         Route::put('/{client}/accounts/{account}', 'updateAccount')->name('accounts.update');
     });
     Route::prefix('espace-client')->name('client.')->middleware(EnsureClientPortal::class)->controller(ClientPortalController::class)->group(function (): void {
+        Route::prefix('equipe')->name('team.')->controller(PortalTeamController::class)->group(function (): void {
+            Route::get('/', 'index')->name('index');
+            Route::get('/nouveau', 'form')->name('create');
+            Route::post('/', 'save')->middleware('throttle:10,1,portal-team')->name('store');
+            Route::get('/{member}', 'form')->whereNumber('member')->name('edit');
+            Route::put('/{member}', 'save')->whereNumber('member')->middleware('throttle:20,1,portal-team')->name('update');
+        });
         Route::get('/rapports-lots', [LotReportExportController::class, 'index'])->middleware('throttle:60,1')->name('report-exports.index');
         Route::get('/rapports-lots/selection', [LotReportExportController::class, 'lots'])->middleware('throttle:60,1')->name('report-exports.lots');
         Route::post('/rapports-lots', [LotReportExportController::class, 'store'])->middleware('throttle:5,1')->name('report-exports.store');
@@ -37,6 +45,7 @@ Route::middleware(['auth', EnsureCrmV2Enabled::class])->group(function (): void 
         Route::get('/dossiers/adresse/suggestions', [DossierAddressController::class, 'creationSuggestions'])->middleware('throttle:60,1')->name('dossiers.address.creation-suggestions');
         Route::post('/dossiers', 'store')->middleware('throttle:15,1')->name('dossiers.store');
         Route::get('/dossiers/{dossier}', 'show')->name('dossiers.show');
+        Route::put('/dossiers/{dossier}', 'update')->whereNumber('dossier')->middleware('throttle:30,1,portal-edit')->name('dossiers.update');
         Route::put('/dossiers/{dossier}/traitement', 'markProcessing')
             ->whereNumber('dossier')->middleware('throttle:90,1,portal-processing')->name('dossiers.processing');
         Route::post('/dossiers/{dossier}/comments', 'comment')->middleware('throttle:30,1')->name('dossiers.comments');

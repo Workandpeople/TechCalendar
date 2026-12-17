@@ -54,7 +54,7 @@ class DossierPolicy
 
     public function respondToNonConformity(User $user, Dossier $dossier): bool
     {
-        return $user->isExternal() && $this->view($user, $dossier);
+        return $user->isExternal() && $user->portal_parent_id === null && $this->view($user, $dossier);
     }
 
     public function create(User $user): bool

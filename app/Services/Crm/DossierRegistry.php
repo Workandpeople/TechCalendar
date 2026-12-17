@@ -360,8 +360,14 @@ class DossierRegistry
     public function download(User $actor, DossierDocument $document, bool $preview = false): BinaryFileResponse
     {
         Gate::forUser($actor)->authorize('viewDocuments', $document->dossier);
-        abort_if($actor->isExternal() && (! $document->{app(ClientAccess::class)->audienceColumn($actor)}
-            || ! app(ClientAccess::class)->allows($actor, 'documents')), 404);
+        $previewOnly = false;
+        if ($actor->isExternal()) {
+            $access = app(ClientAccess::class);
+            abort_unless($document->{$access->audienceColumn($actor)}
+                && $access->allows($actor, $document->document_type === 'report' ? 'view_reports' : 'documents'), 404);
+            $previewOnly = $document->document_type === 'report' && ! $access->allows($actor, 'download_reports');
+            abort_if($previewOnly && ! $preview, 403);
+        }
         abort_if(str_contains($document->path, "\0"), 404);
         $disk = Storage::disk('local');
         $root = realpath($disk->path(''));
@@ -374,6 +380,7 @@ class DossierRegistry
 
         $mime = $preview ? (new \finfo(FILEINFO_MIME_TYPE))->file($path) : 'application/octet-stream';
         $inline = $preview && DocumentResponseHeaders::previewable($mime);
+        abort_if($previewOnly && ! $inline, 403);
 
         return DocumentResponseHeaders::file($path, $name, $mime, $inline);
     }

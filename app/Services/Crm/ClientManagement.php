@@ -36,7 +36,8 @@ class ClientManagement
     public function saveAccount(User $actor, ExternalDelegataire $client, array $data, ?User $account = null): User
     {
         app(ClientAccess::class)->manage($actor);
-        abort_if($account && (! $account->isExternal() || $account->external_client_id !== $client->id), 404);
+        abort_if($account && (! $account->isExternal() || $account->external_client_id !== $client->id
+            || $account->portal_parent_id !== null), 404);
         $data = UserNameNormalizer::normalizePayload($data);
 
         return DB::transaction(function () use ($client, $data, $account): User {
@@ -46,11 +47,7 @@ class ClientManagement
             foreach (ClientAccess::PERMISSIONS as $key => $label) {
                 $permissions[$key] = isset($configurable[$key]) && (bool) ($data['permissions'][$key] ?? false);
             }
-            // Writing requires the corresponding read permission; no invisible submissions.
-            $permissions['add_comments'] = $permissions['add_comments'] && $permissions['comments'];
-            $permissions['upload_documents'] = $permissions['upload_documents'] && $permissions['documents'];
-            $permissions['upload_corrections'] = $permissions['upload_corrections'] && $permissions['documents'];
-            $permissions[ClientAccess::DELEGATAIRE_UPLOAD] = $permissions[ClientAccess::DELEGATAIRE_UPLOAD] && $permissions['documents'];
+            $permissions = ClientAccess::withDependencies($permissions);
             $account->forceFill([
                 'first_name' => $data['first_name'], 'last_name' => $data['last_name'], 'email' => $data['email'],
                 'external_client_id' => $client->id, 'role' => User::ROLE_EXTERNAL, 'admin' => false,

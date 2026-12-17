@@ -30,7 +30,8 @@ class ManagerDelegataireController extends Controller
 
         if (config('crm.v2_enabled')) {
             app(ClientAccess::class)->manage($request->user());
-            $query->withCount('accounts')->when($filters['kind'] ?? null, fn ($q, $kind) => $q->where('kind', $kind));
+            $query->withCount(['accounts' => fn ($accounts) => $accounts->whereNull('portal_parent_id')])
+                ->when($filters['kind'] ?? null, fn ($q, $kind) => $q->where('kind', $kind));
         }
 
         if (filled($filters['q'] ?? null)) {

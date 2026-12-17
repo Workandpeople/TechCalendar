@@ -169,7 +169,7 @@ it('uses a bounded number of queries and loads no dossiers to build sheet option
     };
     $initial = $queries();
     foreach (range(1, 27) as $index) {
-        ($this->makeDossier)('More dossiers '.$index, [[$this->a, 'PRISE DE RDV']]);
+        ($this->makeDossier)('More dossiers '.$index, [[$this->a, $index % 2 ? 'RAPPORT GENIUS' : 'PRISE DE RDV']]);
     }
     $larger = $queries();
     expect(count($larger))->toBe(count($initial));

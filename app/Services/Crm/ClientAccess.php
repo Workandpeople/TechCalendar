@@ -29,52 +29,93 @@ class ClientAccess
         self::DELEGATAIRE_UPLOAD => 'Ajouter des documents',
         'upload_corrections' => 'Ajouter des justificatifs',
         'lots' => 'Consulter les lots attribués',
+        'view_reports' => 'Consulter les rapports et leurs résultats',
+        'download_reports' => 'Télécharger les rapports et les archives ZIP',
+        'edit_dossiers' => 'Corriger le nom et la référence des dossiers',
+        'process_dossiers' => 'Marquer un dossier comme traité ou à traiter',
+        'request_appointments' => 'Envoyer des demandes de rendez-vous sur les lots',
+        'manage_team' => 'Gérer les accès des collaborateurs',
+    ];
+
+    private const REQUIRES = [
+        'add_comments' => 'comments', 'upload_documents' => 'documents',
+        'upload_corrections' => 'documents', self::DELEGATAIRE_UPLOAD => 'documents',
+        'view_reports' => 'documents', 'download_reports' => 'view_reports',
+        'request_appointments' => 'lots',
     ];
 
     public static function defaults(string $kind): array
     {
         return ['create_dossiers' => $kind === 'client', 'documents' => true, 'comments' => true,
             'add_comments' => $kind === 'client', 'upload_documents' => $kind === 'client',
-            self::DELEGATAIRE_UPLOAD => false, 'upload_corrections' => $kind === 'client', 'lots' => true];
+            self::DELEGATAIRE_UPLOAD => false, 'upload_corrections' => $kind === 'client', 'lots' => true,
+            'view_reports' => true, 'download_reports' => true, 'edit_dossiers' => false,
+            'process_dossiers' => true, 'request_appointments' => $kind === 'delegataire', 'manage_team' => false];
     }
 
     public static function configurablePermissions(?string $kind): array
     {
         return array_diff_key(self::PERMISSIONS, array_flip(match ($kind) {
-            'client' => [self::DELEGATAIRE_UPLOAD],
+            'client' => [self::DELEGATAIRE_UPLOAD, 'edit_dossiers', 'manage_team', 'request_appointments'],
             'delegataire' => ['create_dossiers', 'upload_documents', 'upload_corrections'],
-            default => ['create_dossiers', 'upload_documents', 'upload_corrections', self::DELEGATAIRE_UPLOAD],
+            default => ['create_dossiers', 'upload_documents', 'upload_corrections', self::DELEGATAIRE_UPLOAD,
+                'edit_dossiers', 'manage_team', 'request_appointments'],
         }));
     }
 
     public function permissions(User $user): array
     {
-        // Preserve explicit revocations; neither fallback grants document read access.
         $kind = $user->externalClient?->kind;
-        $client = $kind === 'client';
-        $permissions = ['create_dossiers' => $client,
-            'upload_corrections' => $client, ...($user->portal_permissions ?? [])];
+        $permissions = $user->portal_permissions ?? [];
+        if ($user->portal_parent_id !== null) {
+            $parent = $user->portalParent;
+            if (! $parent || $parent->portal_parent_id !== null || $parent->external_client_id !== $user->external_client_id) {
+                return [];
+            }
+            $ceiling = $this->permissions($parent);
+            $permissions = array_filter($permissions, fn ($enabled, $key) => $key !== 'manage_team'
+                && $enabled === true && ($ceiling[$key] ?? false) === true, ARRAY_FILTER_USE_BOTH);
+        } else {
+            // Existing primary accounts keep their previous capabilities, never the new management rights.
+            $permissions += ['create_dossiers' => $kind === 'client', 'upload_corrections' => $kind === 'client',
+                'view_reports' => true, 'download_reports' => true, 'process_dossiers' => true,
+                'request_appointments' => $kind === 'delegataire'];
+        }
 
-        return array_intersect_key($permissions, self::configurablePermissions($kind));
+        return self::withDependencies(array_intersect_key($permissions, self::configurablePermissions($kind)));
+    }
+
+    public static function withDependencies(array $permissions): array
+    {
+        foreach (self::REQUIRES as $permission => $requires) {
+            if (isset($permissions[$permission]) && ($permissions[$requires] ?? false) !== true) {
+                $permissions[$permission] = false;
+            }
+        }
+
+        return $permissions;
     }
 
     public function active(User $user): bool
     {
-        return config('crm.v2_enabled') && $user->isExternal() && $user->role === User::ROLE_EXTERNAL
-            && ! $user->admin && ! $user->trashed() && $user->portal_enabled
-            && (bool) $user->externalClient?->is_active;
+        if (! config('crm.v2_enabled') || $user->role !== User::ROLE_EXTERNAL || $user->admin
+            || $user->trashed() || ! $user->portal_enabled || ! $user->externalClient?->is_active) {
+            return false;
+        }
+        if ($user->portal_parent_id === null) {
+            return true;
+        }
+
+        $parent = $user->portalParent;
+
+        return $user->externalClient->kind === 'delegataire' && $parent && $parent->portal_parent_id === null
+            && $parent->external_client_id === $user->external_client_id && $this->allows($parent, 'manage_team');
     }
 
     public function allows(User $user, string $permission): bool
     {
-        $permissions = $this->permissions($user);
-        $readPermission = ['add_comments' => 'comments', 'upload_documents' => 'documents',
-            'upload_corrections' => 'documents', self::DELEGATAIRE_UPLOAD => 'documents'][$permission] ?? null;
-
         return $this->active($user) && ! $user->must_change_password
-            && in_array($permission, array_keys(self::PERMISSIONS), true)
-            && ($readPermission === null || ($permissions[$readPermission] ?? false) === true)
-            && ($permissions[$permission] ?? false) === true;
+            && ($this->permissions($user)[$permission] ?? false) === true;
     }
 
     public function uploadDocument(User $user, Dossier $dossier): bool
@@ -150,7 +191,13 @@ class ClientAccess
 
     public function categoryKeys(User $user): array
     {
-        return $this->categories->effective($user->externalClient);
+        $keys = $this->categories->effective($user->externalClient);
+        if ($user->portal_parent_id === null) {
+            return $keys;
+        }
+        $selected = $user->portal_allowed_categories;
+
+        return is_array($selected) ? array_values(array_filter($keys, fn ($key) => in_array($key, $selected, true))) : [];
     }
 
     public function lotRows(Builder $rows, User $user): Builder
@@ -234,6 +281,10 @@ class ClientAccess
     {
         abort_unless($this->allows($user, 'documents'), 403);
 
+        if (! $this->allows($user, 'view_reports')) {
+            $query->where(fn ($q) => $q->whereNull('payload->document_type')->orWhere('payload->document_type', '!=', 'report'))
+                ->where(fn ($q) => $q->whereNull('payload->reference_controle')->orWhere('payload->reference_controle', ''));
+        }
         $query->whereNull('hidden_at');
         if ($user->externalClient->kind === 'delegataire') {
             $query->where(function ($query): void {
@@ -257,7 +308,7 @@ class ClientAccess
 
     public function canReadLegacyDocument(User $user, array $payload, ?bool $override = null, ?bool $delegataireOverride = null): bool
     {
-        if (! $this->allows($user, 'documents')) {
+        if (! $this->allows($user, self::legacyReport($payload) ? 'view_reports' : 'documents')) {
             return false;
         }
 
@@ -265,6 +316,11 @@ class ClientAccess
         $visibility = $this->legacyDocumentVisibility($payload, $override, $delegataireOverride);
 
         return $visibility[$user->externalClient->kind === 'client' ? 'client_visible' : 'delegataire_visible'];
+    }
+
+    public static function legacyReport(array $payload): bool
+    {
+        return filled($payload['reference_controle'] ?? null) || ($payload['document_type'] ?? null) === 'report';
     }
 
     public function manage(User $actor): void

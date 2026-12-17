@@ -3,7 +3,7 @@
     <p class="gc-document-preview-status" data-preview-status role="status" aria-live="polite"></p>
     <div class="gc-document-preview-content" data-preview-content></div>
     <footer>
-        <p>Fermez l’aperçu pour retrouver le dossier et ses autres documents. Si ce format ne s’affiche pas, vous pouvez le télécharger.</p>
+        <p>Fermez l’aperçu pour retrouver le dossier et ses autres documents.</p>
         <div class="gc-document-preview-links"><a class="gc-btn-secondary" data-preview-external target="_blank" rel="noopener noreferrer">Nouvel onglet<span class="sr-only"> : aperçu du document</span></a><a class="gc-btn-primary" data-preview-download><x-nav-icon name="download" />Télécharger</a></div>
     </footer>
 </dialog>

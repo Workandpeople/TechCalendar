@@ -51,6 +51,11 @@ class User extends Authenticatable
         return $this->belongsTo(ExternalDelegataire::class, 'external_client_id');
     }
 
+    public function portalParent(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'portal_parent_id');
+    }
+
     public function scopeInternal(Builder $query): void
     {
         $query->whereNull('external_client_id')->where('role', '!=', self::ROLE_EXTERNAL);
@@ -68,6 +73,8 @@ class User extends Authenticatable
     {
         return [
             'external_client_id' => 'integer',
+            'portal_parent_id' => 'integer',
+            'portal_allowed_categories' => 'array',
             'portal_permissions' => 'array',
             'portal_notification_preferences' => 'array',
             'portal_enabled' => 'boolean',

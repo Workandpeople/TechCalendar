@@ -108,6 +108,8 @@
                     ['route' => 'client.dossiers', 'active' => 'client.dossiers*', 'label' => 'Mes dossiers', 'icon' => 'dossiers'],
                     ...(app(\App\Services\Crm\ClientAccess::class)->allows($user, 'lots')
                         ? [['route' => 'client.lots', 'active' => 'client.lots*', 'label' => 'Mes lots', 'icon' => 'lots']] : []),
+                    ...(app(\App\Services\Crm\ClientAccess::class)->allows($user, 'manage_team')
+                        ? [['route' => 'client.team.index', 'active' => 'client.team.*', 'label' => 'Mon équipe', 'icon' => 'users']] : []),
                 ]]];
             }
             $showSidebar = $user->isExternal() || $user->admin || in_array($user->role, [0, 1], true);

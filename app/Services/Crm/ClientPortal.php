@@ -10,6 +10,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class ClientPortal
 {
@@ -21,7 +22,8 @@ class ClientPortal
         abort_if(filled($filters['status'] ?? null) && ! in_array($filters['status'], $allowed, true), 403);
         $query = $this->access->dossiers($actor);
         $showClientCompanies = $actor->externalClient->kind === 'delegataire';
-        $showProcessing = blank($filters['status'] ?? null) || $filters['status'] === 'report';
+        $showProcessing = $this->access->allows($actor, 'process_dossiers')
+            && (blank($filters['status'] ?? null) || $filters['status'] === 'report');
         if (! $showProcessing) {
             unset($filters['processing']);
         }
@@ -79,7 +81,9 @@ class ClientPortal
             }
         }
 
-        return ['dossiers' => $query->with([
+        $showResults = (blank($filters['status'] ?? null) || $filters['status'] === 'report')
+            && in_array('report', $allowed, true) && $this->access->allows($actor, 'view_reports');
+        $page = $query->when($showResults && $serviceIds !== [], fn ($query) => $query->withCount('operations'))->with([
             'operations' => fn ($operations) => $operations->with('service')
                 ->when($serviceIds !== [], fn ($query) => $query->whereIn('service_id', $serviceIds)),
             'appointments' => function ($appointments) use ($now, $serviceIds): void {
@@ -95,7 +99,10 @@ class ClientPortal
                     // Grouped eager limit: one appointment per dossier, only for this page.
                     ->limit(1);
             }])->when($showClientCompanies, fn ($query) => $query->with('client:id,name,company_name'))
-            ->latest('id')->paginate(25)->withQueryString(),
+            ->latest('id')->paginate(25)->withQueryString();
+
+        return ['dossiers' => $page,
+            'reportOutcomes' => $showResults ? app(PortalLotDetails::class)->listingOutcomes($actor, $page->getCollection()) : [],
             'filters' => $filters, 'categories' => $categories,
             'showClientCompanies' => $showClientCompanies,
             'showProcessing' => $showProcessing,
@@ -112,7 +119,9 @@ class ClientPortal
         $dossier->setAttribute('listing_internal_reference', DossierInternalReference::value($dossier));
         $dossier->load('operations.service');
         $documents = $this->access->allows($actor, 'documents')
-            ? $dossier->documents()->where($this->access->audienceColumn($actor), true)->latest('id')->paginate(15, ['*'], 'documents_page')->fragment('client-documents') : null;
+            ? $dossier->documents()->where($this->access->audienceColumn($actor), true)
+                ->when(! $this->access->allows($actor, 'view_reports'), fn ($q) => $q->where('document_type', '!=', 'report'))
+                ->latest('id')->paginate(15, ['*'], 'documents_page')->fragment('client-documents') : null;
         $collected = null;
         $lotDocuments = null;
         if ($this->access->allows($actor, 'documents')) {
@@ -139,6 +148,9 @@ class ClientPortal
 
         return [
             'dossier' => $dossier, 'documents' => $documents, 'collected' => $collected, 'lotDocuments' => $lotDocuments,
+            'reportOutcomes' => app(PortalLotDetails::class)->listingOutcomes($actor, collect([$dossier])),
+            'canDownloadReports' => $this->access->allows($actor, 'download_reports'),
+            'canEditDossier' => $this->access->allows($actor, 'edit_dossiers'),
             'removableDocumentIds' => $documents?->isNotEmpty()
                 ? $this->access->removableDocuments($actor, $dossier)->whereKey($documents->getCollection()->modelKeys())->pluck('id')->all() : [],
             'nextAppointment' => $dossier->appointments()->where('appointments.status', Appointment::STATUS_SCHEDULED)
@@ -147,6 +159,28 @@ class ClientPortal
             'comments' => $this->access->allows($actor, 'comments')
                 ? $this->access->comments($actor, $dossier)->latest('created_at')->latest('id')->paginate(15, ['*'], 'comments_page')->fragment('client-comments') : null,
         ];
+    }
+
+    public function correct(User $actor, Dossier $dossier, array $data): void
+    {
+        DB::transaction(function () use ($actor, $dossier, $data): void {
+            $locked = Dossier::query()->lockForUpdate()->findOrFail($dossier->id);
+            abort_unless($this->access->allows($actor, 'edit_dossiers') && $this->access->viewDossier($actor, $locked), 403);
+            if ($locked->version !== (int) $data['version']) {
+                throw ValidationException::withMessages(['version' => 'Ce dossier a changé. Vérifiez les informations actualisées avant de recommencer.']);
+            }
+            $locked->fill(array_intersect_key($data, array_flip(['company_name', 'first_name', 'last_name', 'legacy_reference'])));
+            $changed = array_keys($locked->getDirty());
+            if ($changed === []) {
+                return;
+            }
+            $locked->version++;
+            $locked->save();
+            $locked->activities()->create([
+                'author_id' => $actor->id, 'kind' => 'updated', 'changed_fields' => $changed,
+                'body' => 'Informations du dossier corrigées depuis l’espace délégataire.',
+            ]);
+        }, 3);
     }
 
     public function lot(User $actor, int $id, ?string $professional = null): array
@@ -165,9 +199,9 @@ class ClientPortal
 
         $showUploads = $this->access->allows($actor, ClientAccess::DELEGATAIRE_UPLOAD);
         $page = $rows->when($showProfessional || $showUploads, fn ($query) => $query->with([
-            'crmOperation:id,dossier_id,legacy_status,inspected_on,report_document_id',
+            'crmOperation:id,dossier_id,legacy_status,inspected_on,report_document_id,control_outcome',
             'appointment:id,dossier_operation_id,starts_at,status,external_source',
-            'appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,report_document_id',
+            'appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,report_document_id,control_outcome',
         ]))->orderBy('row_number')->orderBy('id')->paginate(25, [
             'id', 'customer_name', 'company_name', 'site_name', 'address', 'postal_code', 'city',
             'status', 'processing_mode', 'physical_satisfaction', 'contact_satisfaction',
@@ -177,7 +211,8 @@ class ClientPortal
 
         $requests = app(PortalLotAppointmentRequests::class);
         $canRequest = $requests->canRequest($actor, $lot);
-        $requestHistory = $showProfessional ? $requests->forLot($actor, $lot)->latest('id')->limit(10)->get() : collect();
+        $requestHistory = $showProfessional && $actor->portal_parent_id === null
+            ? $requests->forLot($actor, $lot)->latest('id')->limit(10)->get() : collect();
         $openCancellations = $canRequest ? $requests->forLot($actor, $lot)->where('kind', 'cancellation')->whereNull('reviewed_at')
             ->whereIn('appointment_id', $page->getCollection()->pluck('appointment_id')->filter())
             ->get(['appointment_id', 'requested_starts_at'])

@@ -49,7 +49,7 @@ class ClientManagementController extends Controller
         $access->manage($request->user());
 
         return view('manager.clients.form', ['client' => $client,
-            'accounts' => $client->accounts()->orderBy('last_name')->paginate(15),
+            'accounts' => $client->accounts()->whereNull('portal_parent_id')->orderBy('last_name')->paginate(15),
             'defaults' => ClientAccess::defaults($client->kind)]);
     }
 

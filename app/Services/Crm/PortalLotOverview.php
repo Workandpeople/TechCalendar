@@ -15,6 +15,7 @@ final class PortalLotOverview
     public function canSeeTotals(User $actor, Lot $lot): bool
     {
         return (int) $lot->delegataire_id === (int) $actor->external_client_id
+            && ($actor->portal_parent_id === null || $this->access->allows($actor, 'view_reports'))
             && count($this->access->categoryKeys($actor)) === count(PortalCategoryAccess::catalogue());
     }
 

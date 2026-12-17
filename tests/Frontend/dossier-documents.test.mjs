@@ -205,6 +205,21 @@ test('mobile PDF opens the local canvas renderer and closing cancels the documen
     assert.equal(ui.content.children.length, 0);
 });
 
+test('a preview-only report never inherits the previous download link', async () => {
+    const ui = previewHarness();
+    await ui.click();
+    assert.ok(ui.download.href);
+    ui.link.dataset.documentPreviewOnly = '1';
+    await ui.click();
+    assert.equal(ui.dialog.open, true);
+    assert.equal(ui.download.hidden, true);
+    assert.equal(ui.download.href, undefined);
+    delete ui.link.dataset.documentPreviewOnly;
+    await ui.click();
+    assert.equal(ui.download.hidden, false);
+    assert.equal(ui.download.href, ui.link.dataset.documentDownload);
+});
+
 test('preflights with same-origin HEAD then embeds a PDF without a blocking sandbox or blob copy', async () => {
     const ui = previewHarness();
     await ui.click();

@@ -71,7 +71,9 @@ it('shows the client company separately from the beneficiary and installer in de
         expect($cell)->not->toBeNull()->and(trim($cell->textContent))->toBe($label);
     }
     expect($xpath->query('//select[@name="company_ids[]" and @multiple and @data-multi-select]')->length)->toBe(1);
-    $response->assertDontSee('Installateur distinct')->assertDontSee('private-0@example.test');
+    expect($xpath->query('//td[@data-client-company and contains(., "Installateur distinct")]')->length)->toBe(0)
+        ->and($xpath->query('//td[@data-client-professional and contains(., "Installateur distinct")]')->length)->toBeGreaterThan(0);
+    $response->assertDontSee('private-0@example.test');
 });
 
 it('filters one or several client companies without matching the shared delegate or duplicating dossiers', function () {
@@ -205,7 +207,7 @@ it('eager loads only company labels for this page and builds options in one scop
     };
     $initial = $queries();
     foreach (range(1, 27) as $index) {
-        ($this->makeDossier)('Budget-'.$index, $this->electric);
+        ($this->makeDossier)('Budget-'.$index, $this->electric, $index % 2 ? 'RAPPORT GENIUS' : 'PRISE DE RDV');
     }
     $larger = $queries();
     expect(count($larger))->toBe(count($initial));

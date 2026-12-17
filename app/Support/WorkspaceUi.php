@@ -14,6 +14,7 @@ final class WorkspaceUi
             Str::is('planner.incidents*', $route ?? '') => 'incidents',
             Str::is(['profile', 'profile.*'], $route ?? '') => 'profile',
             Str::is('client.lots*', $route ?? '') => 'client-lots',
+            Str::is('client.team.*', $route ?? '') => 'client-team',
             Str::is('client.*', $route ?? '') => 'client-dossiers',
             Str::is('v2.dossiers.*', $route ?? '') => 'dossiers',
             Str::is(['planner.book*', 'planner.replace*', 'manager.replace*'], $route ?? '') => 'booking',
@@ -93,6 +94,11 @@ final class WorkspaceUi
                 ['Repérer les manques', 'Les notifications du menu signalent les valeurs attendues mais non renseignées.'],
                 ['Configurer', 'Vérifiez l’environnement ciblé avant de modifier une connexion externe.'],
                 ['Enregistrer', 'Les valeurs saisies ici sont prioritaires sur la configuration du serveur.'],
+            ]],
+            'client-team' => ['Mon équipe', 'teal', 'users', [
+                ['Créer un accès', 'Ajoutez un collaborateur et communiquez-lui son mot de passe temporaire par un canal sécurisé.'],
+                ['Choisir les droits', 'Cochez les catégories accessibles puis les actions autorisées. Seuls vos propres droits sont proposés.'],
+                ['Suspendre', 'Ouvrez Gérer l’accès, choisissez Désactivé et enregistrez. Les dossiers sont conservés.'],
             ]],
             'client-dossiers' => ['Mes dossiers', 'blue', 'dossiers', [
                 ['Retrouver', 'Consultez les dossiers affectés à votre compte.'],

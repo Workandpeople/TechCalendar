@@ -23,6 +23,7 @@
     @if ($client->kind === 'client')
         <p class="text-xs text-slate-500">Le client peut déposer des documents libres et justificatifs dans tous les états autorisés, jamais une visite technique ni un rapport de contrôle. Pour interdire tout dépôt, décochez les deux droits d’ajout de documents. Les commentaires sont possibles dans tous les états accessibles si les droits de lecture et d’ajout sont activés.</p>
     @else
+        <p class="text-xs text-slate-600">« Gérer les accès des collaborateurs » ouvre le menu Mon équipe. Chaque collaborateur reste limité aux droits de ce compte. Retirer cette permission ou désactiver ce compte suspend tous ses collaborateurs.</p>
         <p class="text-xs text-slate-500">Si le droit « Ajouter des documents » est coché, le délégataire peut transmettre des pièces libres sur les dossiers auxquels il a accès. Elles sont visibles par son organisation et notre équipe, sans partage automatique avec le client. Le dépôt ne déclenche pas de recontrôle et n’autorise pas la suppression des pièces.</p>
     @endif
     <p class="text-xs text-slate-500">Ces droits n’ouvrent que les éléments publics des dossiers attribués à ce client. Les documents privés et l’historique interne restent invisibles. Désactiver la lecture des commentaires masque aussi leur section, même si certains commentaires sont publics.</p>

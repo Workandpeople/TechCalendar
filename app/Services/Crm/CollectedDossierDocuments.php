@@ -71,6 +71,7 @@ class CollectedDossierDocuments
             'author_id' => $source['author_id'] ?? null,
             'author_name' => $authors[$source['author_id'] ?? ''] ?? (isset($source['author_id']) ? 'Auteur Cofrac #'.$source['author_id'] : 'Auteur non renseigné'),
             'control_reference' => $source['reference_controle'] ?? null,
+            'is_report' => ClientAccess::legacyReport($source),
             'outcome' => $source['status'] ?? null,
             'inspected_on' => $source['date_rdv'] ?? null,
             'issued_on' => $source['date_emission'] ?? null,
@@ -106,15 +107,19 @@ class CollectedDossierDocuments
         abort_unless($record, 404);
         $source = $this->payload($record);
         abort_if($actor->isExternal() && ! app(ClientAccess::class)->canReadLegacyDocument($actor, $source, $this->override($record), $this->delegataireOverride($record)), 404);
+        $previewOnly = $actor->isExternal() && ClientAccess::legacyReport($source)
+            && ! app(ClientAccess::class)->allows($actor, 'download_reports');
+        abort_if($previewOnly && ! $preview, 403);
         $path = $this->resolve($source['path'] ?? null, singleLookup: true);
         abort_unless($path !== null, 404, 'Fichier non collecté, vide ou indisponible.');
         $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
         $name = DossierDownloadName::make($this->sourceName($record, $source), $extension, $dossier,
-            isReport: filled($source['reference_controle'] ?? null) || ($source['document_type'] ?? null) === 'report',
+            isReport: ClientAccess::legacyReport($source),
             reportOutcome: is_string($source['status'] ?? null) ? $source['status'] : null);
 
         $mime = $preview ? (new \finfo(FILEINFO_MIME_TYPE))->file($path) : 'application/octet-stream';
         $inline = $preview && DocumentResponseHeaders::previewable($mime);
+        abort_if($previewOnly && ! $inline, 403);
 
         // Only sniffed PDF/raster images can be viewed. Never render archived HTML/SVG.
         return DocumentResponseHeaders::file($path, $name, $mime, $inline);

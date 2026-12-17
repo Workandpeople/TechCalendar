@@ -1,4 +1,5 @@
 @layer components {
+    .gc-portal-dossier [data-preview-download][hidden] { display: none; }
     .gc-portal-dossier { --portal-ink: #20334c; --portal-muted: #536880; --portal-line: #dce6f1; display: grid; gap: 1.4rem; color: var(--portal-ink); padding-bottom: 1rem; }
     .gc-portal-dossier svg { flex-shrink: 0; }
     .gc-portal-dossier :is(a, button, summary):focus-visible { outline: 3px solid #2057e8; outline-offset: 4px; }

@@ -31,7 +31,7 @@ final class PortalDossierProcessing
 
     public function mark(User $actor, Dossier $dossier, bool $processed): void
     {
-        abort_unless($this->access->viewDossier($actor, $dossier), 403);
+        abort_unless($this->access->allows($actor, 'process_dossiers') && $this->access->viewDossier($actor, $dossier), 403);
         $key = ['organisation_id' => $actor->external_client_id, 'dossier_id' => $dossier->id];
 
         if ($processed) {

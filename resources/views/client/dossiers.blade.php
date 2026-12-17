@@ -64,7 +64,9 @@
                     @if ($showClientCompanies)<td class="p-4" data-client-professional>{{ $dossier->listing_professional ?: 'Non renseigné' }}</td>@endif
                     <td class="p-4">@include('client.partials.appointment-date')</td>
                     <td class="p-4">{{ $dossier->address }}<p class="text-slate-500">{{ $dossier->postal_code }} {{ $dossier->city }}</p><x-dossier-location-warning :dossier="$dossier" /></td>
-                    <td class="space-y-2 p-4">@foreach ($dossier->operations as $operation)<p>{{ $operation->service?->name ?: $operation->legacy_service_name }} <x-dossier-status :status="$operation->legacy_status" /></p>@endforeach</td>
+                    <td class="space-y-2 p-4">@foreach ($dossier->operations as $operation)<p>{{ $operation->service?->name ?: $operation->legacy_service_name }} <x-dossier-status :status="$operation->legacy_status" />
+                        <x-report-outcome :outcome="$reportOutcomes[$operation->id] ?? null" />
+                    </p>@endforeach</td>
                     @if ($showProcessing)<td class="p-4">@include('client.partials.dossier-processing')</td>@endif
                 </tr>
             @empty<tr><td colspan="{{ 7 + ($showClientCompanies ? 2 : 0) + (int) $showProcessing }}" class="p-8 text-center text-slate-500">Aucun dossier attribué ne correspond à la recherche.</td></tr>@endforelse

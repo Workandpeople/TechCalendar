@@ -43,7 +43,7 @@ class PortalNotifications
                 $recipients = User::query()->where('role', User::ROLE_EXTERNAL)->where('admin', false)
                     ->where('portal_enabled', true)->where('must_change_password', false)
                     ->whereIn('external_client_id', $organisationIds)->whereNotNull('portal_notification_preferences')
-                    ->when($actorId, fn ($query) => $query->whereKeyNot($actorId))->with('externalClient')->get();
+                    ->when($actorId, fn ($query) => $query->whereKeyNot($actorId))->with(['externalClient', 'portalParent.externalClient'])->get();
                 foreach ($recipients as $recipient) {
                     if (($audiences === null || in_array($recipient->externalClient?->kind, $audiences, true))
                         && $this->context($recipient, $event, $dossierId, $sourceId, $status)) {
@@ -109,7 +109,8 @@ class PortalNotifications
             $description = 'Un commentaire partagé avec vous est disponible sur ce dossier.';
         } elseif ($event === 'document_added') {
             $document = DossierDocument::where('dossier_id', $dossierId)->find($sourceId);
-            if (! $preferences['document_added'] || ! $this->access->allows($recipient, 'documents') || ! $document
+            if (! $preferences['document_added'] || ! $document
+                || ! $this->access->allows($recipient, $document->document_type === 'report' ? 'view_reports' : 'documents')
                 || ! $document->{$this->access->audienceColumn($recipient)}) {
                 return null;
             }

@@ -16,7 +16,7 @@ final class LotReportSelection
 
     public function authorize(User $actor): void
     {
-        abort_unless($this->access->allows($actor, 'documents'), 403);
+        abort_unless($this->access->allows($actor, 'download_reports'), 403);
     }
 
     public function lots(User $actor, string $term): array

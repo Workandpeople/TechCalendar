@@ -24,7 +24,7 @@ final class PortalLotAppointmentRequests
 
     public function canRequest(User $actor, Lot $lot): bool
     {
-        return $actor->externalClient?->kind === 'delegataire' && $this->access->allows($actor, 'lots')
+        return $actor->externalClient?->kind === 'delegataire' && $this->access->allows($actor, 'request_appointments')
             && (int) $lot->delegataire_id === (int) $actor->external_client_id
             && ! Lot::isArchivedStatus($lot->status) && $lot->supportsPhysicalProcessing();
     }

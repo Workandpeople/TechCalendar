@@ -109,7 +109,7 @@ export function initDocumentPreview(root = document, browser = window, loadPdfPr
     const owner = dialog.ownerDocument;
     const content = dialog.querySelector('[data-preview-content]');
     const status = dialog.querySelector('[data-preview-status]');
-    const fallback = 'Aperçu indisponible. Ouvrez le document dans un nouvel onglet ou téléchargez-le.';
+    const fallback = 'Aperçu indisponible. Ouvrez le document dans un nouvel onglet.';
     let current;
     let opener;
     const reset = () => {
@@ -140,14 +140,18 @@ export function initDocumentPreview(root = document, browser = window, loadPdfPr
     root.querySelectorAll('[data-document-open]').forEach((link) => link.addEventListener('click', async (event) => {
         if (event.defaultPrevented || event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         const url = localUrl(link.href);
-        const download = link.dataset.documentDownload && localUrl(link.dataset.documentDownload);
-        if (!url || !download) return;
+        const previewOnly = link.dataset.documentPreviewOnly === '1';
+        const download = !previewOnly && link.dataset.documentDownload && localUrl(link.dataset.documentDownload);
+        if (!url || (!previewOnly && !download)) return;
         event.preventDefault();
         reset();
         opener = link;
         const title = link.dataset.documentTitle || 'Aperçu du document';
         dialog.querySelector('[data-preview-title]').textContent = title;
-        dialog.querySelector('[data-preview-download]').href = download.href;
+        const downloadLink = dialog.querySelector('[data-preview-download]');
+        downloadLink.hidden = previewOnly;
+        if (previewOnly) downloadLink.removeAttribute('href');
+        else downloadLink.href = download.href;
         dialog.querySelector('[data-preview-external]').href = url.href;
         status.textContent = 'Chargement de l’aperçu…';
         status.hidden = false;

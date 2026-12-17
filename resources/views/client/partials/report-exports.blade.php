@@ -1,4 +1,4 @@
-@if (app(\App\Services\Crm\ClientAccess::class)->allows(auth()->user(), 'documents'))
+@if (app(\App\Services\Crm\ClientAccess::class)->allows(auth()->user(), 'download_reports'))
     <section data-report-exports data-list-url="{{ route('client.report-exports.index') }}" data-lots-url="{{ route('client.report-exports.lots') }}" data-create-url="{{ route('client.report-exports.store') }}" data-initial-lot="{{ $exportLot ?? ($filters['lot'] ?? '') }}">
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
             <div><h2 class="text-sm font-semibold">Rapports par lot</h2><p class="mt-1 text-xs text-slate-500">Tous les rapports PDF partagés du lot, réunis dans un ZIP avec leur nom de téléchargement habituel.</p></div>
