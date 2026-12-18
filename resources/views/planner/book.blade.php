@@ -219,6 +219,7 @@
                                 <label>
                                     <span class="gc-label">Sous-titre Global+ (référence interne)</span>
                                     <input id="booking_confirmation_global_plus_sub_title" type="text" class="gc-input" placeholder="Référence non renseignée" readonly />
+                                    <span id="booking_confirmation_global_plus_reference_hint" class="mt-1 block text-xs text-slate-600 empty:hidden"></span>
                                 </label>
                                 <label>
                                     <span class="gc-label">Précarité</span>
@@ -5038,6 +5039,7 @@
 
             if (confirmationGlobalPlusSubTitle) {
                 confirmationGlobalPlusSubTitle.value = confirmationGlobalPlusReferences.default_sub_title ?? '';
+                document.getElementById('booking_confirmation_global_plus_reference_hint').textContent = confirmationGlobalPlusReferences.sub_title_hint ?? '';
                 confirmationGlobalPlusSubTitle.closest('label').hidden = Boolean(appointment.global_plus_demand_id);
             }
 

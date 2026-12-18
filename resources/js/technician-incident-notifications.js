@@ -1,5 +1,7 @@
 import { refreshPlanningSectionCounts } from './booking-pending-count.js';
 
+const updatedKey = 'techcalendar.incidents.updated';
+
 export function validIncidentCounts(data) {
     return data && (data.appointment_changes == null || (['pending', 'revision'].every(key => Number.isSafeInteger(data.appointment_changes[key]) && data.appointment_changes[key] >= 0)
         && (data.appointment_changes.fingerprint == null || (typeof data.appointment_changes.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(data.appointment_changes.fingerprint)))))
@@ -33,9 +35,16 @@ export function initTechnicianIncidentNotifications(root = document, browser = w
             const counts = await response.json();
             if (controller !== current || current.signal.aborted) return;
             if (!validIncidentCounts(counts)) throw new Error('Invalid incident counts');
-            root.querySelectorAll('[data-incident-pending-count]').forEach(node => { node.textContent = String(counts.pending); });
+            root.querySelectorAll('[data-incident-pending-count]').forEach(node => {
+                node.textContent = String(counts.pending);
+                if (!node.closest?.('.sidebar-link')) return;
+                node.classList.toggle('hidden', counts.pending === 0);
+                node.title = `${counts.pending} signalement(s) à traiter`;
+                node.setAttribute('aria-label', node.title);
+            });
             root.querySelectorAll('[data-incident-billing-count]').forEach(node => { node.textContent = String(counts.billing ?? 0); });
-            if (counts.latest_id > latest) root.querySelector('[data-incident-alert]')?.classList.remove('hidden');
+            if (counts.pending === 0) root.querySelector('[data-incident-alert]')?.classList.add('hidden');
+            else if (counts.latest_id > latest) root.querySelector('[data-incident-alert]')?.classList.remove('hidden');
             if (counts.appointment_changes) {
                 const changes = counts.appointment_changes;
                 root.querySelectorAll('[data-appointment-change-count]').forEach(node => {
@@ -58,9 +67,21 @@ export function initTechnicianIncidentNotifications(root = document, browser = w
             if (controller === current) { controller = null; schedule(); }
         }
     };
-    root.addEventListener('visibilitychange', () => { cancel(); if (!root.hidden) schedule(); });
+    const refresh = () => { cancel(); return check(); };
+    const notifyTabs = () => {
+        // Only signal a change. Each tab reloads counts within its own billing permissions.
+        try { browser.localStorage.setItem(updatedKey, String(Date.now())); } catch { /* Polling remains available. */ }
+    };
+    if (panel.dataset.incidentsUpdated !== undefined) notifyTabs();
+    root.addEventListener('techcalendar:incident-reviewed', notifyTabs);
+    browser.addEventListener('storage', event => { if (event.key === updatedKey) return refresh(); });
+    root.addEventListener('visibilitychange', refresh);
     root.addEventListener('techcalendar:appointment-rescheduled', () => { cancel(); void check(true); });
     browser.addEventListener('pagehide', () => { paused = true; cancel(); });
-    browser.addEventListener('pageshow', () => { paused = false; schedule(); });
+    browser.addEventListener('pageshow', event => {
+        paused = false;
+        if (event?.persisted) return refresh();
+        schedule();
+    });
     schedule();
 }

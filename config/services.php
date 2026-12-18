@@ -85,6 +85,7 @@ return [
     ],
 
     'global_plus' => [
+        'pdftotext' => env('GLOBAL_PLUS_PDFTOTEXT', PHP_OS_FAMILY === 'Darwin' ? '/opt/homebrew/bin/pdftotext' : '/usr/bin/pdftotext'),
         'api_url' => env('GLOBAL_PLUS_API_URL', 'https://cee-api.test.globalplus.fr'),
         'api_key' => env('GLOBAL_PLUS_API_KEY'),
         'bureau_id' => env('GLOBAL_PLUS_BUREAU_ID', 1035),

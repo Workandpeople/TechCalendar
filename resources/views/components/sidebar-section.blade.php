@@ -36,10 +36,11 @@
                     <a href="{{ route($item['route']) }}" class="sidebar-link {{ $isActive ? 'sidebar-link-active' : '' }}" data-workspace-tone="{{ \App\Support\WorkspaceUi::forRoute($item['route'])['tone'] }}" title="{{ $item['label'] }}" @if ($isActive) aria-current="page" @endif>
                         <span class="gc-sidebar-icon shrink-0" aria-hidden="true"><x-nav-icon :name="$item['icon']" /></span>
                         <span class="sidebar-link-label">{{ $item['label'] }}</span>
-                        @if (($item['badge'] ?? 0) > 0 || (in_array($item['route'], ['planner.book', 'planner.appointment-changes'], true) && config('crm.v2_enabled')))
+                        @if (($item['badge'] ?? 0) > 0 || (in_array($item['route'], ['planner.book', 'planner.appointment-changes', 'planner.incidents'], true) && config('crm.v2_enabled')))
                             <span class="sidebar-notification {{ ($item['badge'] ?? 0) > 0 || ($item['badge_partial'] ?? false) ? '' : 'hidden' }}"
                                 @if ($item['route'] === 'planner.book' && config('crm.v2_enabled')) data-booking-pending-count @endif
                                 @if ($item['route'] === 'planner.appointment-changes') data-appointment-change-count @endif
+                                @if ($item['route'] === 'planner.incidents') data-incident-pending-count @endif
                                 aria-label="{{ $item['badge'] }} {{ $item['badge_label'] }}{{ ($item['badge_partial'] ?? false) ? ' (total partiel, MAR indisponible)' : '' }}"
                                 title="{{ $item['badge_title'] ?? ($item['badge'].' '.$item['badge_label']) }}">{{ $item['badge'] }}{{ ($item['badge_partial'] ?? false) ? '+' : '' }}</span>
                         @endif

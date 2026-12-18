@@ -982,6 +982,7 @@
                                 <label>
                                     <span class="gc-label">Sous-titre Global+ (référence interne)</span>
                                     <input id="lot_physical_global_plus_sub_title" type="text" class="gc-input" placeholder="Référence non renseignée" readonly />
+                                    <span id="lot_physical_global_plus_reference_hint" class="mt-1 block text-xs text-slate-600 empty:hidden"></span>
                                 </label>
                             </div>
                             <label>
@@ -2607,6 +2608,7 @@
 
             if (physicalGlobalPlusSubTitle) {
                 physicalGlobalPlusSubTitle.value = currentGlobalPlusReferences.default_sub_title ?? '';
+                document.getElementById('lot_physical_global_plus_reference_hint').textContent = currentGlobalPlusReferences.sub_title_hint ?? '';
                 physicalGlobalPlusSubTitle.closest('label').hidden = Boolean(appointment.global_plus_demand_id);
             }
 

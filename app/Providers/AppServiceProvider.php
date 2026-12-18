@@ -6,9 +6,11 @@ use App\Models\Appointment;
 use App\Models\DossierActivity;
 use App\Models\DossierDocument;
 use App\Models\DossierOperation;
+use App\Models\TechnicianIncident;
 use App\Observers\AppointmentChangeObserver;
 use App\Observers\AppointmentStatusChangeObserver;
 use App\Observers\PortalNotificationObserver;
+use App\Observers\TechnicianIncidentObserver;
 use App\Services\ApplicationSettings;
 use App\Services\Crm\DossierGlobalPlusLimit;
 use App\Services\Crm\DossierMailLimit;
@@ -47,6 +49,7 @@ class AppServiceProvider extends ServiceProvider
         Password::defaults(fn (): Password => Password::min(8)->mixedCase()->numbers());
         FrenchMailNotifications::register();
         Appointment::observe(AppointmentChangeObserver::class);
+        TechnicianIncident::observe(TechnicianIncidentObserver::class);
         DossierActivity::observe(AppointmentStatusChangeObserver::class);
         foreach ([DossierActivity::class, DossierDocument::class, DossierOperation::class] as $model) {
             $model::observe(PortalNotificationObserver::class);

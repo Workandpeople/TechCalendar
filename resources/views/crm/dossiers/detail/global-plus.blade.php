@@ -38,6 +38,7 @@
                     <label class="block"><span class="gc-label">Titre Global+</span><input data-global-plus-title class="gc-input" readonly></label>
                     <div>
                         <label class="block"><span class="gc-label">Sous-titre Global+ (référence interne)</span><input data-global-plus-sub-title class="gc-input" placeholder="Référence non renseignée" readonly></label>
+                        <p class="mt-1 text-xs text-slate-600 empty:hidden" data-global-plus-reference-hint></p>
                         <p class="mt-1 text-xs text-slate-600" data-global-plus-missing-business-reference hidden>Si vous avez la référence Excel, ajoutez-la dans <a href="{{ route('v2.dossiers.edit', $dossier) }}" class="gc-link" data-dialog-target="modifier-dossier">Modifier les informations</a>, puis préparez à nouveau l’envoi.</p>
                     </div>
                     <label class="block"><span class="gc-label">Précarité</span><input type="number" name="precariousness" class="gc-input" min="0" max="10"></label>

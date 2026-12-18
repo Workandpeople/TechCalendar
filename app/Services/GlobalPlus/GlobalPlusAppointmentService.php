@@ -66,7 +66,11 @@ class GlobalPlusAppointmentService
     // Global+ radio buttons use "M.", despite the "Mr" default in their Swagger.
     private const DEFAULT_CIVILITY = 'M.';
 
-    public function __construct(private readonly GlobalPlusClient $client, private readonly GlobalPlusCatalogMappings $mappings) {}
+    public function __construct(
+        private readonly GlobalPlusClient $client,
+        private readonly GlobalPlusCatalogMappings $mappings,
+        private readonly InvoiceCustomerNumber $invoiceNumber,
+    ) {}
 
     public function isConfigured(): bool
     {
@@ -127,7 +131,7 @@ class GlobalPlusAppointmentService
                 $this->assertCanCreateDemand($appointment);
                 $appointment->loadMissing(['lot.service', 'lot.coffracServiceAlias', 'service', 'appointment.technician', 'appointment.service']);
                 // Validate references now; files are read by the worker, not embedded in the queue payload.
-                $this->demandPayload($appointment, [...$payload, 'send_documents' => false]);
+                $this->demandPayload($appointment, [...$payload, 'send_documents' => false], validateOnly: true);
             }
             $controllerId = $this->controllerId($payload);
             $operationId = (string) Str::uuid();
@@ -218,7 +222,7 @@ class GlobalPlusAppointmentService
 
         $labels = [
             'default_title' => self::TITLE,
-            'default_sub_title' => $this->subTitle($lotAppointment),
+            ...$this->subTitle($lotAppointment),
         ];
 
         if (! $this->isConfigured()) {
@@ -669,7 +673,7 @@ class GlobalPlusAppointmentService
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
-    public function demandPayload(LotAppointment $lotAppointment, array $payload): array
+    public function demandPayload(LotAppointment $lotAppointment, array $payload, bool $validateOnly = false): array
     {
         $appointment = $lotAppointment->appointment;
 
@@ -689,7 +693,7 @@ class GlobalPlusAppointmentService
             'endDate' => $appointment->ends_at?->format('Y-m-d\TH:i:s'),
             'dateIntervention' => $appointment->starts_at?->format('Y-m-d\TH:i:s'),
             'title' => self::TITLE,
-            'subTitle' => $this->subTitle($lotAppointment),
+            'subTitle' => $validateOnly ? '' : $this->subTitle($lotAppointment)['default_sub_title'],
             'typeIntervention' => [
                 $versionFormulaire,
             ],
@@ -1271,8 +1275,17 @@ class GlobalPlusAppointmentService
             ?: $this->nullableString($lotAppointment->site_name);
     }
 
-    private function subTitle(LotAppointment $lotAppointment): string
+    private function subTitle(LotAppointment $lotAppointment): array
     {
+        $hint = null;
+        if ($this->invoiceNumber->appliesTo($lotAppointment)) {
+            $number = $this->invoiceNumber->forAppointment($lotAppointment);
+            if ($number !== null) {
+                return ['default_sub_title' => $number, 'sub_title_hint' => 'Numéro Client lu sur la facture. Vérifiez la référence avant envoi.'];
+            }
+            $hint = 'Numéro Client non vérifié sur la facture. Vérifiez la référence du dossier avant envoi.';
+        }
+
         $reference = $lotAppointment->source === LotAppointment::SOURCE_CRM_LINK
             ? $lotAppointment->crmOperation?->dossier?->legacy_reference
             : $lotAppointment->internalReference();
@@ -1282,7 +1295,7 @@ class GlobalPlusAppointmentService
             $reference = DossierInternalReference::businessValue($operation?->dossier?->legacy_reference);
         }
 
-        return $this->limit($reference, self::SUB_TITLE_MAX_LENGTH) ?? '';
+        return ['default_sub_title' => $this->limit($reference, self::SUB_TITLE_MAX_LENGTH) ?? '', 'sub_title_hint' => $hint];
     }
 
     /**

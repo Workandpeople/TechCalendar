@@ -75,18 +75,36 @@ it('shows a shared inbox with proofs and an independent accounting indicator', f
     expect(app(SidebarNotifications::class)->forUser($this->admin)['incidents']['pending'])->toBe(1);
 });
 
-it('shares short-lived counts only within the allowed billing scope and refreshes on demand', function () {
+it('invalidates both cached scopes immediately after a review without sharing billing totals', function () {
     $url = route('planner.incidents.counts');
     $poll = ['X-Planning-Count-Mode' => 'poll'];
     $this->getJson($url, $poll)->assertOk()->assertJsonPath('billing', 1);
     $this->actingAs($this->planner)->getJson($url, $poll)->assertOk()
         ->assertJsonPath('pending', 1)->assertJsonPath('billing', null);
 
-    $this->incident->update(['planning_status' => 'resolved']);
-    $this->getJson($url, $poll)->assertOk()->assertJsonPath('pending', 1);
+    $this->patch(route('planner.incidents.update', $this->incident), ['section' => 'planning',
+        'version' => 1, 'status' => 'resolved', 'note' => 'Suivi terminé'])->assertRedirect()->assertSessionHas('incidents_updated');
+    $this->getJson($url, $poll)->assertOk()->assertJsonPath('pending', 0)->assertJsonPath('billing', null);
+    $this->actingAs($this->admin)->getJson($url, $poll)->assertOk()->assertJsonPath('pending', 0)->assertJsonPath('billing', 1);
+    $this->actingAs($this->planner);
     $this->getJson($url)->assertOk()->assertJsonPath('pending', 0)->assertJsonPath('billing', null);
     $this->getJson($url, $poll)->assertOk()->assertJsonPath('pending', 0);
     $this->actingAs($this->tech)->getJson($url, $poll)->assertForbidden();
+});
+
+it('keeps desktop, mobile, header and inbox in sync including zero, reopening and new incidents', function () {
+    $url = route('planner.incidents.counts');
+    $poll = ['X-Planning-Count-Mode' => 'poll'];
+    $this->get(route('planner.incidents'))->assertOk()->assertSee('1 signalement(s) à traiter')
+        ->assertSee('data-incident-pending-count>1</span>', false);
+    $this->incident->update(['planning_status' => 'resolved']);
+    $page = $this->get(route('planner.incidents'))->assertOk()->assertSee('data-incident-pending-count>0</span>', false);
+    expect(substr_count($page->getContent(), 'data-incident-pending-count'))->toBe(4)
+        ->and(preg_match_all('/class="sidebar-notification hidden"\s+data-incident-pending-count/', $page->getContent()))->toBe(2);
+    $this->incident->update(['planning_status' => 'pending']);
+    $this->getJson($url, $poll)->assertJsonPath('pending', 1);
+    ($this->makeIncident)();
+    $this->getJson($url, $poll)->assertJsonPath('pending', 2);
 });
 
 it('never exposes incident or accounting data to technicians external or password gated accounts', function ($kind) {

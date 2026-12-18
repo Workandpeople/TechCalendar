@@ -100,6 +100,7 @@ export function initDossierGlobalPlus(root = document) {
                 fields.namedItem('installer_siren').value = refs.installer_siren ?? '';
                 form.querySelector('[data-global-plus-title]').value = refs.default_title ?? '';
                 form.querySelector('[data-global-plus-sub-title]').value = refs.default_sub_title ?? '';
+                form.querySelector('[data-global-plus-reference-hint]').textContent = refs.sub_title_hint ?? '';
                 form.querySelector('[data-global-plus-missing-business-reference]').hidden = Boolean(refs.default_sub_title);
                 references = refs;
                 form.hidden = false;

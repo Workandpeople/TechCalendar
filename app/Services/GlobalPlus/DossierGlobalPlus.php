@@ -216,6 +216,7 @@ final class DossierGlobalPlus
         }
 
         return $projection->setRelation('lot', $context)->setRelation('service', $operation->service)
+            ->setRelation('crmOperation', $operation)
             ->setRelation('appointment', $appointment)->setRelation('documents', new Collection($documents->all()));
     }
 }

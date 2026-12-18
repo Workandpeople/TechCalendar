@@ -8,9 +8,20 @@ use Throwable;
 
 final class PlanningCounterCache
 {
+    private const PREFIX = 'planning:indicators:v1:';
+
+    public static function forget(string $scope): void
+    {
+        try {
+            Cache::store(config('crm.planning_counter_cache_store', 'file'))->forget(self::PREFIX.$scope);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
+
     public static function snapshot(string $scope, Closure $compute, bool $refresh): array
     {
-        $key = 'planning:indicators:v1:'.$scope;
+        $key = self::PREFIX.$scope;
         $cache = Cache::store(config('crm.planning_counter_cache_store', 'file'));
 
         $outcome = $refresh ? 'forced' : 'miss';

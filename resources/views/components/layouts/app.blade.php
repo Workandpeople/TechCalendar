@@ -98,7 +98,8 @@
                         ['route' => 'planner.book', 'active' => 'planner.book*', 'label' => 'Prendre un RDV', 'icon' => 'book', 'badge' => $notifications['pending'], 'badge_label' => 'RDV à prendre', 'badge_partial' => ! $bookingCounts['complete'], 'badge_title' => $bookingCountTitle],
                         ['route' => 'planner.tracking', 'active' => ['planner.tracking*', 'planner.appointments.modify'], 'label' => 'Les RDV', 'icon' => 'tracking'],
                         ...($user->can('viewAny', \App\Models\Dossier::class) ? [['route' => 'planner.appointment-changes', 'active' => 'planner.appointment-changes*', 'label' => 'RDV modifiés', 'icon' => 'tracking', 'badge' => $notifications['appointment_changes'] ?? 0, 'badge_label' => 'RDV à reporter sur Global+']] : []),
-                        ...($notifications['incidents'] !== null ? [['route' => 'planner.incidents', 'active' => 'planner.incidents*', 'label' => 'Signalements techniciens', 'icon' => 'alert']] : []),
+                        ...($notifications['incidents'] !== null ? [['route' => 'planner.incidents', 'active' => 'planner.incidents*', 'label' => 'Signalements techniciens', 'icon' => 'alert',
+                            'badge' => $notifications['incidents']['pending'], 'badge_label' => 'signalement(s) à traiter']] : []),
                     ],
                 ];
             }
@@ -162,6 +163,7 @@
                         <x-workspace-help :context="$workspace" />
                         @if ($notifications['incidents'] !== null)
                             <a href="{{ route('planner.incidents') }}" class="gc-btn-secondary shrink-0" title="Signalements techniciens à traiter"
+                                @if (session('incidents_updated')) data-incidents-updated @endif
                                 data-incident-notifications data-counts-url="{{ route('planner.incidents.counts') }}" data-latest-id="{{ $notifications['incidents']['latest_id'] }}" data-change-revision="{{ $notifications['incidents']['appointment_changes']['revision'] ?? 0 }}" data-change-fingerprint="{{ $notifications['incidents']['appointment_changes']['fingerprint'] ?? '' }}">
                                 <x-nav-icon name="alert" /><span class="sr-only">Signalements techniciens à traiter : </span><span data-incident-pending-count>{{ $notifications['incidents']['pending'] }}</span>
                             </a>

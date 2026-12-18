@@ -23,7 +23,7 @@ class TechnicianIncidentController extends Controller
         $filters = $request->validated();
 
         return view('planner.incidents', ['incidents' => $inbox->search($request->user(), $filters),
-            'filters' => $filters, 'counts' => $inbox->counts($request->user())]);
+            'filters' => $filters, 'counts' => $inbox->counts($request->user(), refreshIndicators: true)]);
     }
 
     public function counts(Request $request, TechnicianIncidentInbox $inbox): JsonResponse
@@ -37,7 +37,8 @@ class TechnicianIncidentController extends Controller
     {
         $inbox->update($request->user(), $incident, $request->validated());
 
-        return back()->with('status', 'Suivi du signalement enregistré. Aucune facture créée.');
+        return back()->with('status', 'Suivi du signalement enregistré. Aucune facture créée.')
+            ->with('incidents_updated', true);
     }
 
     public function statusContext(Request $request, TechnicianIncident $incident, TechnicianIncidentStatus $statuses): JsonResponse

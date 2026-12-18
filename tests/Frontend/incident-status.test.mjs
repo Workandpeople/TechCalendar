@@ -22,7 +22,9 @@ function fixture() {
     const panel = element(); panel.dataset = { contextUrl: form.action, resumeUrl: `${form.action}/resume` };
     panel.querySelector = selector => ({ form, '[data-status-message]': message, '[data-status-current]': current,
         '[data-status-reload]': reload, '[data-status-resume]': resume })[selector];
-    return { panel, fields, form, message, current, reload, resume, root: { querySelectorAll: () => [panel] } };
+    const events = [];
+    return { panel, fields, form, message, current, reload, resume, events,
+        root: { querySelectorAll: () => [panel], dispatchEvent: event => events.push(event.type) } };
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
 async function browser(run) {
@@ -57,6 +59,7 @@ test('double clicks produce a single decision and uncertain results only offer r
     ui.resume.handlers.click(); await flush();
     assert.equal(calls[2].url, 'https://cofrac.example/planner/incidents/12/status/resume');
     assert.equal(calls[2].options.body, undefined); assert.equal(env.reloads, 1);
+    assert.deepEqual(ui.events, ['techcalendar:incident-reviewed']);
 }));
 
 test('session expiration keeps the form hidden without exposing a login page or posting', async () => browser(async (calls) => {

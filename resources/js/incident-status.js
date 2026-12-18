@@ -72,7 +72,11 @@ export function initIncidentStatuses(root = document) {
                 const data = await request(resuming ? panel.dataset.resumeUrl : form.action,
                     { method: 'POST', ...(resuming ? {} : { body: new FormData(form) }) });
                 message.textContent = data.message;
-                if (data.state === 'confirmed') { window.location.reload(); return; }
+                if (data.state === 'confirmed') {
+                    root.dispatchEvent(new Event('techcalendar:incident-reviewed'));
+                    window.location.reload();
+                    return;
+                }
                 form.hidden = true;
                 resume.hidden = data.state === 'rejected';
                 loaded = false;

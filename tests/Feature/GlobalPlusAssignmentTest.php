@@ -15,12 +15,14 @@ use App\Services\GlobalPlus\GlobalPlusApiException;
 use App\Services\GlobalPlus\GlobalPlusAppointmentService;
 use App\Services\GlobalPlus\GlobalPlusAssignmentPendingException;
 use App\Services\GlobalPlus\GlobalPlusClient;
+use App\Services\GlobalPlus\InvoicePdfReader;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Monolog\Handler\TestHandler;
 
 uses(RefreshDatabase::class);
@@ -248,6 +250,86 @@ it('allows completing a real Global Plus number when the API only returned a tec
     $this->postJson($route, ['number' => '1035-00018'])->assertUnprocessable();
     expect($dossier->comments()->sole()->client_visible)->toBeFalse();
     Http::assertNothingSent();
+});
+
+it('uses the invoice customer number for a RES-EC-104 preview and queued creation without sending the invoice', function () {
+    $this->row->service->update(['name' => 'RES EC 104 (01/01/25)']);
+    $dir = 'lot-appointment-documents/'.$this->row->id;
+    $this->row->documents()->create(['name' => 'FACTURE - TEST', 'original_name' => 'piece.pdf',
+        'disk' => 'local', 'mime' => 'application/pdf', 'path' => $dir.'/piece.pdf', 'size' => 100]);
+    $this->mock(InvoicePdfReader::class)->shouldReceive('firstPage')->with($dir, $dir.'/piece.pdf')
+        ->andReturn("FACTURE : 2026-7075\nNuméro Client : YNT-2024-9180\nDevis n° 9180");
+    foreach (['manager.lots', 'planner.book.lots'] as $prefix) {
+        $this->getJson(route($prefix.'.appointments.global-plus.references', $this->row))->assertOk()
+            ->assertJsonPath('default_sub_title', 'YNT-2024-9180')->assertJsonPath('default_title', 'Référence Interne')
+            ->assertJsonPath('sub_title_hint', fn ($hint) => str_contains($hint, 'lu sur la facture'));
+    }
+    ($this->submitAndRun)('manager.lots.appointments.global-plus.store', $this->payload + ['sub_title' => 'WRONG'])->assertOk();
+    Http::assertSent(fn ($request) => str_ends_with($request->url(), '/Demande')
+        && $request['title'] === 'Référence Interne' && $request['subTitle'] === 'YNT-2024-9180' && ! isset($request['files']));
+    expect($this->row->fresh()->internal_reference)->toBe('ALVEA-ACT-1616542/OP-2261616');
+});
+
+it('confines the invoice to the selected CRM operation and falls back when ambiguous or unreadable', function () {
+    $this->row->service->update(['name' => 'RES-EC-104 LUMINAIRE']);
+    $dossier = Dossier::create(['reference' => 'CRM-TEST', 'last_name' => 'Test', 'address' => 'Rue Test', 'city' => 'Paris']);
+    $dossier->forceFill(['legacy_reference' => 'EXCEL-008'])->save();
+    $operation = $dossier->operations()->create(['service_id' => $this->row->service_id]);
+    $other = $dossier->operations()->create(['service_id' => $this->row->service_id]);
+    $dir = 'crm/dossiers/'.$dossier->id;
+    $create = fn ($id, $file) => $dossier->documents()->create(['name' => 'Facture travaux',
+        'document_type' => 'free', 'dossier_operation_id' => $id, 'author_id' => auth()->id(),
+        'mime_type' => 'application/pdf', 'path' => $dir.'/'.$file, 'size' => 100]);
+    $create($other->id, 'other.pdf');
+    $create(null, 'shared.pdf');
+    $this->mock(InvoicePdfReader::class)->shouldReceive('firstPage')->twice()
+        ->with($dir, $dir.'/chosen.pdf')->andReturn('N° Client : YNT-001', null);
+    $subtitle = fn () => app(DossierGlobalPlus::class)->references($operation->fresh(), null)['default_sub_title'];
+    expect($subtitle())->toBe('EXCEL-008');
+    $create($operation->id, 'chosen.pdf');
+    expect($subtitle())->toBe('YNT-001')->and($subtitle())->toBe('EXCEL-008');
+    $create($operation->id, 'other-version.pdf');
+    expect($subtitle())->toBe('EXCEL-008');
+});
+
+it('does not open invoices on unrelated services or other dated variants', function (string $name) {
+    $this->row->service->update(['name' => $name]);
+    $this->row->documents()->create(['name' => 'Facture', 'original_name' => 'invoice.pdf',
+        'disk' => 'local', 'mime' => 'application/pdf', 'path' => 'invoice.pdf', 'size' => 100]);
+    $this->mock(InvoicePdfReader::class)->shouldNotReceive('firstPage');
+    $refs = app(GlobalPlusAppointmentService::class)->referenceDataFor($this->row);
+    expect($refs['default_sub_title'])->toBe($this->row->internal_reference)->and($refs['sub_title_hint'])->toBeNull();
+})->with(['BAR-EN-101', 'RES-EC-1040', 'SAV RES-EC-104', 'RES EC 104 (01/01/24)']);
+
+it('reads a real local PDF without accepting a foreign path, invalid file or missing executable', function () {
+    $disk = Storage::fake('local');
+    $dir = 'crm/dossiers/12';
+    $reader = app(InvoicePdfReader::class);
+    $disk->put($dir.'/invalid.pdf', 'Not a PDF');
+    expect($reader->firstPage($dir, $dir.'/invalid.pdf'))->toBeNull()
+        ->and($reader->firstPage($dir, 'crm/dossiers/13/document.pdf'))->toBeNull();
+    if (! is_executable(config('services.global_plus.pdftotext'))) {
+        $this->markTestSkipped('Poppler not installed');
+    }
+    $stream = 'BT /F1 14 Tf 10 100 Td (Numero Client : YNT-2024-9180) Tj ET';
+    $objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+        '<< /Length '.strlen($stream)." >>\nstream\n".$stream."\nendstream",
+    ];
+    $pdf = "%PDF-1.4\n";
+    $xref = "xref\n0 6\n0000000000 65535 f \n";
+    foreach ($objects as $i => $object) {
+        $xref .= sprintf("%010d 00000 n \n", strlen($pdf));
+        $pdf .= ($i + 1)." 0 obj\n".$object."\nendobj\n";
+    }
+    $pdf .= $xref."trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n".strlen($pdf)."\n%%EOF\n";
+    $disk->put($dir.'/test.pdf', $pdf);
+    expect($reader->firstPage($dir, $dir.'/test.pdf'))->toContain('YNT-2024-9180');
+    config(['services.global_plus.pdftotext' => '/missing/binary']);
+    expect($reader->firstPage($dir, $dir.'/test.pdf'))->toBeNull();
 });
 
 it('matches by SIREN and sends beneficiary, inspection, client and reference to their distinct destinations', function () {

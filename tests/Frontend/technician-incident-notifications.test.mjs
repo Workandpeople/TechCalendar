@@ -6,13 +6,18 @@ function fixture({ hidden = false, enabled = true } = {}) {
     const events = {}, browserEvents = {}, timers = new Map(), requests = [], replies = [];
     let next = 1;
     const counter = { textContent: '1' }, billing = { textContent: '1' };
+    const badges = [1, 2].map(() => {
+        const badge = { textContent: '1', closest: () => true, setAttribute(key, value) { this[key] = value; } };
+        badge.classList = { toggle(key, value) { badge[key] = value; } };
+        return badge;
+    });
     const changeCounter = { textContent: '0' };
     const changeAlert = { shown: false, classList: { remove() { changeAlert.shown = true; }, add() { changeAlert.shown = false; } } };
-    const alert = { shown: false, classList: { remove(value) { if (value === 'hidden') alert.shown = true; } } };
+    const alert = { shown: false, classList: { remove(value) { if (value === 'hidden') alert.shown = true; }, add() { alert.shown = false; } } };
     const panel = { dataset: { latestId: '1', countsUrl: '/planner/incidents/counts' } };
     const root = { hidden,
         querySelector: selector => selector === '[data-incident-alert]' ? alert : selector === '[data-appointment-change-alert]' ? changeAlert : enabled ? panel : null,
-        querySelectorAll: selector => selector === '[data-appointment-change-count]' ? [changeCounter] : selector === '[data-incident-billing-count]' ? [billing] : [counter],
+        querySelectorAll: selector => selector === '[data-appointment-change-count]' ? [changeCounter] : selector === '[data-incident-billing-count]' ? [billing] : selector === '[data-incident-pending-count]' ? [counter, ...badges] : [],
         addEventListener(name, fn) { events[name] = fn; },
     };
     const browser = {
@@ -22,7 +27,7 @@ function fixture({ hidden = false, enabled = true } = {}) {
         async fetch(url, options) { requests.push({ url, options }); return replies.shift() || { ok: true, status: 200, json: async () => ({ pending: 1, billing: 1, latest_id: 1 }) }; },
     };
     initTechnicianIncidentNotifications(root, browser);
-    return { root, browser, events, browserEvents, timers, requests, replies, alert, counter, billing, changeCounter, changeAlert,
+    return { root, browser, events, browserEvents, timers, requests, replies, alert, counter, badges, billing, changeCounter, changeAlert,
         async tick(delay = 45000) {
             const entry = [...timers].find(([, timer]) => timer.delay === delay);
             assert.ok(entry, `Missing timer ${delay}`); timers.delete(entry[0]); await entry[1].fn();
@@ -46,10 +51,28 @@ test('updates indicators and announces new incidents even if other incidents wer
 test('has no polling on external or hidden pages and respects bfcache pause/resume', async () => {
     assert.equal(fixture({ enabled: false }).timers.size, 0);
     const ui = fixture({ hidden: true }); assert.equal(ui.timers.size, 0);
-    ui.root.hidden = false; ui.events.visibilitychange(); await ui.tick();
+    ui.root.hidden = false; await ui.events.visibilitychange(); assert.equal(ui.requests.length, 1);
     ui.browserEvents.pagehide(); assert.equal(ui.timers.size, 0);
-    ui.browserEvents.pageshow(); assert.equal(ui.timers.size, 1);
+    await ui.browserEvents.pageshow({ persisted: true }); assert.equal(ui.requests.length, 2); assert.equal(ui.timers.size, 1);
     ui.root.hidden = true; ui.events.visibilitychange(); assert.equal(ui.timers.size, 0);
+});
+
+test('a review in another tab clears both menu badges and preserves the header zero and billing', async () => {
+    const ui = fixture();
+    let key;
+    ui.browser.localStorage = { setItem(name) { key = name; } };
+    ui.events['techcalendar:incident-reviewed']();
+    assert.equal(key, 'techcalendar.incidents.updated');
+    ui.alert.shown = true;
+    ui.reply({ pending: 0, billing: 3, latest_id: 1 });
+    await ui.browserEvents.storage({ key });
+    assert.equal(ui.alert.shown, false);
+    assert.equal(ui.counter.textContent, '0');
+    assert.equal(ui.billing.textContent, '3');
+    assert.ok(ui.badges.every(b => b.hidden && b.textContent === '0'));
+    ui.reply({ pending: 2, billing: 3, latest_id: 2 });
+    await ui.tick();
+    assert.ok(ui.badges.every(b => !b.hidden && b.textContent === '2' && b['aria-label'].startsWith('2 ')));
 });
 
 test('backs off on unavailable services and never treats malformed HTML or data as notifications', async () => {
