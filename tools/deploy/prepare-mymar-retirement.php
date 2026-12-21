@@ -7,8 +7,15 @@ umask(0077);
 $root = dirname(__DIR__, 2);
 chdir($root);
 try {
-    if (PHP_SAPI !== 'cli' || $argc !== 1) {
-        throw new RuntimeException('Lancer sans argument.');
+    if (PHP_SAPI !== 'cli' || $argc !== 4) {
+        throw new RuntimeException('Usage : php tools/deploy/prepare-mymar-retirement.php ID_MAR ID_COFRAC NOMBRE_DE_LIENS_AVANT.');
+    }
+    $positiveInteger = ['options' => ['min_range' => 1]];
+    $sourceId = filter_var($argv[1], FILTER_VALIDATE_INT, $positiveInteger);
+    $cofracId = filter_var($argv[2], FILTER_VALIDATE_INT, $positiveInteger);
+    $expectedBefore = filter_var($argv[3], FILTER_VALIDATE_INT, ['options' => ['min_range' => 2, 'max_range' => 200]]);
+    if ($sourceId === false || $cofracId === false || $expectedBefore === false) {
+        throw new RuntimeException('Identifiants ou nombre de liens invalides.');
     }
     $out = rtrim(getenv('HOME'), '/').'/Downloads/cofrac2-mymar-retire-link-'.bin2hex(random_bytes(5));
     if (! mkdir($out, 0700)) {
@@ -19,7 +26,9 @@ try {
             throw new RuntimeException('Copie du paquet impossible.');
         }
     }
-    copy($root.'/tools/deploy/mymar/runtime/MymarRuntimeState.php', $out.'/MymarRuntimeState.php');
+    if (! copy($root.'/tools/deploy/mymar/runtime/MymarRuntimeState.php', $out.'/MymarRuntimeState.php')) {
+        throw new RuntimeException('Copie du controle runtime impossible.');
+    }
     $contract = [];
     foreach (['MymarActionSettings', 'MymarPilotConfiguration', 'MymarPilotSettings', 'MymarObservationSync',
         'MymarCachedObservation', 'MymarCalendarFeed', 'MymarCalendarLabelsSync', 'MymarBookingReaderSettings'] as $class) {
@@ -27,8 +36,8 @@ try {
         $contract[$path] = hash_file('sha256', $root.'/'.$path);
     }
     file_put_contents($out.'/REQUEST.json', json_encode(['format' => 'cofrac.mymar-roster-retirement', 'version' => 1,
-        'source_technician_id' => 17, 'cofrac_user_id' => 131, 'expected_before' => 23, 'runtime_contract' => $contract], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n");
-    file_put_contents($out.'/README.txt', "Retrait explicite du seul lien MAR 17 -> Cofrac 131 (DAVID DHERY), compte Cofrac deja supprime.\n"
+        'source_technician_id' => $sourceId, 'cofrac_user_id' => $cofracId, 'expected_before' => $expectedBefore, 'runtime_contract' => $contract], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)."\n");
+    file_put_contents($out.'/README.txt', "Retrait explicite du seul lien MAR $sourceId -> Cofrac $cofracId, compte Cofrac deja supprime.\n"
         ."Refus si le compte n'est plus supprime, si un autre lien est invalide, si une commande MAR reste en cours/incertaine, ou si le code ne correspond pas.\n"
         ."--audit : lecture native et des configurations, sans changement de configuration ni appel MYMAR.\n"
         ."--apply : sauvegarde root privee, reduction des cinq perimetres coherents, lecture GET du cache MAR, publication finale apres verification.\n"

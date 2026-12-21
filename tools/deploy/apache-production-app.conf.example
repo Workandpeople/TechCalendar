@@ -27,6 +27,10 @@
     CustomLog ${APACHE_LOG_DIR}/cofrac2-ssl-access.log combined
     TraceEnable Off
     SSLEngine on
+    <IfModule http2_module>
+        # Avoid stalling uploads every 64 KiB on high-latency links.
+        H2WindowSize 1048576
+    </IfModule>
     SSLProtocol -all +TLSv1.2 +TLSv1.3
     SSLCertificateFile /var/lib/cofrac2-letsencrypt/live/cofrac2.geniuscontrole.com/fullchain.pem
     SSLCertificateKeyFile /var/lib/cofrac2-letsencrypt/live/cofrac2.geniuscontrole.com/privkey.pem
