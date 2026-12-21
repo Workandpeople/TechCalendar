@@ -117,6 +117,10 @@ export function initFilterLists(root = document, browser = window) {
                 const restoreFocus = replacements.some(([target]) => target.contains(root.activeElement));
                 root.dispatchEvent(new browser.CustomEvent('techcalendar:filters-before-update', { detail: { key } }));
                 for (const [target, content] of replacements) target.innerHTML = content;
+                for (const select of form.querySelectorAll('select[data-filter-options]')) {
+                    const refreshed = incoming.querySelector(`select[data-filter-options][id="${select.id}"]`);
+                    if (refreshed) select.replaceChildren(...refreshed.children);
+                }
                 syncForm(url);
                 renderedFilters = formUrl().href;
                 if (options.history !== false && url.href !== browser.location.href) browser.history.pushState(null, '', url.href);

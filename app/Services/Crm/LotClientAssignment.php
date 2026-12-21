@@ -21,6 +21,9 @@ class LotClientAssignment
             $previousName = $locked->name;
             $previousKind = $locked->client?->kind;
             $locked->fill($attributes);
+            if ($locked->isDirty('service_id') && $locked->appointments()->whereNotNull('engagement_date')->exists()) {
+                throw ValidationException::withMessages(['service_id' => 'Ce lot contient des fiches déterminées par date d’engagement. Leur prestation ne peut pas être remplacée en bloc.']);
+            }
             $linked = $locked->appointments()->where('source', LotAppointment::SOURCE_CRM_LINK);
             if ($locked->isDirty(['delegataire_id', 'service_id']) && (clone $linked)->exists()) {
                 throw ValidationException::withMessages(['lot' => 'Le délégataire et la prestation ne peuvent pas changer tant que des dossiers CRM sont rattachés au lot.']);

@@ -24,8 +24,9 @@ it('shows the outcome for each operation on the report list and its filtered fra
     $url = route('v2.dossiers.index', ['status' => 'report']);
     $this->get($url)->assertOk()->assertSeeInOrder(['Satisfaisant', 'Non satisfaisant', 'Inaccessible / non vérifiable', 'Avis non renseigné']);
     $html = $this->getJson($url)->assertOk()->json('results');
-    expect(substr_count($html, 'data-report-outcome'))->toBe(4)
-        ->and($html)->toContain('data-tone="green">Satisfaisant', 'data-tone="red">Non satisfaisant');
+    expect(substr_count($html, 'data-report-outcome'))->toBe(3)
+        ->and($html)->toContain('data-report-outcome="satisfactory"', 'data-report-outcome="unsatisfactory"', 'data-report-outcome="unverifiable"')
+        ->and(substr_count($html, 'class="gc-report-outcome-icon"'))->toBe(3);
 });
 
 it('uses only an explicit archived report for a dossier with one operation', function () {
@@ -46,9 +47,9 @@ it('uses only an explicit archived report for a dossier with one operation', fun
 
     $url = route('v2.dossiers.index', ['status' => 'report']);
     $html = $this->getJson($url)->assertOk()->json('results');
-    expect(substr_count($html, 'data-tone="red">Non satisfaisant'))->toBe(1)
+    expect(substr_count($html, 'data-report-outcome="unsatisfactory"'))->toBe(1)
         ->and(substr_count($html, 'Avis non renseigné'))->toBe(2)
-        ->and($html)->not->toContain('data-tone="green">Satisfaisant');
+        ->and($html)->not->toContain('data-report-outcome="satisfactory"');
 });
 
 it('keeps comment bodies out of the report list and loads only the three latest allowed comments on demand', function () {

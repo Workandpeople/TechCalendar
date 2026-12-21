@@ -23,6 +23,7 @@ class TechnicianIncidentController extends Controller
         $filters = $request->validated();
 
         return view('planner.incidents', ['incidents' => $inbox->search($request->user(), $filters),
+            'filterCounts' => $inbox->filterCounts($request->user(), $filters),
             'filters' => $filters, 'counts' => $inbox->counts($request->user(), refreshIndicators: true)]);
     }
 

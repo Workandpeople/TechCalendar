@@ -2,6 +2,7 @@
 
 namespace App\Services\Crm;
 
+use App\Models\Dossier;
 use App\Models\ExternalDelegataire;
 use App\Models\Lot;
 use App\Models\LotAppointment;
@@ -59,13 +60,33 @@ class LotClientTracking
         }
     }
 
+    public function assignedClient(Dossier $dossier): ?ExternalDelegataire
+    {
+        if (! $dossier->exists || $dossier->trashed() || $dossier->client_id !== null) {
+            return null;
+        }
+
+        // Inherit the tracked client without turning it into a direct portal grant.
+        $rows = $this->enabledRows(LotAppointment::query())
+            ->whereIn('dossier_operation_id', $dossier->operations()->select('id'))
+            ->select('tracking_client_id');
+        $clients = ExternalDelegataire::query()->active()->where('kind', 'client')->whereIn('id', $rows)->limit(2)->get();
+
+        return $clients->count() === 1 ? $clients->first() : null;
+    }
+
     public function visibleRows(Builder $rows, int $clientId): Builder
     {
-        return $rows->where('tracking_client_id', $clientId)->where('tracking_access_enabled', true)
-            ->whereHas('lot', fn ($query) => $query->where('client_tracking_enabled', true))
+        return $this->enabledRows($rows)->where('tracking_client_id', $clientId)
             ->whereHas('appointment', fn ($query) => $query->whereColumn('appointments.dossier_operation_id', 'lot_appointments.dossier_operation_id'))
             ->whereHas('crmOperation.dossier', fn ($query) => $query->whereNull('dossiers.deleted_at')->where('dossiers.source', 'lot')
                 ->whereColumn('dossiers.source_reference', 'lot_appointments.id')
                 ->where(fn ($query) => $query->whereNull('dossiers.client_id')->orWhere('dossiers.client_id', $clientId)));
+    }
+
+    private function enabledRows(Builder $rows): Builder
+    {
+        return $rows->where('tracking_access_enabled', true)
+            ->whereHas('lot', fn ($query) => $query->where('client_tracking_enabled', true));
     }
 }

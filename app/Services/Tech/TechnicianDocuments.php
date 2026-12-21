@@ -34,9 +34,10 @@ class TechnicianDocuments
             'label' => match ($document->document_type) {
                 'report' => 'Rapport', 'visit' => 'Visite technique', default => 'Document'
             },
-            'outcome' => $document->document_type === 'report' ? $document->control_outcome : null,
+            'outcome' => $document->reportOutcome([$appointment->dossierOperation]),
             'url' => $this->url($appointment, 'dossier', $document->id, $downloadRoute),
             'previewable' => DocumentResponseHeaders::previewable($document->mime_type),
+            'pdf_hint' => $document->mime_type === 'application/pdf',
         ]);
 
         $collected = $dossier ? DB::table('legacy_records')->where('source_table', 'dossier_document')->where('dossier_id', $dossier->id)
@@ -56,6 +57,7 @@ class TechnicianDocuments
                 'id' => $document->id, 'name' => $document->name, 'description' => null,
                 'date' => $document->created_at?->format('d/m/Y'), 'size' => $document->size, 'label' => 'Document de lot', 'outcome' => null,
                 'url' => $this->url($appointment, 'lot', $document->id, $downloadRoute), 'previewable' => DocumentResponseHeaders::previewable($document->mime),
+                'pdf_hint' => $document->mime === 'application/pdf',
             ]);
 
         return ['documentGroups' => ['Documents du dossier' => $native, 'Archives Cofrac' => $collected, 'Documents de lot' => $lots],

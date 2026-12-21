@@ -8,13 +8,11 @@
             <input type="hidden" name="view" value="dossiers">
             <label class="block"><span class="gc-label">Rechercher</span><input class="gc-input" type="search" name="q" value="{{ $filters['q'] ?? '' }}" maxlength="120" placeholder="Bénéficiaire, référence, lot…"></label>
             <label class="block"><span class="gc-label">Lot</span><select class="gc-input" name="lot_id" data-searchable><option value="">Tous les lots</option>
-                @foreach ($lots as $lot)<option value="{{ $lot->id }}" @selected(($filters['lot_id'] ?? null) == $lot->id)>{{ $lot->name }}</option>@endforeach
+                @foreach ($facets['labels']['lots'] as $id => $name)<option value="{{ $id }}" @selected(($filters['lot_id'] ?? null) == $id)>{{ $name }} ({{ $facets['counts']['lots'][$id] ?? 0 }})</option>@endforeach
             </select></label>
-            <label class="block"><span class="gc-label">Prestation</span><select class="gc-input" name="service_id" data-searchable><option value="">Toutes les prestations</option>
-                @foreach ($services as $service)<option value="{{ $service->id }}" @selected(($filters['service_id'] ?? null) == $service->id)>{{ $service->name }}</option>@endforeach
-            </select></label>
+            @include('manager.lots.filters')
             <label class="block"><span class="gc-label">Statut du dossier</span><select class="gc-input" name="dossier_status"><option value="">Tous les statuts</option>
-                @foreach ($statuses as $key => $state)<option value="{{ $key }}" @selected(($filters['dossier_status'] ?? null) === $key)>{{ $state['label'] }}</option>@endforeach
+                @foreach ($statuses as $key => $state)<option value="{{ $key }}" @selected(($filters['dossier_status'] ?? null) === $key)>{{ $state['label'] }} ({{ $facets['counts']['states'][$key] ?? 0 }})</option>@endforeach
             </select></label>
             <div class="flex flex-wrap items-center gap-2"><button class="gc-btn-primary">Filtrer</button><a class="gc-link" href="{{ route('manager.lots', ['view' => 'dossiers']) }}">Réinitialiser</a></div>
         </form>

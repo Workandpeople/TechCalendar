@@ -5,7 +5,11 @@
         @if ($errors->any())<div role="alert" class="rounded-xl bg-rose-50 p-4 text-rose-900">{{ $errors->first() }}</div>@endif
         <form method="GET" class="grid gap-3 rounded-2xl border bg-white p-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_180px_auto]" data-review-filters>
             <label class="gc-label">Dossier / lot<input class="gc-input mt-1" type="search" name="q" maxlength="120" value="{{ $filters['q'] ?? '' }}" placeholder="Nom, référence, numéro de lot"></label>
-            <label class="gc-label">Suivi<select class="gc-input mt-1" name="status">@foreach (['pending' => 'À reporter', 'done' => 'Reportés', 'all' => 'Tous les reports', 'excluded' => 'Historiques hors périmètre'] as $key => $label)<option value="{{ $key }}" @selected(($filters['status'] ?? 'pending') === $key)>{{ $label }}</option>@endforeach</select></label>
+            <label class="gc-label">Suivi<select class="gc-input mt-1" name="status" data-review-status>
+                @foreach (['pending' => 'À reporter', 'done' => 'Reportés', 'all' => 'Tous les reports', 'excluded' => 'Historiques hors périmètre'] as $key => $label)
+                    <option value="{{ $key }}" data-base-label="{{ $label }}" @selected(($filters['status'] ?? 'pending') === $key)>{{ $label }} ({{ $statusCounts[$key] }})</option>
+                @endforeach
+            </select></label>
             <label class="gc-label">Fiche technique<select class="gc-input mt-1" name="service_id" data-review-services data-native-select><option value="">Toutes les fiches</option>@foreach ($serviceOptions as $option)<option value="{{ $option['id'] }}" @selected((int) ($filters['service_id'] ?? 0) === $option['id'])>{{ $option['name'] }} · {{ $option['total'] }} RDV ({{ $option['planned'] }} planifiés, {{ $option['modified'] }} modifiés)</option>@endforeach @if (filled($filters['service_id'] ?? null) && ! collect($serviceOptions)->contains('id', (int) $filters['service_id']))<option value="{{ $filters['service_id'] }}" selected>Fiche sélectionnée · 0 RDV</option>@endif</select></label>
             <button class="gc-btn-primary self-end" type="submit">Filtrer</button>
         </form>

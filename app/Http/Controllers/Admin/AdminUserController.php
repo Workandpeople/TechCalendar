@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\Crm\GroupedFilterCounts;
 use App\Models\Department;
 use App\Models\Service;
 use App\Models\User;
@@ -34,14 +35,6 @@ class AdminUserController extends Controller
         $query = User::query()->internal()->with(['services:id', 'departments:code']);
         $status = $validated['status'] ?? 'active';
 
-        if ($status === 'all' || $status === 'trashed') {
-            $query->withTrashed();
-        }
-
-        if ($status === 'trashed') {
-            $query->onlyTrashed();
-        }
-
         if (! empty($validated['q'])) {
             $search = trim($validated['q']);
             $query->where(function ($innerQuery) use ($search): void {
@@ -49,6 +42,13 @@ class AdminUserController extends Controller
                     ->orWhere('last_name', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%");
             });
+        }
+
+        $filterCounts = GroupedFilterCounts::users((clone $query)->withTrashed(), ['status' => $status] + $validated);
+        if ($status === 'all') {
+            $query->withTrashed();
+        } elseif ($status === 'trashed') {
+            $query->onlyTrashed();
         }
 
         if (filled($validated['role'] ?? null)) {
@@ -64,7 +64,7 @@ class AdminUserController extends Controller
             ? $request->old('email') : ($users->isEmpty() ? ($validated['q'] ?? null) : null);
 
         return view('admin.users.index', [
-            'users' => $users,
+            'users' => $users, 'filterCounts' => $filterCounts,
             'emailConflict' => app(UserAccountConflict::class)->find($request->user(), $conflictEmail),
             'services' => Service::query()->catalog()->orderBy('type')->orderBy('name')->get(['id', 'type', 'name']),
             'departments' => Department::query()->orderBy('code')->get(['code', 'name']),

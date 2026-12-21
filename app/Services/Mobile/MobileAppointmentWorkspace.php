@@ -29,6 +29,7 @@ class MobileAppointmentWorkspace
             foreach ($group?->items() ?? [] as $file) {
                 $files[] = [
                     'id' => $scope.':'.$file['id'], 'name' => $file['name'], 'scope' => $scope,
+                    'outcome' => $file['outcome'] ?? null,
                     'comment' => $file['description'] ?? null, 'url' => $file['url'],
                     'is_private' => true, 'is_delegataire' => false,
                 ];

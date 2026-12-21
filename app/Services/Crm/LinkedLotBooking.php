@@ -20,6 +20,19 @@ use Illuminate\Validation\ValidationException;
 
 final class LinkedLotBooking
 {
+    public function offerAfterReplacement(User $actor, Appointment $anchor): ?array
+    {
+        if (! $anchor->wasRecentlyCreated && ! $anchor->wasChanged(['starts_at', 'ends_at', 'technician_id', 'status'])) {
+            return null;
+        }
+
+        // A replacement may create a new reservation if the previous slot was withdrawn.
+        $move = ! $anchor->wasRecentlyCreated
+            || $anchor->dossierOperation?->appointments()->withTrashed()->whereKeyNot($anchor->id)->exists();
+
+        return $this->offer($actor, $anchor, $move);
+    }
+
     public function offer(User $actor, Appointment $anchor, bool $move): ?array
     {
         $pair = $this->pair($actor, $anchor, $move);

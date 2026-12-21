@@ -157,9 +157,12 @@ export function initAppointmentReschedule(root = document, browser = window) {
             feedback.textContent = `${result.message} ${formatAppointmentDateTime(result.starts_at, { dateStyle: 'short', timeStyle: 'short' })} · ${result.technician_name}.`;
             resultLink.href = result.planning_url; resultLink.hidden = false;
             applyRescheduledAppointment(result, root);
-            root.dispatchEvent(new browser.CustomEvent('techcalendar:appointment-rescheduled', { detail: result }));
-            const paired = await offerLinkedLotBooking(result.linked_lot_offer, root, browser);
-            if (paired?.message) feedback.textContent += ` ${paired.message}`;
+            try {
+                const paired = await offerLinkedLotBooking(result.linked_lot_offer, root, browser);
+                if (paired?.message) feedback.textContent += ` ${paired.message}`;
+            } finally {
+                root.dispatchEvent(new browser.CustomEvent('techcalendar:appointment-rescheduled', { detail: result }));
+            }
         } catch (error) { feedback.textContent = error.message; feedback.classList.add('text-rose-700'); }
         finally {
             pending = false; fieldset.disabled = false;

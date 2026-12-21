@@ -5,12 +5,15 @@ use App\Models\User;
 use App\Services\Mymar\MymarBookingClient;
 use App\Services\Mymar\MymarBookingCommand;
 use App\Services\Mymar\MymarBookingOutbox;
+use GuzzleHttp\Promise\Create;
+use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Psr\Http\Message\StreamInterface;
 
 uses(RefreshDatabase::class);
 
@@ -92,6 +95,22 @@ it('does not treat an unavailable pending page as an empty list', function () {
     expect(fn () => $this->client->pending())->toThrow(RuntimeException::class, 'mymar.booking_pending_unavailable');
     Http::assertSentCount(1);
 });
+
+it('accepts a close-delimited response only when an empty read confirms EOF', function (bool $validEnd) {
+    $stream = Mockery::mock(StreamInterface::class);
+    $stream->shouldReceive('eof')->andReturn(false, false, $validEnd, true);
+    $stream->shouldReceive('read')->twice()->withArgs(fn (int $size) => $size > 0 && $size <= 4096)->andReturn(
+        '{"format":"cofrac.mymar-pending-booking-count","version":1,"count":3}', '',
+    );
+    $stream->shouldReceive('close')->atLeast()->once();
+    Http::fake(fn () => Create::promiseFor(new PsrResponse(200, ['Content-Type' => 'application/json'], $stream)));
+
+    if ($validEnd) {
+        expect($this->client->pendingCount())->toBe(3);
+    } else {
+        expect(fn () => $this->client->pendingCount())->toThrow(RuntimeException::class, 'mymar.invalid_booking_response');
+    }
+})->with([true, false]);
 
 it('ignores a stale worker response once its claim has been superseded', function () {
     $record = $this->outbox->enqueue($this->command, $this->actor);

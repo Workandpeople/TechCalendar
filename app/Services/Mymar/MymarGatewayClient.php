@@ -53,7 +53,7 @@ final readonly class MymarGatewayClient
             while (! $stream->eof()) {
                 $chunk = $stream->read(min(8192, self::MAXIMUM_BYTES + 1 - strlen($body)));
                 $body .= $chunk;
-                if ($chunk === '' || strlen($body) > self::MAXIMUM_BYTES || hrtime(true) > $deadline) {
+                if (($chunk === '' && ! $stream->eof()) || strlen($body) > self::MAXIMUM_BYTES || hrtime(true) > $deadline) {
                     throw new RuntimeException('mymar.incomplete_gateway_response');
                 }
             }

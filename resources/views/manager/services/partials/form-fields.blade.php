@@ -20,6 +20,14 @@
 </div>
 
 @if(config('crm.v2_enabled'))
+<fieldset class="space-y-2">
+    <legend class="gc-label">Date d’engagement du devis (facultatif)</legend>
+    <div class="grid grid-cols-2 gap-3">
+        <label>Du (inclus)<input class="gc-input" id="{{ $prefix }}_valid_from" name="valid_from" type="date"></label>
+        <label>Au (inclus)<input class="gc-input" id="{{ $prefix }}_valid_until" name="valid_until" type="date"></label>
+    </div>
+    <p class="text-sm text-slate-600">Laissez une borne vide pour ne pas limiter cette période. Les variantes partagent le même code CEE dans leur nom.</p>
+</fieldset>
 <div>
     <label class="gc-label" for="{{ $prefix }}_booking_confirmation_template_id">Modèle de confirmation RDV</label>
     <select id="{{ $prefix }}_booking_confirmation_template_id" name="booking_confirmation_template_id" class="gc-input">

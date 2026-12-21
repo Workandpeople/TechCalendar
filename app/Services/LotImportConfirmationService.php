@@ -78,7 +78,7 @@ class LotImportConfirmationService
             }
             $preview = $locked;
             $service = $preview->service_id
-                ? Service::query()->find((int) $preview->service_id)
+                ? Service::query()->findOrFail((int) $preview->service_id)
                 : null;
 
             $lot = Lot::query()->create([
@@ -114,14 +114,17 @@ class LotImportConfirmationService
                 'imported_at' => now(),
             ]);
 
+            $variants = new LotServiceVariants($service);
             foreach ($appointments as $appointmentPayload) {
+                $variant = $variants->forRow($appointmentPayload);
                 $warnings = collect($appointmentPayload['warnings'] ?? [])
                     ->filter()
                     ->values();
 
                 LotAppointment::query()->create([
                     'lot_id' => $lot->id,
-                    'service_id' => $service?->id,
+                    'service_id' => $variant?->id,
+                    'engagement_date' => $appointmentPayload['engagement_date'] ?? null,
                     'external_reference' => $this->nullableString($appointmentPayload['external_reference'] ?? null),
                     'internal_reference' => $this->nullableString($appointmentPayload['internal_reference'] ?? $appointmentPayload['external_reference'] ?? null),
                     'row_number' => (int) ($appointmentPayload['row_number'] ?? 0) ?: null,
@@ -144,9 +147,9 @@ class LotImportConfirmationService
                     'department_code' => $this->nullableString($appointmentPayload['department_code'] ?? null),
                     'latitude' => $this->coordinate($appointmentPayload['latitude'] ?? null, -90, 90),
                     'longitude' => $this->coordinate($appointmentPayload['longitude'] ?? null, -180, 180),
-                    'service_type' => $service?->type,
-                    'service_name' => $service?->name,
-                    'duration_minutes' => $service?->average_duration_minutes,
+                    'service_type' => $variant?->type,
+                    'service_name' => $variant?->name,
+                    'duration_minutes' => $variant?->average_duration_minutes,
                     'status' => $this->statusForPayload($appointmentPayload, $warnings),
                     'ai_confidence' => $this->confidence($appointmentPayload['ai_confidence'] ?? null),
                     'ai_warnings' => $warnings->all(),

@@ -1,3 +1,5 @@
+import { offerLinkedLotBooking } from './linked-lot-booking.js';
+
 export function confirmAppointmentAction({ title, messages, label = 'Confirmer', requireCheck = false }, root = document) {
     const dialog = root.createElement('dialog');
     dialog.className = 'gc-dossier-dialog gc-placement-dialog';
@@ -61,7 +63,7 @@ export async function requestAppointmentPlacement(url, data, { browser = window,
     return result.body;
 }
 
-export function initAppointmentAssignments(root = document, browser = window) {
+export function initAppointmentAssignments(root = document, browser = window, offerPair = offerLinkedLotBooking) {
     const pending = new Set();
     const save = async form => {
         const id = form.dataset.appointmentEditor;
@@ -108,7 +110,14 @@ export function initAppointmentAssignments(root = document, browser = window) {
                 });
             }
             if (feedback) feedback.textContent = result.message || 'Technicien modifié.';
-            root.dispatchEvent(new browser.CustomEvent('techcalendar:appointment-assigned', { detail: result }));
+            try {
+                const paired = await offerPair(result.linked_lot_offer, root, browser);
+                if (paired?.message && feedback) feedback.textContent = paired.message;
+            } catch {
+                if (feedback) feedback.textContent = 'Technicien modifié sur le premier RDV. La proposition pour le dossier voisin n’a pas pu être affichée.';
+            } finally {
+                root.dispatchEvent(new browser.CustomEvent('techcalendar:appointment-assigned', { detail: result }));
+            }
         } catch (error) {
             select.value = previous;
             if (feedback) feedback.textContent = error.message;

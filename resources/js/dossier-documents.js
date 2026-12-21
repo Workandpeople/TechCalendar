@@ -50,7 +50,9 @@ export function syncDossierDocumentUpload(form) {
             ? 'Rapport privé : la fiche passera en Contrôle RT, quel que soit l’avis.'
             : 'Rapport partagé : la fiche passera en Rapport Genius, quel que soit l’avis.')
         : 'Choisissez la fiche concernée par le rapport.';
-    form.querySelector('[type="file"]').accept = report ? '.pdf,application/pdf' : '.pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx';
+    const documentTypes = '.pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx';
+    form.querySelector('[type="file"]').accept = report ? '.pdf,application/pdf'
+        : type === 'free' ? `${documentTypes},.xls` : documentTypes;
     form.querySelector('[type="submit"]').disabled = Boolean(blocked || unavailableVisit);
     return !blocked && !unavailableVisit;
 }
@@ -137,6 +139,37 @@ export function initDocumentPreview(root = document, browser = window, loadPdfPr
             return ['https:', 'http:'].includes(url.protocol) && url.origin === browser.location.origin && !url.username && !url.password ? url : null;
         } catch { return null; }
     };
+    // Overlap one short-lived HEAD with deliberate pointer intent. The browser still
+    // authorizes the actual document GET at display time; no body is prefetched.
+    let warm, intent;
+    const verify = request => browser.fetch(request.url, {
+        method: 'HEAD', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: request.controller.signal,
+    });
+    const discard = () => {
+        browser.clearTimeout(intent);
+        if (!warm) return;
+        browser.clearTimeout(warm.expiry);
+        warm.controller.abort();
+        warm = null;
+    };
+    const prepare = link => {
+        if (current || browser.navigator?.connection?.saveData || link.dataset.documentPdf !== '1') return;
+        const url = localUrl(link.href);
+        if (!url || (link.dataset.documentPreviewOnly !== '1' && !localUrl(link.dataset.documentDownload)) || warm?.url === url.href) return;
+        discard();
+        warm = { url: url.href, controller: new AbortController() };
+        warm.verification = verify(warm).catch(() => null);
+        warm.expiry = browser.setTimeout(discard, 3000);
+    };
+    root.querySelectorAll('[data-document-open]').forEach(link => {
+        link.addEventListener('pointerenter', event => {
+            if (event.pointerType === 'mouse') intent = browser.setTimeout(() => prepare(link), 180);
+        });
+        link.addEventListener('pointerleave', () => browser.clearTimeout(intent));
+        link.addEventListener('pointerdown', event => {
+            if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) prepare(link);
+        });
+    });
     root.querySelectorAll('[data-document-open]').forEach((link) => link.addEventListener('click', async (event) => {
         if (event.defaultPrevented || event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         const url = localUrl(link.href);
@@ -157,24 +190,35 @@ export function initDocumentPreview(root = document, browser = window, loadPdfPr
         status.hidden = false;
         dialog.setAttribute('aria-busy', 'true');
         if (!dialog.open) dialog.showModal();
-        const request = { controller: new AbortController(), url: url.href };
+        const request = warm?.url === url.href ? warm : { controller: new AbortController(), url: url.href };
+        if (request === warm) {
+            browser.clearTimeout(warm.expiry);
+            warm = null;
+        }
+        discard();
         current = request;
         armTimeout(request);
         try {
             // Validate access and sniffed MIME without buffering the file or automatically downloading attachments.
-            const response = await browser.fetch(url.href, {
-                method: 'HEAD', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: request.controller.signal,
-            });
+            const verification = request.verification || verify(request);
+            const useCanvas = browser.navigator?.pdfViewerEnabled === false || /Android|iPhone|iPad|iPod/i.test(browser.navigator?.userAgent || '');
+            // A hint may start the public viewer module, never the protected file request.
+            const pdfModule = useCanvas && link.dataset.documentPdf === '1' ? loadPdfPreview().catch(() => null) : null;
+            const response = await verification;
+            if (!response) { fail(request); return; }
             if (current !== request) return;
             const kind = documentPreviewKind(response);
             if (!kind) {
                 fail(request);
                 return;
             }
-            if (kind === 'iframe' && (browser.navigator?.pdfViewerEnabled === false || /Android|iPhone|iPad|iPod/i.test(browser.navigator?.userAgent || ''))) {
-                const { renderPdfPreview } = await loadPdfPreview();
+            if (kind === 'iframe' && useCanvas) {
+                const renderer = await (pdfModule ?? loadPdfPreview());
                 if (current !== request) return;
-                await renderPdfPreview(url.href, title, content, request.controller.signal);
+                if (!renderer) { fail(request); return; }
+                const bytes = Number(response.headers.get('Content-Length'));
+                const singleTransfer = bytes > 0 && bytes <= 8 * 1024 * 1024;
+                await renderer.renderPdfPreview(url.href, title, content, request.controller.signal, singleTransfer);
                 if (current !== request) return;
                 browser.clearTimeout(request.timer);
                 status.hidden = true;
@@ -210,5 +254,5 @@ export function initDocumentPreview(root = document, browser = window, loadPdfPr
         if (current && event.disposition === 'enforce' && ['frame-src', 'img-src', 'object-src'].includes(event.effectiveDirective)
             && [current.url, browser.location.origin].includes(event.blockedURI)) fail(current);
     });
-    browser.addEventListener('pagehide', reset);
+    browser.addEventListener('pagehide', () => { discard(); reset(); });
 }

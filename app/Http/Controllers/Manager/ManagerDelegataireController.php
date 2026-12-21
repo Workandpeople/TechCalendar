@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Manager;
 
 use App\Http\Controllers\Controller;
+use App\Services\Crm\GroupedFilterCounts;
 use App\Models\ExternalDelegataire;
 use App\Services\CoffracAppointmentService;
 use App\Services\CoffracDelegataireService;
@@ -30,8 +31,6 @@ class ManagerDelegataireController extends Controller
 
         if (config('crm.v2_enabled')) {
             app(ClientAccess::class)->manage($request->user());
-            $query->withCount(['accounts' => fn ($accounts) => $accounts->whereNull('portal_parent_id')])
-                ->when($filters['kind'] ?? null, fn ($q, $kind) => $q->where('kind', $kind));
         }
 
         if (filled($filters['q'] ?? null)) {
@@ -45,6 +44,11 @@ class ManagerDelegataireController extends Controller
             });
         }
 
+        $filterCounts = GroupedFilterCounts::active($query, $filters, (bool) config('crm.v2_enabled'));
+        if (config('crm.v2_enabled')) {
+            $query->withCount(['accounts' => fn ($accounts) => $accounts->whereNull('portal_parent_id')])
+                ->when($filters['kind'] ?? null, fn ($q, $kind) => $q->where('kind', $kind));
+        }
         if (($filters['status'] ?? '') === 'active') {
             $query->where('is_active', true);
         }
@@ -61,6 +65,7 @@ class ManagerDelegataireController extends Controller
 
         return view(config('crm.v2_enabled') ? 'manager.clients.index' : 'manager.delegataires.index', [
             'delegataires' => $delegataires,
+            'filterCounts' => $filterCounts,
             'filters' => [
                 'q' => $filters['q'] ?? '',
                 'status' => $filters['status'] ?? '',

@@ -3,13 +3,18 @@
 namespace App\Http\Requests\Crm;
 
 use App\Services\Crm\ContentAudience;
+use App\Services\Crm\DossierSpreadsheetAttachment;
 use App\Services\Crm\PostVisitWorkflow;
 use App\Services\DocumentUpload;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
 
 class DossierDocumentRequest extends FormRequest
 {
+    private const DOCUMENT_FORMATS = 'pdf,jpg,jpeg,png,webp,docx,xlsx';
+
     public function authorize(): bool
     {
         return $this->user()?->can('update', $this->route('dossier')) ?? false;
@@ -19,15 +24,23 @@ class DossierDocumentRequest extends FormRequest
     {
         $report = $this->input('document_type') === 'report';
         $visit = $this->input('document_type') === 'visit';
+        $extensions = $report ? 'pdf' : ($visit ? self::DOCUMENT_FORMATS : self::DOCUMENT_FORMATS.',xls');
+        $file = $this->file('document');
+        $spreadsheet = ! $report && ! $visit && $file instanceof UploadedFile ? DossierSpreadsheetAttachment::forUpload($file) : null;
+        $contentRule = $spreadsheet === null
+            ? 'mimes:'.$extensions
+            : static function (string $attribute, UploadedFile $file, Closure $fail) use ($spreadsheet): void {
+                if (! $spreadsheet->matches($file)) {
+                    $fail(DossierSpreadsheetAttachment::INVALID);
+                }
+            };
 
         return [
             ...ContentAudience::rules(),
             'name' => [Rule::requiredIf(! $report && ! $visit), 'nullable', 'string', 'max:190'],
             'description' => ['nullable', 'string', 'max:10000'],
             'document_type' => ['sometimes', Rule::in(['free', 'visit', 'report'])],
-            'document' => ['bail', 'required', 'file', DocumentUpload::SIZE_RULE,
-                $report ? 'mimes:pdf' : 'mimes:pdf,jpg,jpeg,png,webp,docx,xlsx',
-                $report ? 'extensions:pdf' : 'extensions:pdf,jpg,jpeg,png,webp,docx,xlsx'],
+            'document' => ['bail', 'required', 'file', DocumentUpload::SIZE_RULE, 'extensions:'.$extensions, $contentRule],
             'operation_id' => ['nullable', 'integer'],
             'appointment_id' => [Rule::requiredIf($visit), 'nullable', 'integer'],
             'control_reference' => [Rule::requiredIf($report), 'nullable', 'string', 'max:190'],
@@ -44,6 +57,12 @@ class DossierDocumentRequest extends FormRequest
 
     public function messages(): array
     {
-        return ['document.max' => DocumentUpload::TOO_LARGE];
+        $format = match ($this->input('document_type')) {
+            'report' => 'Le rapport de contrôle doit être un PDF. Pour ajouter un classeur Excel, choisis « Document libre ».',
+            'visit' => 'Pour la visite technique, choisis un fichier PDF, JPG, PNG, WebP, DOCX ou XLSX valide.',
+            default => 'Choisis un fichier PDF, JPG, PNG, WebP, DOCX, XLS ou XLSX valide.',
+        };
+
+        return ['document.max' => DocumentUpload::TOO_LARGE, 'document.mimes' => $format, 'document.extensions' => $format];
     }
 }

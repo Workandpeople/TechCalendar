@@ -27,6 +27,11 @@ final class DossierServiceAssignment
             $operation = $dossier->operations()->lockForUpdate()->findOrFail($operation->id);
             $service = Service::query()->catalog()->findOrFail($serviceId);
             if ($operation->service_id !== $service->id) {
+                foreach ($operation->lotAppointments()->whereNotNull('engagement_date')->pluck('engagement_date') as $date) {
+                    if (! $service->coversEngagement($date)) {
+                        throw ValidationException::withMessages(['service_id' => 'Fiche non valable à la date d’engagement du devis.']);
+                    }
+                }
                 if ($operation->lotAppointments()->where('source', LotAppointment::SOURCE_CRM_LINK)->exists()) {
                     throw ValidationException::withMessages(['service_id' => 'Cette prestation est liée à un lot et ne peut pas être remplacée.']);
                 }
@@ -48,9 +53,13 @@ final class DossierServiceAssignment
                 $previous = $operation->service_id;
                 $operation->update(['service_id' => $service->id]);
                 $operation->appointments()->where('status', Appointment::STATUS_SCHEDULED)->update(['service_id' => $service->id]);
+                $metadata = ['service_id' => $service->id, 'service_name' => $service->name, 'service_type' => $service->type];
                 if ($appointments->isNotEmpty()) {
-                    LotAppointment::whereIn('appointment_id', $appointments->modelKeys())->update(['service_id' => $service->id]);
+                    LotAppointment::whereIn('appointment_id', $appointments->modelKeys())->update($metadata);
                 }
+                $operation->lotAppointments()->whereNull('appointment_id')->whereNotNull('engagement_date')
+                    ->whereIn('status', [LotAppointment::STATUS_PENDING, LotAppointment::STATUS_NEEDS_REVIEW])
+                    ->update($metadata + ['duration_minutes' => $service->average_duration_minutes]);
                 $dossier->increment('version');
                 $dossier->activities()->create(['author_id' => $actor->id, 'kind' => 'service_changed',
                     'body' => 'Prestation remplacée par '.$service->name.'. Horaires du RDV conservés.',

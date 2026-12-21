@@ -8,7 +8,7 @@
             <dl class="gc-document-report"><div><dt>Réf. contrôle</dt><dd>{{ $reportReference ?: 'Non renseignée' }}</dd></div>
                 @if ($reportDate)<div><dt>Visite</dt><dd>{{ $reportDate }}</dd></div>@endif
                 @if ($issuedDate)<div><dt>Émission</dt><dd>{{ $issuedDate }}</dd></div>@endif
-                @if ($outcome)<div><dt>Conclusion</dt><dd>{{ $outcome }}</dd></div>@endif
+                @if ($outcome)<div><dt>Conclusion</dt><dd>{{ \App\Services\Crm\PostVisitWorkflow::OUTCOMES[$outcome] }}</dd></div>@endif
             </dl>
         @endif
         </details>
@@ -21,7 +21,7 @@
     <td>
         <div class="gc-document-actions">
             @if ($download)
-                @if ($preview)<a class="gc-btn-info gc-document-action" href="{{ $preview }}" target="_blank" rel="noopener noreferrer" data-document-open data-document-title="{{ $name }}" data-document-download="{{ $download }}" title="Aperçu de {{ $name }}" aria-label="Voir {{ $name }}"><x-nav-icon name="eye" /></a>@endif
+                @if ($preview)<a class="gc-btn-info gc-document-action" href="{{ $preview }}" target="_blank" rel="noopener noreferrer" data-document-open data-document-title="{{ $name }}" data-document-download="{{ $download }}" @if ($pdfHint ?? false) data-document-pdf="1" @endif title="Aperçu de {{ $name }}" aria-label="Voir {{ $name }}"><x-nav-icon name="eye" /></a>@endif
                 <a href="{{ $download }}" class="gc-btn-primary gc-document-action" title="Télécharger {{ $name }}" aria-label="Télécharger {{ $name }}"><x-nav-icon name="download" /></a>
             @else
                 <span class="text-xs text-slate-500">Fichier non collecté ou indisponible</span>

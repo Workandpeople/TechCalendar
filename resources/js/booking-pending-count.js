@@ -51,7 +51,7 @@ export function initBookingPendingCounts(root = document, browser = window) {
         if (endpoint.origin !== browser.location.origin || endpoint.username || endpoint.password || endpoint.hash || endpoint.search) return;
     } catch { return; }
     panel.dataset.bookingCountsReady = 'true';
-    let controller = null, timer, paused = false, stopped = false, delay = 45000;
+    let controller = null, timer, paused = false, stopped = false, delay = 45000, partial = false;
     const schedule = (wait = delay) => {
         browser.clearTimeout(timer);
         if (!root.hidden && !paused && !stopped) timer = browser.setTimeout(check, wait);
@@ -71,7 +71,9 @@ export function initBookingPendingCounts(root = document, browser = window) {
             const counts = await response.json();
             if (controller !== own || own.signal.aborted) return;
             if (!renderBookingCounts(root, counts)) throw new Error('Invalid counts');
-            delay = counts.complete ? 45000 : 15000;
+            // Give the background MAR reader one quick retry, then back off during outages.
+            delay = counts.complete ? 45000 : (partial ? 15000 : 4000);
+            partial = !counts.complete;
         } catch {
             if (controller === own) delay = Math.min(delay * 2, 300000);
         } finally {

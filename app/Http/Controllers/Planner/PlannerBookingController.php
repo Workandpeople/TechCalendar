@@ -518,8 +518,7 @@ class PlannerBookingController extends Controller
                     'end' => AppointmentDateTime::formatStored($appointment->ends_at), 'duration_minutes' => $appointment->duration_minutes],
                 'forced_placement' => (bool) ($payload['force_placement'] ?? false),
                 'mail_recipient_email' => $appointmentMailData->defaultRecipientEmail($appointment), 'global_plus' => null,
-                'linked_lot_offer' => $appointment->wasRecentlyCreated || $appointment->wasChanged(['starts_at', 'ends_at', 'technician_id', 'status'])
-                    ? rescue(fn () => app(LinkedLotBooking::class)->offer($request->user(), $appointment, ! $appointment->wasRecentlyCreated)) : null,
+                'linked_lot_offer' => rescue(fn () => app(LinkedLotBooking::class)->offerAfterReplacement($request->user(), $appointment)),
             ]);
         }
         $crmAppointment = DossierLocation::planningRequest($crmAppointment);
@@ -790,6 +789,7 @@ class PlannerBookingController extends Controller
 
         return response()->json([
             'message' => 'Traitement téléphonique enregistré.',
+            'global_plus' => $this->serializeBookingGlobalPlus($lotAppointment),
             'appointment' => [
                 'id' => $lotAppointment->id,
                 'status' => LotAppointment::STATUS_CONTACT_PROCESSED,
@@ -2015,19 +2015,17 @@ class PlannerBookingController extends Controller
         $lotAppointment->loadMissing('appointment');
 
         abort_unless(
-            filled($lotAppointment->appointment_id)
-            && $lotAppointment->processing_mode === LotAppointment::PROCESSING_MODE_PHYSICAL,
+            $lotAppointment->hasGlobalPlusSlot(),
             422,
-            'Le dossier doit être placé physiquement avant l’envoi Global+.'
+            'Enregistrez le contact ou placez le RDV avant l’envoi Global+.'
         );
     }
 
     private function canCreateGlobalPlusDemand(LotAppointment $lotAppointment): bool
     {
-        return filled($lotAppointment->appointment_id)
+        return $lotAppointment->hasGlobalPlusSlot()
             && ! GlobalPlusAppointmentService::isProcessing($lotAppointment)
             && ! in_array($lotAppointment->global_plus_status, [GlobalPlusAppointmentService::STATUS_CREATION_UNCERTAIN, GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY], true)
-            && $lotAppointment->processing_mode === LotAppointment::PROCESSING_MODE_PHYSICAL
             && (! filled($lotAppointment->global_plus_demand_id) || $lotAppointment->global_plus_status === GlobalPlusAppointmentService::STATUS_APPOINTMENT_FAILED);
     }
 
@@ -2081,10 +2079,7 @@ class PlannerBookingController extends Controller
             'appointment.service',
         ]);
 
-        if (
-            $lotAppointment->processing_mode !== LotAppointment::PROCESSING_MODE_PHYSICAL
-            || ! filled($lotAppointment->appointment_id)
-        ) {
+        if (! $lotAppointment->hasGlobalPlusSlot()) {
             return null;
         }
 
@@ -2117,6 +2112,7 @@ class PlannerBookingController extends Controller
             'beneficiary_city' => $lotAppointment->beneficiary_city,
             'service_label' => $service ? $service->display_type.' - '.$service->name : null,
             'appointment_id' => $lotAppointment->appointment_id,
+            'is_contact' => $lotAppointment->isProcessedContact(),
             'global_plus_references_url' => route('planner.book.lots.appointments.global-plus.references', $lotAppointment),
             'global_plus_store_url' => route('planner.book.lots.appointments.global-plus.store', $lotAppointment),
             'global_plus_documents_sync_url' => route('planner.book.lots.appointments.global-plus.documents.sync', $lotAppointment),

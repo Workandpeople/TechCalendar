@@ -35,6 +35,7 @@ class DossierRegistry
         $table = app(DossierTable::class);
         $query = $table->apply($query, $filters)->with([
             'client', 'delegataire', 'operations.service', 'operations.billing',
+            'operations.reportDocument:id,dossier_id,dossier_operation_id,document_type,control_outcome',
             'listingAppointment.technician' => fn ($query) => $query->withTrashed()->with('departments'),
         ])->withCount('comments');
         if (isset($table->columns($filters)['planning_user'])) {
@@ -188,7 +189,7 @@ class DossierRegistry
 
         return [
             'delegataires' => ExternalDelegataire::query()->orderBy('name')->get(),
-            'services' => Service::query()->catalog()->orderBy('name')->get(['id', 'name', 'type']),
+            'services' => Service::query()->catalog()->orderBy('name')->get(['id', 'name', 'type', 'valid_from', 'valid_until']),
             'departments' => $departments,
         ];
     }
@@ -328,18 +329,24 @@ class DossierRegistry
     public function addDocument(User $actor, Dossier $dossier, UploadedFile $file, string $name, bool $clientVisible = false, ?bool $delegataireVisible = null, array $metadata = []): DossierDocument
     {
         Gate::forUser($actor)->authorize('uploadDocument', $dossier);
-        $path = $file->store('crm/dossiers/'.$dossier->id, 'local');
+        $directory = 'crm/dossiers/'.$dossier->id;
+        $spreadsheet = ! $actor->isExternal() && ($metadata['document_type'] ?? null) === 'free'
+            ? DossierSpreadsheetAttachment::forUpload($file)
+            : null;
+        $path = $spreadsheet === null
+            ? $file->store($directory, 'local')
+            : $file->storeAs($directory, Str::random(40).'.'.$spreadsheet->value, 'local');
         if (! is_string($path)) {
             throw new RuntimeException('Le document n’a pas pu être enregistré. Réessaie après vérification du stockage.');
         }
         try {
-            return DB::transaction(function () use ($actor, $dossier, $file, $name, $path, $clientVisible, $delegataireVisible, $metadata): DossierDocument {
+            return DB::transaction(function () use ($actor, $dossier, $file, $name, $path, $clientVisible, $delegataireVisible, $metadata, $spreadsheet): DossierDocument {
                 $dossier = Dossier::query()->lockForUpdate()->findOrFail($dossier->id);
                 // Recheck assignment and correction state after any concurrent dossier update.
                 Gate::forUser($actor)->authorize('uploadDocument', $dossier);
                 $document = $dossier->documents()->create([
                     'author_id' => $actor->id, 'name' => $name, 'path' => $path,
-                    'mime_type' => $file->getMimeType(), 'size' => $file->getSize(),
+                    'mime_type' => $spreadsheet?->mime() ?? $file->getMimeType(), 'size' => $file->getSize(),
                     'client_visible' => $actor->isExternal() ? $actor->externalClient->kind === 'client' : $clientVisible,
                     'delegataire_visible' => $actor->isExternal() ? $actor->externalClient->kind === 'delegataire' : ($clientVisible && ($delegataireVisible ?? $clientVisible)),
                     ...($actor->isExternal() ? ['document_type' => 'free'] : Arr::only($metadata, ['description', 'document_type', 'dossier_operation_id', 'control_reference', 'inspected_on', 'issued_on', 'control_outcome',

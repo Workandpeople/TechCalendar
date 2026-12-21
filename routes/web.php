@@ -172,6 +172,7 @@ Route::middleware('auth')->group(function (): void {
     Route::put('/manager/services/{service}', [ManagerServiceController::class, 'update'])->name('manager.services.update');
     Route::delete('/manager/services/{service}', [ManagerServiceController::class, 'destroy'])->name('manager.services.destroy');
     Route::get('/manager/lots', [ManagerLotController::class, 'index'])->name('manager.lots');
+    Route::get('/manager/lots/modele.xlsx', [ManagerLotController::class, 'template'])->name('manager.lots.template');
     Route::post('/manager/lots', [ManagerLotController::class, 'store'])->name('manager.lots.store');
     Route::patch('/manager/lots/{lot}', [ManagerLotController::class, 'update'])->name('manager.lots.update');
     Route::patch('/manager/lots/{lot}/appointment-targets', [ManagerLotController::class, 'updateAppointmentTargets'])->name('manager.lots.appointment-targets.update');

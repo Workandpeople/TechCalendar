@@ -157,8 +157,12 @@ it('rejects invalid states scope stale forms and incomplete or future data atomi
     expect($this->operation->fresh()->legacy_status)->toBe('RDV VISITE')->and($this->row->fresh()->physical_satisfaction)->toBeNull();
 });
 
-it('requires an available PDF belonging to the dossier and refuses archived lots', function () {
+it('allows validation on an archived lot only for a reviewer with an available PDF from this operation', function () {
     submitPostVisit($this);
+    $this->lot->update(['status' => Lot::STATUS_ARCHIVED]);
+    $this->actingAs($this->planner);
+    postVisitAction($this, 'validate_report', ['report_document_id' => $this->document->id])->assertForbidden();
+    $this->actingAs($this->manager);
     $other = Dossier::create(['reference' => 'OTHER-PDF', 'address' => 'Paris', 'city' => 'Paris']);
     $otherPdf = $other->documents()->create(['name' => 'Autre', 'path' => 'other.pdf', 'mime_type' => 'application/pdf', 'size' => 12]);
     Storage::disk('local')->put('other.pdf', '%PDF-1.4');
@@ -166,11 +170,72 @@ it('requires an available PDF belonging to the dossier and refuses archived lots
     Storage::disk('local')->delete($this->document->path);
     postVisitAction($this, 'validate_report', ['report_document_id' => $this->document->id])->assertUnprocessable();
     Storage::disk('local')->put($this->document->path, '%PDF-1.4');
-    $this->lot->update(['status' => Lot::STATUS_ARCHIVED]);
-    postVisitAction($this, 'validate_report', ['report_document_id' => $this->document->id])->assertUnprocessable();
-    expect($this->operation->fresh()->legacy_status)->toBe('CONTROLE RT')
+    postVisitAction($this, 'request_correction')->assertUnprocessable()->assertJsonValidationErrors('action');
+    postVisitAction($this, 'validate_report', ['report_document_id' => $this->document->id])->assertRedirect();
+    postVisitAction($this, 'reopen_control')->assertUnprocessable()->assertJsonValidationErrors('action');
+    expect($this->operation->fresh()->legacy_status)->toBe('RAPPORT GENIUS')
         ->and($this->row->fresh()->physical_satisfaction)->toBeTrue()
         ->and($this->lot->fresh()->status)->toBe(Lot::STATUS_ARCHIVED);
+});
+
+it('updates the physical statistics of an archived lot on upload and correction without reopening or rebilling it', function () {
+    $this->operation->forceFill(['legacy_status' => 'CONTROLE RT'])->save();
+    $this->lot->update(['status' => Lot::STATUS_ARCHIVED]);
+    $billing = $this->dossier->billings()->create(['dossier_operation_id' => $this->operation->id,
+        'source' => 'native', 'marked_by' => $this->manager->id, 'marked_at' => now(), 'invoice_reference' => 'ARCH-123']);
+    $billed = $billing->fresh()->getAttributes();
+    $upload = fn (string $outcome, int $version) => $this->postJson(route('v2.dossiers.documents.store', $this->dossier), [
+        'document_type' => 'report', 'operation_id' => $this->operation->id, 'version' => $version, 'audience' => 'client',
+        'control_reference' => 'CTRL-123', 'inspected_on' => now()->subDay()->toDateString(),
+        'issued_on' => now()->toDateString(), 'outcome' => $outcome, 'description' => 'Révision '.$version,
+        'document' => UploadedFile::fake()->createWithContent('report.pdf', "%PDF-1.4\n%%EOF"),
+    ]);
+    $stats = fn () => app(LotAutoCompletionCalculator::class)->calculate($this->lot->fresh(), $this->lot->appointments()->get());
+    $version = $this->dossier->fresh()->version;
+    $this->actingAs($this->planner);
+    $upload('unsatisfactory', $version)->assertForbidden();
+    $this->actingAs($this->manager);
+    $upload('unsatisfactory', $version)->assertRedirect();
+    $first = $this->operation->fresh()->reportDocument;
+    expect($this->operation->fresh()->legacy_status)->toBe('RAPPORT GENIUS')
+        ->and($this->lot->fresh()->status)->toBe(Lot::STATUS_ARCHIVED)
+        ->and($this->row->fresh()->physical_satisfaction)->toBeFalse()
+        ->and($stats()['unsatisfied_count'])->toBe(1);
+
+    $upload('satisfactory', $version)->assertUnprocessable()->assertJsonValidationErrors('version');
+    $upload('satisfactory', $this->dossier->fresh()->version)->assertRedirect();
+    $second = $this->operation->fresh()->reportDocument;
+    $history = $this->dossier->activities()->where('kind', 'post_visit')->orderBy('id')->get();
+    expect($second->id)->not->toBe($first->id)
+        ->and($first->fresh()->control_outcome)->toBe('unsatisfactory')
+        ->and($second->control_outcome)->toBe('satisfactory')
+        ->and($this->row->fresh()->physical_satisfaction)->toBeTrue()
+        ->and($stats()['satisfied_count'])->toBe(1)
+        ->and($stats()['unsatisfied_count'])->toBe(0)
+        ->and($this->lot->fresh()->status)->toBe(Lot::STATUS_ARCHIVED)
+        ->and($this->dossier->billings()->sole()->getAttributes())->toEqual($billed)
+        ->and($history)->toHaveCount(2)
+        ->and($history->last()->changed_fields['archived_lot_ids'])->toBe([$this->lot->id])
+        ->and($history->last()->changed_fields['before']['report_document_id'])->toBe($first->id)
+        ->and($history->last()->changed_fields['after']['report_document_id'])->toBe($second->id);
+    Storage::disk('local')->assertExists([$first->path, $second->path]);
+});
+
+it('updates an archived physical row linked directly without an appointment and still refreshes active lots', function () {
+    $this->operation->forceFill(['legacy_status' => 'RDV VISITE'])->save();
+    $archive = Lot::create(['name' => 'Archive', 'type' => Lot::TYPE_FULL_CONTROL, 'status' => Lot::STATUS_ARCHIVED]);
+    $direct = $archive->appointments()->forceCreate(['customer_name' => 'Visite passée',
+        'source' => LotAppointment::SOURCE_CRM_LINK, 'dossier_operation_id' => $this->operation->id,
+        'processing_mode' => LotAppointment::PROCESSING_MODE_PHYSICAL, 'status' => LotAppointment::STATUS_PLACED]);
+    app(PostVisitWorkflow::class)->recordReport($this->manager, $this->dossier, $this->operation, $this->document,
+        ['version' => $this->dossier->fresh()->version, 'comment' => 'Rapport privé']);
+    $history = $this->dossier->activities()->where('kind', 'post_visit')->sole()->changed_fields;
+    expect($history['archived_lot_ids'])->toBe([$archive->id])
+        ->and($direct->fresh()->physical_satisfaction)->toBeTrue()
+        ->and($direct->fresh()->appointment_id)->toBeNull()
+        ->and($archive->fresh()->status)->toBe(Lot::STATUS_ARCHIVED)
+        ->and($this->lot->fresh()->status)->toBe(Lot::STATUS_TO_INVOICE)
+        ->and($this->operation->fresh()->legacy_status)->toBe('CONTROLE RT');
 });
 
 it('keeps physical outcomes separate from contacts and ignores excluded rows in lot targets', function () {

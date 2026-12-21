@@ -122,12 +122,14 @@ test('a failed second lot upload can resume without repeating the first file or 
     };
     const send = () => uploadLotDocuments(context, appointment, 'Devis', 'test-token', ui.browser);
     const first = send();
-    ui.requests[0].finish(201, { appointment });
+    assert.equal(ui.requests[0].data.get('batch_intermediate'), '1');
+    ui.requests[0].finish(201, { lot_appointment_id: appointment.id, document: { id: 12, name: 'Devis' } });
     await new Promise(resolve => setImmediate(resolve));
     ui.requests[1].finish(422, { errors: { document: ['Refusé'] } });
     await assert.rejects(first, /Refusé/);
     assert.equal(context.uploadedCount, 1);
     const retry = send();
+    assert.equal(ui.requests[2].data.has('batch_intermediate'), false);
     ui.requests[2].finish(201, { appointment });
     await retry;
     assert.deepEqual(ui.requests.map(xhr => xhr.data.get('document').name), ['a.pdf', 'b.pdf', 'b.pdf']);

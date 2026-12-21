@@ -121,6 +121,7 @@ test('the tracking handler sends edited Paris time and updates the native event 
         tracking_detail_duration_minutes: '45', tracking_detail_address_input: '10 rue du Test',
         tracking_detail_latitude: '48.85', tracking_detail_longitude: '2.35',
     }).map(([id, value]) => [id, { value }]));
+    nodes['tracking-list-panel'] = { classList: { contains: name => name === 'hidden' } };
     const nativeEvent = { start: new Date('2026-01-15T10:00:00+01:00'), extendedProps: {} };
     let callback, sent, status;
     const context = {

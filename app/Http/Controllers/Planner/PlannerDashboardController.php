@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Planner;
 
 use App\Http\Controllers\Controller;
 use App\Models\Appointment;
+use App\Models\Dossier;
 use App\Services\CoffracAppointmentService;
 use App\Services\Crm\DossierBooking;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
 class PlannerDashboardController extends Controller
@@ -22,6 +24,10 @@ class PlannerDashboardController extends Controller
 
         if ($request->user()->must_change_password) {
             return redirect()->route('profile');
+        }
+        $v2 = config('crm.v2_enabled');
+        if ($v2) {
+            Gate::authorize('viewAny', Dossier::class);
         }
 
         $now = now();
@@ -89,7 +95,7 @@ class PlannerDashboardController extends Controller
                 'serviceTypes' => $this->serviceTypeDistribution($weekStart, $weekEnd),
                 'plannerEfficiency' => $this->plannerEfficiency($weekStart, $weekEnd),
             ],
-            'crmAppointments' => config('crm.v2_enabled')
+            'crmAppointments' => $v2
                 ? app(DossierBooking::class)->pending($request->user(), 15)
                 : $coffracAppointments->pending(15),
         ]);

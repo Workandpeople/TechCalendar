@@ -29,6 +29,7 @@ use App\Services\Crm\DossierMapPreview;
 use App\Services\Crm\DossierPlanningAssignment;
 use App\Services\Crm\DossierRegistry;
 use App\Services\Crm\DossierTable;
+use App\Services\Crm\LotClientTracking;
 use App\Services\Crm\LotDossierMembership;
 use App\Services\Sms\DossierSmsService;
 use App\Services\Sms\SmsConfiguration;
@@ -47,6 +48,10 @@ class DossierController extends Controller
     {
         $filters = $request->validated();
         $json = $request->expectsJson();
+        if ($json && $request->header('X-Dossier-Facets') === 'advanced') {
+            return response()->json(app(DossierListFacets::class)->advanced($request->user(), $filters))
+                ->header('Cache-Control', 'private, no-store');
+        }
         $table = app(DossierTable::class);
         $includeCategories = ! $json || $request->header('X-Dossier-Categories') !== 'unchanged';
         $facets = $includeCategories ? app(DossierListFacets::class)->options($request->user(), $filters) : null;
@@ -121,6 +126,7 @@ class DossierController extends Controller
                 'appointments' => fn ($appointments) => $appointments->latest('starts_at')->latest('id')->limit(1),
                 'lotAppointments' => fn ($rows) => $rows->whereNull('appointment_id')->with('lot')->orderBy('id')->limit(2),
             ])
+            ->withMin('lotAppointments', 'engagement_date')->withMax('lotAppointments', 'engagement_date')
             ->withCount('appointments')]);
         if ($request->user()->can('reviewBilling', TechnicianIncident::class)) {
             $dossier->loadCount(['technicianIncidents as travel_review_count' => fn ($query) => $query->whereIn('billing_status', ['review', 'billable'])]);
@@ -135,6 +141,7 @@ class DossierController extends Controller
         return view('crm.dossiers.show', [
             ...app(DossierRegistry::class)->references(),
             'dossier' => $dossier,
+            'lotTrackingClient' => app(LotClientTracking::class)->assignedClient($dossier),
             'membershipLot' => LotDossierMembership::allows($request->user())
                 ? LotDossierMembership::rowsForDossier($dossier)->with('lot:id,name')->orderBy('id')->first()?->lot
                 : null,
@@ -174,7 +181,8 @@ class DossierController extends Controller
     {
         Gate::authorize('update', $dossier);
 
-        return view('crm.dossiers.form', [...$registry->references(), 'dossier' => $dossier]);
+        return view('crm.dossiers.form', [...$registry->references(), 'dossier' => $dossier,
+            'lotTrackingClient' => app(LotClientTracking::class)->assignedClient($dossier)]);
     }
 
     public function update(DossierRequest $request, Dossier $dossier, DossierRegistry $registry): RedirectResponse

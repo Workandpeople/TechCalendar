@@ -118,6 +118,32 @@ beforeEach(function () {
     $this->actingAs($actor);
 });
 
+it('exports a recorded phone contact to the unique configured controller and never books a physical visit', function () {
+    config(['services.global_plus.contact_controller_email' => 'Tech@Example.Test']);
+    $this->travelTo(now()->setDate(2026, 10, 1)->setTime(10, 0));
+    $this->row->lot->update(['type' => Lot::TYPE_FULL_CONTACT_CONTROL]);
+    $this->row->update(['appointment_id' => null, 'status' => LotAppointment::STATUS_PENDING, 'processing_mode' => null, 'duration_minutes' => 90]);
+    $this->postJson(route('planner.book.lots.appointments.contact', $this->row), [
+        'contact_satisfaction' => true, 'contact_comment' => 'Contact terminé',
+    ])->assertOk()->assertJsonPath('global_plus.is_contact', true)->assertJsonPath('global_plus.can_create_global_plus', true);
+    Http::assertNothingSent();
+    $this->getJson(route('planner.book.lots.appointments.global-plus.references', $this->row))->assertOk()
+        ->assertJsonPath('suggested_controller_id', 2198)->assertJsonCount(1, 'controllers');
+    ($this->submitAndRun)('planner.book.lots.appointments.global-plus.store', ['controller_id' => 999] + $this->payload)->assertOk();
+    Http::assertSent(fn ($request) => $request->method() === 'PATCH' && $request->data()[0]['value'] === 2198
+        && $request->data()[1]['value'] === '2026-10-01T10:00:00' && $request->data()[2]['value'] === '2026-10-01T11:30:00');
+    expect($this->row->fresh()->appointment_id)->toBeNull();
+    $this->postJson(route('planner.book.lots.appointments.global-plus.store', $this->row), $this->payload)->assertStatus(422);
+});
+
+it('blocks phone exports when the configured controller is unavailable', function () {
+    config(['services.global_plus.contact_controller_email' => 'absent@example.test']);
+    $this->row->update(['appointment_id' => null, 'status' => LotAppointment::STATUS_CONTACT_PROCESSED,
+        'processing_mode' => LotAppointment::PROCESSING_MODE_CONTACT, 'contact_processed_at' => now()]);
+    $this->postJson(route('planner.book.lots.appointments.global-plus.store', $this->row), $this->payload)->assertStatus(422);
+    expect($this->row->fresh()->global_plus_status)->toBeNull();
+});
+
 afterEach(function () {
     Http::assertNotSent(fn ($request) => $request->method() === 'GET'
         && (str_contains($request->url(), 'ListInterventions') || preg_match('#/api/Intervention/\d+(?:$|\?)#', $request->url())));
@@ -422,6 +448,22 @@ it('does not guess between identical Global form versions or substitute a differ
     expect(app(GlobalPlusAppointmentService::class)->referenceDataFor($this->row)['suggested_version_formulaire_id'])->toBeNull();
     Http::assertNotSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/Demande'));
 })->with(['different', 'ambiguous']);
+
+it('restricts a dated lot row to its mapped Global form even after editing the request', function () {
+    config(['crm.v2_enabled' => true]);
+    $this->versions[] = ['versionFormulaireId' => 3311, 'id' => 32, 'libelle' => 'BAR EN 101 (2026)', 'actif' => true];
+    $this->row->update(['engagement_date' => '2026-01-01']);
+    $this->row->service->update(['valid_from' => '2026-01-01']);
+    $url = route('manager.services.global-plus', $this->row->service);
+    $this->putJson($url, ['remote_id' => 3311, 'scope' => $this->getJson($url)->assertOk()->json('scope')])->assertOk();
+    $this->getJson(route('manager.lots.appointments.global-plus.references', $this->row))
+        ->assertOk()->assertJsonCount(1, 'intervention_versions')
+        ->assertJsonPath('intervention_versions.0.version_formulaire_id', 3311)
+        ->assertJsonPath('suggested_version_formulaire_id', 3311);
+    $this->postJson(route('manager.lots.appointments.global-plus.store', $this->row), $this->payload)
+        ->assertUnprocessable();
+    Bus::assertNotDispatched(CreateGlobalPlusDemandJob::class);
+});
 
 it('suggests only the lot delegataire and rejects a different existing client', function () {
     $this->row->lot->update(['delegataire' => 'DÉLÉGATAIRE GLOBAL']);

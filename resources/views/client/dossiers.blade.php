@@ -18,7 +18,7 @@
                         data-empty-label="Toutes les sociétés" data-selected-label="sociétés sélectionnées"
                         data-search-label="Rechercher une société cliente" data-options-label="Sociétés clientes accessibles"
                         data-no-results-label="Aucune société ne correspond à la recherche.">
-                        @foreach ($companies as $company)<option value="{{ $company->id }}" @selected(in_array($company->id, $selectedCompanies, true))>{{ \App\Services\Crm\DossierContacts::companyName($company) }}</option>@endforeach
+                        @foreach ($companies as $company)<option value="{{ $company->id }}" @selected(in_array($company->id, $selectedCompanies, true))>{{ \App\Services\Crm\DossierContacts::companyName($company) }} ({{ $company->dossier_count }})</option>@endforeach
                     </select>
                 </div>
                 <div><label class="gc-label" for="professional">Professionnel</label><input type="search" class="gc-input" id="professional" name="professional" value="{{ $filters['professional'] ?? '' }}" maxlength="190" placeholder="Nom du professionnel"></div>
@@ -29,19 +29,19 @@
                     data-empty-label="Toutes les fiches" data-selected-label="fiches sélectionnées"
                     data-search-label="Rechercher une fiche CEE" data-options-label="Fiches CEE disponibles"
                     data-no-results-label="Aucune fiche ne correspond à la recherche.">
-                    @foreach ($services as $service)<option value="{{ $service->id }}" @selected(in_array($service->id, $selectedServices, true))>{{ $service->name }}</option>@endforeach
+                    @foreach ($services as $service)<option value="{{ $service->id }}" @selected(in_array($service->id, $selectedServices, true))>{{ $service->name }} ({{ $service->dossier_count }})</option>@endforeach
                 </select>
             </div>
             <div><label class="gc-label" for="lot">Numéro de lot</label><input class="gc-input" id="lot" name="lot" value="{{ $filters['lot'] ?? '' }}" maxlength="256" placeholder="Tout ou partie du numéro"></div>
-            <div><label class="gc-label" for="status">État</label><select class="gc-input" id="status" name="status"><option value="">Tous les états autorisés</option>@foreach (collect($categories)->except('all') as $key => $status)<option value="{{ $key }}" @selected(($filters['status'] ?? '') === $key)>{{ $status['label'] }}</option>@endforeach</select></div>
+            <div><label class="gc-label" for="status">État</label><select class="gc-input" id="status" name="status" data-filter-options><option value="">Tous les états autorisés</option>@foreach (collect($categories)->except('all') as $key => $status)<option value="{{ $key }}" @selected(($filters['status'] ?? '') === $key)>{{ $status['label'] }} ({{ $status['count'] }})</option>@endforeach</select></div>
             <div class="contents" data-ajax-results="processing-filter">
                 @if ($showProcessing)
                     <div>
                         <label class="gc-label" for="processing">Traitement par mon organisation</label>
-                        <select class="gc-input" id="processing" name="processing" data-filter-statuses="all report">
+                        <select class="gc-input" id="processing" name="processing" data-filter-statuses="all report non_compliant">
                             <option value="">Tous</option>
                             @foreach (\App\Services\Crm\PortalDossierProcessing::FILTERS as $value => $label)
-                                <option value="{{ $value }}" @selected(($filters['processing'] ?? '') === $value)>{{ $label }}</option>
+                                <option value="{{ $value }}" @selected(($filters['processing'] ?? '') === $value)>{{ $label }} ({{ $processingCounts[$value] ?? 0 }})</option>
                             @endforeach
                         </select>
                     </div>

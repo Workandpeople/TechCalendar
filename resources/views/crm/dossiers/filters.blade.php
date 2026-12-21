@@ -27,7 +27,7 @@
                 data-no-results-label="Aucune société ne correspond à la recherche.">
                 @foreach (\App\Models\ExternalDelegataire::KINDS as $kind => $label)
                     <optgroup label="{{ $label }}">
-                        @foreach ($delegataires->where('kind', $kind) as $company)<option value="{{ $company->id }}" @selected(in_array($company->id, $selectedCompanies, true))>{{ $company->company_name ?: $company->name }}</option>@endforeach
+                        @foreach ($delegataires->where('kind', $kind) as $company)<option value="{{ $company->id }}" @selected(in_array($company->id, $selectedCompanies, true))>{{ $company->company_name ?: $company->name }} ({{ $company->dossier_count }})</option>@endforeach
                     </optgroup>
                 @endforeach
             </select>
@@ -35,7 +35,7 @@
         <div>
             <label for="service_ids" class="gc-label">Fiches techniques</label>
             <select id="service_ids" name="service_ids[]" class="gc-input" multiple size="4" data-multi-select data-empty-label="Toutes les fiches">
-                @foreach ($services as $service)<option value="{{ $service->id }}" @selected(in_array($service->id, $selectedServices, true))>{{ $service->name }}</option>@endforeach
+                @foreach ($services as $service)<option value="{{ $service->id }}" @selected(in_array($service->id, $selectedServices, true))>{{ $service->name }} ({{ $service->dossier_count }})</option>@endforeach
             </select>
         </div>
     </div>
@@ -45,7 +45,7 @@
             data-empty-label="Tous les responsables" data-selected-label="responsables sélectionnés"
             data-search-label="Rechercher un responsable" data-options-label="Responsables disponibles"
             data-no-results-label="Aucun responsable ne correspond à la recherche." @disabled(! $visited)>
-            @foreach ($planningUsers as $planningUser)<option value="{{ $planningUser->id }}" @selected(in_array($planningUser->id, $selectedPlanningUsers, true))>{{ $planningUser->full_name }}</option>@endforeach
+            @foreach ($planningUsers as $planningUser)<option value="{{ $planningUser->id }}" data-base-label="{{ $planningUser->full_name }}" @selected(in_array($planningUser->id, $selectedPlanningUsers, true))>{{ $planningUser->full_name }} ({{ $planningCounts[$planningUser->id] ?? 0 }})</option>@endforeach
         </select>
     </div>
     <details class="gc-dossier-filter-advanced" data-dossier-advanced @if ($advancedCount) open @endif>

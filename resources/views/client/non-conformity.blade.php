@@ -8,6 +8,7 @@
     @continue (! in_array($state, ['non_compliant', 'recontrol'], true))
     <article class="gc-portal-correction" data-pending="{{ $state === 'non_compliant' ? 'true' : 'false' }}" aria-labelledby="{{ $prefix }}-heading">
         <header><div><span class="gc-portal-icon"><x-nav-icon :name="$state === 'non_compliant' ? 'alert' : 'search'" /></span><h3 id="{{ $prefix }}-heading">{{ $serviceName }}</h3></div><x-dossier-status :status="$operation->legacy_status" /></header>
+        <x-report-outcome :outcome="$reportOutcomes[$operation->id] ?? null" />
         @if ($state === 'recontrol')
             <p>En cours de recontrôle par notre équipe. Aucune nouvelle transmission n’est nécessaire pour le moment.</p>
         @else

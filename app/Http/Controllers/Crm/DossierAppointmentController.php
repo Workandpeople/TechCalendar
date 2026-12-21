@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Crm;
 use App\Http\Controllers\Controller;
 use App\Models\Dossier;
 use App\Services\Crm\DossierTechnicianAssignment;
+use App\Services\Crm\LinkedLotBooking;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,7 +26,9 @@ class DossierAppointmentController extends Controller
         if ($request->expectsJson()) {
             return response()->json(['message' => 'Technicien modifié.', 'version' => $dossier->fresh()->version,
                 'appointment_id' => $updated->id, 'updated_at' => $updated->updated_at?->toIso8601String(),
-                'technician_id' => (int) $updated->technician_id, 'technician_name' => $updated->technician->full_name]);
+                'technician_id' => (int) $updated->technician_id, 'technician_name' => $updated->technician->full_name,
+                'linked_lot_offer' => $updated->wasChanged('technician_id')
+                    ? rescue(fn () => app(LinkedLotBooking::class)->offer($request->user(), $updated, move: true)) : null]);
         }
 
         return redirect(route('v2.dossiers.show', $dossier).'#rendez-vous')->with('status', 'Technicien modifié. Le créneau et l’état du dossier sont conservés.');

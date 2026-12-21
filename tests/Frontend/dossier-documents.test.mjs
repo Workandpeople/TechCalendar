@@ -14,6 +14,31 @@ test('report actions follow existing states instead of permitting arbitrary stat
     }
 });
 
+test('a PDF pointer intent only preflights once and still refuses an attachment', async () => {
+    for (const disposition of ['inline', 'attachment']) {
+        const ui = previewHarness(async () => response('application/pdf', disposition));
+        ui.link.dataset.documentPdf = '1';
+        ui.link.handlers.pointerdown({ button: 0 });
+        assert.equal(ui.calls.length, 1);
+        assert.equal(ui.calls[0][1].method, 'HEAD');
+        assert.equal(ui.content.children.length, 0);
+        await ui.click();
+        assert.equal(ui.calls.length, 1);
+        assert.equal(ui.content.children.length, disposition === 'inline' ? 1 : 0);
+    }
+});
+
+test('hover on a PDF never preflights off site or with data saver on', () => {
+    const ui = previewHarness();
+    ui.link.dataset.documentPdf = '1';
+    ui.browser.navigator.connection = { saveData: true };
+    ui.link.handlers.pointerdown({ button: 0 });
+    ui.browser.navigator.connection.saveData = false;
+    ui.link.href = 'https://other.example/file';
+    ui.link.handlers.pointerdown({ button: 0 });
+    assert.equal(ui.calls.length, 0);
+});
+
 function uploadHarness(states = ['report'], canReview = true) {
     const select = options => ({
         options: [{ value: '', dataset: {}, textContent: 'Choisir' }, ...options], value: '', required: true,
@@ -97,18 +122,22 @@ test('resynchronizes visit, report and free fields without disabling the selecte
     assert.equal(ui.appointment.value, '10');
     assert.equal(ui.appointment.disabled, false);
     assert.equal(ui.reportInput.disabled, true);
+    assert.ok(!ui.nodes['[type="file"]'].accept.split(',').includes('.xls'));
     ui.form.type = 'report';
     ui.form.audience = 'internal';
     assert.equal(syncDossierDocumentUpload(ui.form), true);
     assert.equal(ui.operation.value, '2');
     assert.equal(ui.appointment.disabled, true);
     assert.equal(ui.reportInput.disabled, false);
+    assert.equal(ui.nodes['[type="file"]'].accept, '.pdf,application/pdf');
     assert.match(ui.nodes['[data-document-effect]'].textContent, /Contrôle RT/);
     ui.form.type = 'free';
     syncDossierDocumentUpload(ui.form);
     assert.equal(ui.operation.disabled, true);
     assert.equal(ui.operation.required, false);
     assert.equal(ui.nodes['[data-document-name]'].hidden, false);
+    assert.ok(ui.nodes['[type="file"]'].accept.split(',').includes('.xls'));
+    assert.ok(ui.nodes['[type="file"]'].accept.split(',').includes('.xlsx'));
 });
 
 test('blocks an impossible keyboard submission and allows a valid report after switching type', () => {
@@ -189,6 +218,21 @@ test('only successful inline PDF and raster responses can become preview element
         response('application/pdf', 'inline', { redirected: true })]) assert.equal(documentPreviewKind(invalid), null);
 });
 
+test('mobile PDFs use one transfer only when the verified size is small', async () => {
+    for (const [size, expected] of [[3145728, true], [8388608, true], [8388609, false], [0, false], [null, false]]) {
+        const head = response();
+        if (size !== null) head.headers.set('Content-Length', String(size));
+        let single;
+        const ui = previewHarness(async () => head, async () => ({
+            renderPdfPreview(_url, _title, _content, _signal, singleTransfer) { single = singleTransfer; },
+        }));
+        ui.browser.navigator.userAgent = 'Android';
+        await ui.click();
+        assert.equal(single, expected);
+        ui.dialog.close();
+    }
+});
+
 test('mobile PDF opens the local canvas renderer and closing cancels the document', async () => {
     let active;
     const ui = previewHarness(undefined, async () => ({ renderPdfPreview(url, title, content, signal) {
@@ -203,6 +247,36 @@ test('mobile PDF opens the local canvas renderer and closing cancels the documen
     ui.dialog.close();
     assert.equal(active.signal.aborted, true);
     assert.equal(ui.content.children.length, 0);
+});
+
+test('a PDF hint loads the mobile viewer while HEAD is pending, but never reads an unapproved file', async () => {
+    for (const disposition of ['inline', 'attachment']) {
+        let resolveHead, moduleStarted = false, rendered = false;
+        const head = new Promise(resolve => { resolveHead = resolve; });
+        const ui = previewHarness(() => head, async () => {
+            moduleStarted = true;
+            return { renderPdfPreview() { rendered = true; } };
+        });
+        ui.browser.navigator.userAgent = 'Android';
+        ui.link.dataset.documentPdf = '1';
+        const opening = ui.click();
+        assert.equal(moduleStarted, true);
+        assert.equal(rendered, false);
+        assert.equal(ui.calls.length, 1);
+        assert.equal(ui.calls[0][1].method, 'HEAD');
+        resolveHead(response('application/pdf', disposition));
+        await opening;
+        assert.equal(rendered, disposition === 'inline');
+    }
+});
+
+test('a mobile image does not load the PDF module', async () => {
+    let moduleStarted = false;
+    const ui = previewHarness(async () => response('image/png'), async () => { moduleStarted = true; });
+    ui.browser.navigator.userAgent = 'Android';
+    await ui.click();
+    assert.equal(ui.content.children[0].tagName, 'img');
+    assert.equal(moduleStarted, false);
 });
 
 test('a preview-only report never inherits the previous download link', async () => {

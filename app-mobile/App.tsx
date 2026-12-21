@@ -62,6 +62,7 @@ import {
 import { discardLegacyServerSession } from './src/storage/migrate';
 import { openSecureDocument } from './src/api/documents';
 import { OnSiteReport } from './src/components/OnSiteReport';
+import { ReportOutcome } from './src/components/ReportOutcome';
 import {
   getOpeningNotification,
   deactivateDevicePush,
@@ -1475,6 +1476,7 @@ function AppointmentDetailsModal({
                     <View style={styles.documentHeader}>
                       <View style={styles.documentTextBlock}>
                         <Text style={styles.documentTitle}>{document.name}</Text>
+                        <ReportOutcome outcome={document.outcome} />
                         {document.scope ? (
                           <Text style={styles.documentMeta}>{documentScopeLabel(document.scope)}</Text>
                         ) : null}

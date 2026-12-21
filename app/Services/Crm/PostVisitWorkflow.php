@@ -135,9 +135,12 @@ class PostVisitWorkflow
                 throw ValidationException::withMessages(['action' => 'Un envoi CAPCEE existe pour ce contrôle. Sa correction nécessite une nouvelle version du rapport ; la validation locale ne peut pas être retirée seule.']);
             }
 
-            $lots = Lot::query()->whereIn('id', $this->physicalRows($operation)->select('lot_id'))->orderBy('id')->lockForUpdate()->get();
-            if ($lots->contains(fn (Lot $lot) => Lot::isArchivedStatus($lot->status))) {
-                throw ValidationException::withMessages(['action' => 'Un lot lié est archivé. Son résultat ne peut plus être modifié depuis le dossier.']);
+            $physicalRows = $this->physicalRows($operation);
+            $lots = Lot::query()->whereIn('id', (clone $physicalRows)->select('lot_id'))->orderBy('id')->lockForUpdate()->get();
+            [$archivedLots, $activeLots] = $lots->partition(fn (Lot $lot) => Lot::isArchivedStatus($lot->status));
+            $isReport = in_array($data['action'], ['record_report', 'validate_report'], true);
+            if (! $isReport && $archivedLots->isNotEmpty()) {
+                throw ValidationException::withMessages(['action' => 'Un lot lié est archivé. Seuls le dépôt et la validation d’un rapport restent possibles.']);
             }
 
             $previous = $operation->only(['legacy_status', 'visit_appointment_id', 'inspected_on', 'control_outcome', 'control_comment', 'control_submitted_at', 'control_validated_at', 'control_validated_by', 'report_document_id']);
@@ -153,12 +156,12 @@ class PostVisitWorkflow
             $satisfaction = match ($operation->control_outcome) {
                 'satisfactory' => true, 'unsatisfactory' => false, default => null,
             };
-            if (in_array($data['action'], ['record_report', 'validate_report'], true)) {
-                $this->physicalRows($operation)->update([
+            if ($isReport && $lots->isNotEmpty()) {
+                $physicalRows->whereIn('lot_id', $lots->modelKeys())->update([
                     'physical_satisfaction' => $satisfaction,
                     'physical_satisfaction_synced_at' => now(),
                 ]);
-                foreach ($lots as $lot) {
+                foreach ($activeLots as $lot) {
                     $this->lotStatuses->refresh($lot);
                 }
             }
@@ -172,7 +175,8 @@ class PostVisitWorkflow
                     .($data['action'] !== 'client_response' && $operation->control_outcome ? ' · '.self::OUTCOMES[$operation->control_outcome] : '')."\n".CommentContent::forStorage($data['comment'], 'comment'),
                 'changed_fields' => ['operation_id' => $operation->id, 'action' => $data['action'], 'before' => $previous,
                     'after' => $operation->only(array_keys($previous)), 'physical_satisfaction' => $satisfaction,
-                    'lot_ids' => $lots->modelKeys(), 'visit_document_id' => $data['visit_document_id'] ?? null],
+                    'lot_ids' => $lots->modelKeys(), 'archived_lot_ids' => $archivedLots->values()->modelKeys(),
+                    'visit_document_id' => $data['visit_document_id'] ?? null],
             ]);
             $dossier->increment('version');
             if ($transition['to'] === 'report') {
@@ -216,9 +220,18 @@ class PostVisitWorkflow
 
     private function physicalRows(DossierOperation $operation): Builder
     {
-        return LotAppointment::query()
-            ->whereIn('appointment_id', $operation->appointments()->withTrashed()->select('id'))
-            ->where(fn (Builder $query) => $query->whereNull('processing_mode')->orWhere('processing_mode', LotAppointment::PROCESSING_MODE_PHYSICAL));
+        $appointmentIds = $operation->appointments()->withTrashed()->pluck('id');
+
+        return LotAppointment::query()->where(function (Builder $rows) use ($operation, $appointmentIds) {
+            $rows->whereIn('appointment_id', $appointmentIds)
+                ->where(fn (Builder $mode) => $mode->whereNull('processing_mode')->orWhere('processing_mode', LotAppointment::PROCESSING_MODE_PHYSICAL));
+
+            // A previously inspected dossier can be attached without its original appointment.
+            $rows->orWhere(fn (Builder $direct) => $direct
+                ->whereNull('appointment_id')
+                ->where('dossier_operation_id', $operation->id)
+                ->where('processing_mode', LotAppointment::PROCESSING_MODE_PHYSICAL));
+        });
     }
 
     public static function planningEvidence(DossierOperation $operation): array

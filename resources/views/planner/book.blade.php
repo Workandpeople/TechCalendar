@@ -1407,32 +1407,19 @@
                 <div>
                     <p class="text-sm" style="color:var(--gc-text-soft);">Traitement téléphonique</p>
                     <h2 id="booking_lot_contact_title" class="text-xl font-semibold" style="color:var(--gc-text);">Dossier du lot</h2>
-                    <p class="mt-1 text-sm" style="color:var(--gc-text-soft);">Ce traitement reste local à TechCalendar et fait avancer le taux de satisfaction contact.</p>
+                    <p class="mt-1 text-sm" style="color:var(--gc-text-soft);">Le contact sera enregistré sans ajouter de visite au planning.</p>
                 </div>
                 <button type="button" id="booking-lot-contact-close" class="gc-link">Fermer</button>
             </div>
 
-            <div class="gc-appointment-modal-body gc-appointment-modal-body-compact">
-                <section class="gc-appointment-modal-map-pane space-y-4">
-                    <div class="gc-appointment-section gc-appointment-section-muted">
-                        <p class="text-sm" style="color:var(--gc-text-soft);">Mode contact</p>
-                        <h3 class="mt-1 text-lg font-semibold" style="color:var(--gc-text);">Qualification téléphonique</h3>
-                        <p class="mt-2 text-sm leading-6" style="color:var(--gc-text-soft);">
-                            Ce mode qualifie le dossier du lot dans TechCalendar et met à jour les statistiques contact. Il ne crée pas de rendez-vous physique.
-                        </p>
-                    </div>
-
-                    <div class="gc-appointment-section">
-                        <h3 class="gc-appointment-section-title">À renseigner</h3>
-                        <div class="mt-4 space-y-3 text-sm" style="color:var(--gc-text-soft);">
-                            <p>1. Choisir si le contact est satisfaisant ou non satisfaisant.</p>
-                            <p>2. Ajouter un commentaire exploitable pour le suivi du lot.</p>
-                            <p>3. Enregistrer le contact pour faire avancer l’objectif d’échantillonnage.</p>
-                        </div>
+            <div class="overflow-y-auto p-4">
+                <section id="lot-contact-global">
+                    <div class="gc-appointment-section gc-appointment-section-muted" id="lot-contact-global-intro">
+                        <h3 class="gc-appointment-section-title">Global+ · Samuel</h3>
+                        <p class="mt-1 text-sm">Après enregistrement, vérifiez la fiche et confirmez la création dans Global+. L’heure de l’appel sera celle de l’enregistrement.</p>
                     </div>
                 </section>
-
-                <section class="gc-appointment-modal-info-pane">
+                <section class="mt-4">
                     <form id="booking-lot-contact-form" class="gc-appointment-section space-y-4">
                         <div>
                             <label class="gc-label" for="booking_lot_contact_satisfaction">Résultat du contact</label>
@@ -3305,6 +3292,8 @@
             }).join('');
         };
 
+        @include('planner.partials.report-outcome-script')
+
         const renderCrmDetailDocuments = (documents) => {
             const list = document.getElementById('booking_crm_detail_documents');
             const count = document.getElementById('booking_crm_detail_documents_count');
@@ -3326,6 +3315,7 @@
                     <div class="flex items-center justify-between gap-3 rounded-lg border px-3 py-2" style="border-color:var(--gc-border);background:#ffffff;">
                         <div class="min-w-0">
                             <p class="truncate text-sm font-medium" style="color:var(--gc-text);">${escapeHtml(name)}</p>
+                            ${renderReportOutcome(document.outcome)}
                             ${scope ? `<p class="mt-0.5 truncate text-xs" style="color:var(--gc-text-soft);">${escapeHtml(scope)}</p>` : ''}
                         </div>
                         ${url
@@ -3359,6 +3349,7 @@
                     <div class="flex items-center justify-between gap-3 rounded-lg border px-3 py-2" style="border-color:var(--gc-border);background:#ffffff;">
                         <div class="min-w-0">
                             <p class="truncate text-sm font-medium" style="color:var(--gc-text);">${escapeHtml(name)}</p>
+                            ${renderReportOutcome(document.outcome)}
                             ${scope ? `<p class="mt-0.5 truncate text-xs" style="color:var(--gc-text-soft);">${escapeHtml(scope)}</p>` : ''}
                         </div>
                         ${url
@@ -4998,6 +4989,7 @@
             }
 
             if (confirmationGlobalPlusController) {
+                confirmationGlobalPlusController.disabled = Boolean(appointment.is_contact);
                 confirmationGlobalPlusController.innerHTML = [
                     bookingGlobalPlusOption('Choisir un technicien Global+', ''),
                     ...controllers.map((controller) => bookingGlobalPlusOption(
@@ -5109,7 +5101,7 @@
             confirmationGlobalPlusForm?.classList.add('hidden');
             updateConfirmationGlobalPlusSubmit();
 
-            const shouldShow = Boolean(appointment?.id && appointment?.appointment_id);
+            const shouldShow = Boolean(appointment?.id && (appointment.appointment_id || appointment.is_contact));
             confirmationGlobalPlusCard?.classList.toggle('hidden', !shouldShow);
 
             if (!shouldShow) {
@@ -5137,7 +5129,7 @@
                     : appointment.global_plus_status === 'appointment_sent' ? `Dossier ${appointment.global_plus_demand_id} : Global+ a accepté l’affectation, mais ne renvoie pas les champs permettant de la vérifier. À contrôler dans Global+.` : hasDemand
                     ? `Référence Global+ ${appointment.global_plus_demand_id}.${documentsLabel}`
                     : (canCreate
-                        ? `Ce RDV physique vient d’un lot et peut être créé dans Global+.${documentsLabel}`
+                        ? `Ce ${appointment.is_contact ? "contact téléphonique" : "RDV physique"} peut être créé dans Global+.${documentsLabel}`
                         : 'Global+ n’est pas disponible pour ce RDV.');
             }
 
@@ -6392,6 +6384,8 @@
             const summary = details.querySelector('.booking-lot-filter-summary');
             const emptyState = details.querySelector('.booking-lot-filter-empty');
             let visibleCount = 0;
+            const totals = { department: new Map(), status: new Map(), processing: new Map() };
+            const count = (map, key) => map.set(key, (map.get(key) || 0) + 1);
 
             rows.forEach((row) => {
                 const rowSearch = normalizeLotFilterValue(row.dataset.lotFilterSearch);
@@ -6401,10 +6395,25 @@
                 const matchesStatus = filters.status === 'all' || rowStatus === filters.status
                     || (filters.status === bookingLotDefaultStatusFilter && rowStatus === 'problem')
                     || (filters.status === 'pending_only' && rowStatus === 'pending');
-                const matches = (!filters.search || rowSearch.includes(filters.search))
-                    && (!filters.department || rowDepartment === filters.department)
-                    && matchesStatus
-                    && (!filters.processing || rowProcessing.split(' ').includes(filters.processing));
+                const search = !filters.search || rowSearch.includes(filters.search);
+                const department = !filters.department || rowDepartment === filters.department;
+                const modes = rowProcessing.split(' ').filter(Boolean);
+                const processing = !filters.processing || modes.includes(filters.processing);
+                const matches = search && department && matchesStatus && processing;
+                if (search && matchesStatus && processing) {
+                    count(totals.department, '');
+                    if (rowDepartment) count(totals.department, rowDepartment);
+                }
+                if (search && department && processing) {
+                    count(totals.status, 'all');
+                    count(totals.status, rowStatus);
+                    if (rowStatus === 'problem') count(totals.status, bookingLotDefaultStatusFilter);
+                    if (rowStatus === 'pending') count(totals.status, 'pending_only');
+                }
+                if (search && department && matchesStatus) {
+                    count(totals.processing, '');
+                    modes.forEach(mode => count(totals.processing, mode));
+                }
 
                 row.hidden = !matches;
                 row.classList.toggle('hidden', !matches);
@@ -6414,6 +6423,13 @@
                 }
             });
 
+            const controls = bookingLotFilterControls(details);
+            for (const [field, counts] of Object.entries(totals)) {
+                for (const option of controls[field]?.options || []) {
+                    option.dataset.baseLabel ??= option.textContent;
+                    option.textContent = `${option.dataset.baseLabel} (${counts.get(option.value) || 0})`;
+                }
+            }
             if (summary) {
                 summary.textContent = `${visibleCount} dossier(s) affiché(s) sur ${rows.length}.`;
             }
@@ -6550,6 +6566,11 @@
         };
 
         const closeLotContactModal = () => {
+            if (lotContactForm.hidden) {
+                window.location.reload();
+                return;
+            }
+            if (lotContactSubmit?.dataset.busy) return;
             lotContactModal?.classList.add('hidden');
             lotContactModal?.classList.remove('flex');
             currentLotContactUrl = null;
@@ -6575,6 +6596,7 @@
             }
 
             updateLotContactSubmitState(true);
+            lotContactSubmit.dataset.busy = '1';
             lotContactSubmit.textContent = 'Enregistrement...';
             setLotContactStatus('Enregistrement du traitement téléphonique...');
 
@@ -6597,11 +6619,21 @@
                     throw new Error(payload.message || Object.values(payload.errors || {})?.[0]?.[0] || 'Traitement téléphonique impossible.');
                 }
 
+                if (payload.global_plus && confirmationGlobalPlusCard) {
+                    currentLotContactUrl = null;
+                    lotContactForm.hidden = true;
+                    document.getElementById('lot-contact-global-intro').textContent = 'Contact enregistré. Affectation Global+ : Samuel. Aucun envoi sans confirmation.';
+                    document.getElementById('lot-contact-global').append(confirmationGlobalPlusCard);
+                    configureConfirmationGlobalPlus(payload.global_plus);
+                    if (payload.global_plus.can_create_global_plus) await openConfirmationGlobalPlusForm();
+                    return;
+                }
                 setLotContactStatus(payload.message || 'Contact enregistré.', 'success');
                 window.setTimeout(() => window.location.reload(), 550);
             } catch (error) {
                 setLotContactStatus(error.message || 'Erreur réseau pendant l’enregistrement.', 'error');
             } finally {
+                delete lotContactSubmit.dataset.busy;
                 lotContactSubmit.textContent = 'Enregistrer le contact';
                 updateLotContactSubmitState();
             }

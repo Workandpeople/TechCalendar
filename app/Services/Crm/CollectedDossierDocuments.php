@@ -5,6 +5,7 @@ namespace App\Services\Crm;
 use App\Models\Dossier;
 use App\Models\User;
 use App\Support\CofracText;
+use App\Support\ReportOutcome;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -31,13 +32,14 @@ class CollectedDossierDocuments
 
         $result = [];
         $seen = [];
+        $showOutcomes = ! $actor->isExternal() || app(ClientAccess::class)->allows($actor, 'view_reports');
         $records = DB::table('legacy_records')->where('source_table', 'dossier_document')
             ->whereNull('hidden_at')->whereIn('dossier_id', $dossiers->pluck('id')->unique())->orderByDesc('source_id')->get();
         foreach ($records as $record) {
             if ($actor->isExternal() && ! app(ClientAccess::class)->canReadLegacyDocument($actor, $this->payload($record), $this->override($record), $this->delegataireOverride($record))) {
                 continue;
             }
-            $document = $this->describe($record);
+            $document = $this->describe($record, showOutcomes: $showOutcomes);
             if ($document['url'] === null) {
                 continue;
             }
@@ -56,11 +58,16 @@ class CollectedDossierDocuments
     }
 
     /** The caller must first authorize access to the owning dossier. Never expose a disk path. */
-    public function describe(object $record, array $authors = []): array
+    public function describe(object $record, array $authors = [], bool $showOutcomes = true): array
     {
         $source = $this->payload($record);
         $path = $this->resolve($source['path'] ?? null);
+        $extension = $path !== null ? strtolower(pathinfo($path, PATHINFO_EXTENSION)) : null;
         $visibility = app(ClientAccess::class)->legacyDocumentVisibility($source, $this->override($record), $this->delegataireOverride($record));
+        $isReport = ClientAccess::legacyReport($source);
+        // Some historical files carry a verdict but no type. Keep it on that file only.
+        $outcome = $showOutcomes && ($isReport || blank($source['document_type'] ?? null))
+            ? ReportOutcome::fromArchive($source) : null;
 
         return [
             'id' => 'collected-'.$record->source_id,
@@ -71,12 +78,13 @@ class CollectedDossierDocuments
             'author_id' => $source['author_id'] ?? null,
             'author_name' => $authors[$source['author_id'] ?? ''] ?? (isset($source['author_id']) ? 'Auteur Cofrac #'.$source['author_id'] : 'Auteur non renseigné'),
             'control_reference' => $source['reference_controle'] ?? null,
-            'is_report' => ClientAccess::legacyReport($source),
-            'outcome' => $source['status'] ?? null,
+            'is_report' => $isReport,
+            'outcome' => $outcome,
             'inspected_on' => $source['date_rdv'] ?? null,
             'issued_on' => $source['date_emission'] ?? null,
             'url' => $path !== null ? route('v2.dossiers.collected-documents.download', [$record->dossier_id, $record->source_id]) : null,
-            'previewable' => $path !== null && in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), ['pdf', 'jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif'], true),
+            'previewable' => in_array($extension, ['pdf', 'jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif'], true),
+            'pdf_hint' => $extension === 'pdf',
             'size' => $path !== null ? filesize($path) : null,
             'scope' => 'Archive Cofrac',
             'is_private' => ! $visibility['client_visible'],

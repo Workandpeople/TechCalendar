@@ -103,8 +103,9 @@ test('modify and close controls share one action group and technician forms are 
     assert.match(module, /pending\.has\(id\)/);
 });
 
-test('assignment refreshes the dossier snapshot, technician name and planning link without a reload', async () => {
-    const ui = fixture([response(200, { technician_id: 7, technician_name: 'Camille Martin', version: 3, updated_at: 'new-snapshot' })]);
+test('assignment refreshes the dossier snapshot, then offers the twin before reloading the list', async () => {
+    const offer = { url: '/pair', token: 'twin' };
+    const ui = fixture([response(200, { technician_id: 7, technician_name: 'Camille Martin', version: 3, updated_at: 'new-snapshot', linked_lot_offer: offer })]);
     const callbacks = {}, version = { value: 2 }, label = { dataset: { appointmentTechnician: '12' } };
     const link = { dataset: { appointmentPlanning: '12' }, href: 'https://cofrac.test/planner?appointment_id=12&technician_id=4' };
     const detail = { dataset: { dossierId: '42' }, querySelectorAll: selector => ({
@@ -115,17 +116,26 @@ test('assignment refreshes the dossier snapshot, technician name and planning li
         elements: { technician_id: select, version: { value: 2 }, updated_at: { value: 'old-snapshot' } },
         action: '/assignment', reportValidity: () => true, querySelector: () => feedback, querySelectorAll: () => [],
         closest: selector => selector === '.gc-dossier-detail' ? detail : form };
-    const done = new Promise(resolve => { ui.root.dispatchEvent = resolve; });
+    let refreshed = false;
+    const done = new Promise(resolve => { ui.root.dispatchEvent = event => { refreshed = true; resolve(event); }; });
     ui.root.addEventListener = (name, callback) => { callbacks[name] = callback; };
     ui.root.querySelectorAll = () => [form];
     ui.browser.CustomEvent = class { constructor(name, options) { this.type = name; this.detail = options.detail; } };
-    initAppointmentAssignments(ui.root, ui.browser);
+    let onOffer;
+    const offered = new Promise(resolve => { onOffer = resolve; });
+    let confirmTwin;
+    const confirmation = new Promise(resolve => { confirmTwin = resolve; });
+    initAppointmentAssignments(ui.root, ui.browser, value => { onOffer(value); return confirmation; });
     callbacks.submit({ target: form, preventDefault() {} });
-    assert.equal((await done).type, 'techcalendar:appointment-assigned');
+    assert.deepEqual(await offered, offer);
+    assert.equal(refreshed, false);
     assert.equal(version.value, 3);
     assert.equal(form.elements.updated_at.value, 'new-snapshot');
     assert.equal(label.textContent, 'Camille Martin');
     assert.equal(new URL(link.href).searchParams.get('technician_id'), '7');
     assert.equal(new URL(link.href).searchParams.get('appointment_id'), '12');
+    confirmTwin({ message: 'Dossier voisin aussi planifié.' });
+    assert.equal((await done).type, 'techcalendar:appointment-assigned');
+    assert.equal(feedback.textContent, 'Dossier voisin aussi planifié.');
     assert.equal(select.disabled, false);
 });

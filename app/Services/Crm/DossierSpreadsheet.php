@@ -4,6 +4,7 @@ namespace App\Services\Crm;
 
 use App\Models\Dossier;
 use App\Models\User;
+use Illuminate\Support\Facades\File;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -12,6 +13,12 @@ use ZipArchive;
 
 final class DossierSpreadsheet
 {
+    private const XLSX_HEADERS = [
+        'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Cache-Control' => 'private, no-store',
+        'X-Content-Type-Options' => 'nosniff',
+    ];
+
     public function download(User $actor, array $filters): StreamedResponse
     {
         $query = app(DossierRegistry::class)->matchingQuery($actor, $filters);
@@ -24,7 +31,23 @@ final class DossierSpreadsheet
             'planningUser', 'listingAppointment.technician' => fn ($query) => $query->withTrashed(),
         ]);
 
-        return response()->streamDownload(function () use ($query, $table): void {
+        return $this->workbook('dossiers-'.now()->format('Ymd-His').'.xlsx',
+            ['Numéro de lot', 'Création', 'Modifié le', 'Modification', 'Date RDV', 'Bénéficiaire', 'Adresse', 'Code postal', 'Ville', 'Client', 'Délégataire', 'Téléphone', 'Prestations / états', 'Technicien', 'Suivi planning', 'Facturation', 'Date du passage en facturé'],
+            $query->lazy(200)->map(fn (Dossier $dossier) => $this->values($dossier, $table)));
+    }
+
+    public function lotTemplate(): StreamedResponse
+    {
+        $template = File::get(resource_path('templates/modele-lot.xlsx'));
+
+        return response()->streamDownload(static function () use ($template): void {
+            echo $template;
+        }, 'modele-lot.xlsx', self::XLSX_HEADERS);
+    }
+
+    private function workbook(string $filename, array $headers, iterable $rows): StreamedResponse
+    {
+        return response()->streamDownload(function () use ($headers, $rows): void {
             // Private temporary files, bounded memory; never place a generated export in public storage.
             $sheet = tempnam(sys_get_temp_dir(), 'dossiers-sheet-');
             $archive = tempnam(sys_get_temp_dir(), 'dossiers-xlsx-');
@@ -49,15 +72,14 @@ final class DossierSpreadsheet
                 $xml->endElement();
                 $xml->endElement();
                 $xml->startElement('sheetData');
-                $this->row($xml, ['Numéro de lot', 'Création', 'Modifié le', 'Modification', 'Date RDV', 'Bénéficiaire', 'Adresse', 'Code postal', 'Ville', 'Client', 'Délégataire', 'Téléphone', 'Prestations / états', 'Technicien', 'Suivi planning', 'Facturation', 'Date du passage en facturé']);
+                $this->row($xml, $headers, 1);
                 $count = 1;
-                foreach ($query->lazy(200) as $dossier) {
-                    $this->row($xml, $this->values($dossier, $table));
-                    $count++;
+                foreach ($rows as $values) {
+                    $this->row($xml, $values, ++$count);
                 }
                 $xml->endElement();
                 $xml->startElement('autoFilter');
-                $xml->writeAttribute('ref', 'A1:Q'.$count);
+                $xml->writeAttribute('ref', 'A1:'.chr(64 + count($headers)).$count);
                 $xml->endElement();
                 $xml->endElement();
                 $xml->endDocument();
@@ -89,10 +111,7 @@ final class DossierSpreadsheet
                     }
                 }
             }
-        }, 'dossiers-'.now()->format('Ymd-His').'.xlsx', [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
-        ]);
+        }, $filename, self::XLSX_HEADERS);
     }
 
     private function values(Dossier $dossier, DossierTable $table): array
@@ -109,13 +128,15 @@ final class DossierSpreadsheet
             DossierBillingService::firstMarkedAt($dossier)?->format('d/m/Y H:i')];
     }
 
-    private function row(XMLWriter $xml, array $values): void
+    private function row(XMLWriter $xml, array $values, int $number): void
     {
         $xml->startElement('row');
-        foreach ($values as $value) {
+        $xml->writeAttribute('r', (string) $number);
+        foreach ($values as $index => $value) {
             // Inline strings preserve phone/postal leading zeroes and cannot execute Excel formulas.
             $value = preg_replace('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', '', (string) $value) ?? '';
             $xml->startElement('c');
+            $xml->writeAttribute('r', chr(65 + $index).$number);
             $xml->writeAttribute('t', 'inlineStr');
             $xml->startElement('is');
             $xml->writeElement('t', mb_substr($value, 0, 32767));

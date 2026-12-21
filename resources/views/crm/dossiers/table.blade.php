@@ -113,7 +113,9 @@
                                         <ul class="space-y-2">@forelse ($dossier->operations as $operation)
                                             <li><span class="gc-dossier-cell-lines" title="{{ $operation->service?->name ?: $operation->legacy_service_name }}">{{ $operation->service?->name ?: $operation->legacy_service_name ?: 'Prestation à rapprocher' }}</span><x-dossier-status :status="$operation->legacy_status" />
                                                 @if ($outcome = $table->reportOutcome($operation, $archivedReportOutcomes))
-                                                    <div><span class="gc-dossier-status" data-report-outcome data-tone="{{ $outcome['tone'] }}">{{ $outcome['label'] }}</span></div>
+                                                    <div><x-report-outcome :outcome="$outcome" /></div>
+                                                @elseif ($table->hasFinalReport($operation))
+                                                    <div><span class="gc-dossier-status" data-tone="slate">Avis non renseigné</span></div>
                                                 @endif
                                             </li>
                                         @empty<li><x-dossier-status /></li>@endforelse</ul>

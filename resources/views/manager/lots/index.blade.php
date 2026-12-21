@@ -37,8 +37,8 @@
 
         <section class="gc-card p-4">
             <form data-ajax-filters id="manager-lot-filters-form" method="GET" action="{{ route('manager.lots') }}" class="grid grid-cols-1 gap-4 md:grid-cols-3">
-                @if ($currentView === 'list')
-                    <input type="hidden" name="view" value="list">
+                @if (config('crm.v2_enabled'))
+                    <input type="hidden" name="view" value="{{ $currentView }}">
                 @endif
                 <div>
                     <label class="gc-label" for="q">Recherche</label>
@@ -47,23 +47,15 @@
 
                 <div>
                     <label class="gc-label" for="type">Type de lot</label>
-                    <select id="type" name="type" class="gc-input">
+                    <select id="type" name="type" data-filter-options class="gc-input">
                         <option value="">Toutes</option>
                         @foreach ($lotTypes as $typeValue => $typeLabel)
-                            <option value="{{ $typeValue }}" @selected($filters['type'] === $typeValue)>{{ $typeLabel }}</option>
+                            <option value="{{ $typeValue }}" @selected($filters['type'] === $typeValue)>{{ $typeLabel }} ({{ $facets['counts']['type'][$typeValue] ?? 0 }})</option>
                         @endforeach
                     </select>
                 </div>
 
-                <div>
-                    <label class="gc-label" for="status">Statut du lot</label>
-                    <select id="status" name="status" class="gc-input">
-                        <option value="">Tous</option>
-                        @foreach ($lotStatuses as $statusValue => $statusLabel)
-                            <option value="{{ $statusValue }}" @selected($filters['status'] === $statusValue)>{{ $statusLabel }}</option>
-                        @endforeach
-                    </select>
-                </div>
+                @include('manager.lots.filters')
 
                 <div class="md:col-span-3 flex items-center justify-between">
                     <p class="text-sm" style="color:var(--gc-text-soft);">Les filtres se mettent à jour automatiquement.</p>
@@ -526,7 +518,8 @@
                     <div>
                         <p class="text-sm" style="color:var(--gc-text-soft);">Nouveau lot</p>
                         <h2 class="text-xl font-semibold" style="color:var(--gc-text);">Importer un lot</h2>
-                        <p class="mt-1 text-sm" style="color:var(--gc-text-soft);">Ajoutez le modèle TechCalendar à 14 colonnes (.xlsx ou CSV). Vous pourrez vérifier les lignes avant de créer le lot.</p>
+                        <p class="mt-1 text-sm" style="color:var(--gc-text-soft);">Modèle TechCalendar (.xlsx ou CSV) : colonnes A à N et, en option, « Date d’engagement » en O (signature du devis, JJ/MM/AAAA). La variante de la fiche est choisie par ligne.</p>
+                        <a class="gc-link" href="{{ route('manager.lots.template') }}" data-ajax-list-native>Télécharger le modèle Excel</a>
                     </div>
                     <button id="lot-import-form-close" type="button" class="gc-link">Fermer</button>
                 </div>
@@ -1444,6 +1437,7 @@
                         <div class="font-semibold" style="color:var(--gc-text);">${escapeHtml(displayName)}</div>
                         ${businessLabel ? `<div class="text-xs" style="color:var(--gc-text-soft);">${escapeHtml(businessLabel)}</div>` : ''}
                         <div class="text-xs" style="color:var(--gc-text-soft);">Ligne ${escapeHtml(appointment.row_number || '--')}</div>
+                        ${appointment.engagement_date ? `<div class="text-xs">Devis : ${escapeHtml(appointment.engagement_date.split('-').reverse().join('/'))} · ${escapeHtml(appointment.service_name || '')}</div>` : ''}
                     </td>
                     <td class="px-3 py-3 align-top">${escapeHtml(installerName)}</td>
                     <td class="px-3 py-3 align-top">${escapeHtml(appointment.customer_phone || '--')}</td>

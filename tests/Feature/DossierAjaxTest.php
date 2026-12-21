@@ -30,8 +30,10 @@ it('returns only escaped listing fragments with the same filters sorting counts 
 
     expect($response->headers->get('Cache-Control'))->toContain('private', 'no-store');
     expect($response->json('results'))
-        ->toContain('MATCH-25', 'page=1', 'q=MATCH-', 'status=pending', 'direction=asc', '&lt;script&gt;')
-        ->not->toContain('MATCH-24', 'EXCLUDED', '<script>', '<html', 'not-in-json', 'mapbox-gl.js', 'data-dossier-map-config');
+        ->toContain('MATCH-25', 'page=1', 'q=MATCH-', 'status=pending', 'direction=asc', route('v2.dossiers.comments.preview', $dossier, false))
+        ->not->toContain('MATCH-24', 'EXCLUDED', 'alert(1)', '<script>', '<html', 'not-in-json', 'mapbox-gl.js', 'data-dossier-map-config');
+    expect($this->getJson(route('v2.dossiers.comments.preview', $dossier))->assertOk()->json('preview'))
+        ->toContain('&lt;script&gt;')->not->toContain('<script>');
     expect($response->json('categories'))->toContain('26', 'data-category="pending"', 'aria-current="page"');
 });
 

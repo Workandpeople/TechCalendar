@@ -96,6 +96,8 @@ class LotSpreadsheetExtractor
         try {
             $sharedStrings = $this->readSharedStrings($zip);
             $sheetPath = $this->firstWorksheetPath($zip);
+            $workbook = $zip->getFromName('xl/workbook.xml');
+            $excel1904 = $workbook && preg_match('/\bdate1904=["\x27](1|true)["\x27]/i', $workbook);
             $sheetXml = $zip->getFromName($sheetPath);
 
             if ($sheetXml === false) {
@@ -143,6 +145,7 @@ class LotSpreadsheetExtractor
                 }
 
                 $rows->push([
+                    'excel_1904' => $excel1904,
                     'row_number' => $rowNumber,
                     'data' => $this->combineRow($headers, $values),
                 ]);

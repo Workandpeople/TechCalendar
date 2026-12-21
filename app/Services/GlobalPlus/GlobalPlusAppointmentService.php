@@ -9,6 +9,7 @@ use App\Models\LotAppointment;
 use App\Models\LotAppointmentDocument;
 use App\Models\User;
 use App\Services\Crm\DossierInternalReference;
+use App\Services\LotServiceVariants;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Bus;
@@ -124,6 +125,9 @@ class GlobalPlusAppointmentService
             }
             if ($appointment->global_plus_status === self::STATUS_CREATION_UNCERTAIN) {
                 throw new RuntimeException('La réponse de création Global+ est incertaine. Vérifie le dossier avec Global+ avant tout nouvel envoi pour éviter un doublon.');
+            }
+            if ($appointment->isProcessedContact()) {
+                $payload['controller_id'] = $this->contactController($this->client->controllers())['id'];
             }
             $retryAssignment = filled($appointment->global_plus_demand_id)
                 && $appointment->global_plus_status === self::STATUS_APPOINTMENT_FAILED;
@@ -244,7 +248,10 @@ class GlobalPlusAppointmentService
 
         $installers = $this->client->installers();
         $controllers = $this->client->controllers();
-        $versions = $this->client->activeFormVersions();
+        if ($lotAppointment->isProcessedContact()) {
+            $controllers = [$this->contactController($controllers)];
+        }
+        $versions = $this->availableFormVersions($lotAppointment);
         $clients = $this->client->clients();
         $matchingClientIds = $this->matchingClientAddressIds($lotAppointment, $clients);
 
@@ -261,7 +268,7 @@ class GlobalPlusAppointmentService
             'controllers' => $this->publicReferences($controllers),
             'intervention_versions' => $this->publicReferences($versions),
             'suggested_installer_address_id' => $this->suggestInstallerAddressId($lotAppointment, $installers),
-            'suggested_controller_id' => data_get($lotAppointment->global_plus_payload, 'appointment_assignment.controller_id') ?: $this->suggestControllerId($lotAppointment, $controllers),
+            'suggested_controller_id' => $lotAppointment->isProcessedContact() ? $controllers[0]['id'] : (data_get($lotAppointment->global_plus_payload, 'appointment_assignment.controller_id') ?: $this->suggestControllerId($lotAppointment, $controllers)),
             'suggested_version_formulaire_id' => $this->suggestVersionFormulaireId($lotAppointment, $versions),
         ];
     }
@@ -395,6 +402,9 @@ class GlobalPlusAppointmentService
         ];
         Log::channel('global_plus')->info('Global+ : tentative d’affectation démarrée.', $diagnostic);
         try {
+            if ($lotAppointment->isProcessedContact()) {
+                $controllerId = (int) $this->contactController($this->client->controllers())['id'];
+            }
             $remote = $this->resolveIntervention($lotAppointment, $diagnostic);
             if (config('crm.v2_enabled') && ($number = GlobalPlusDossierReference::extract($remote))) {
                 GlobalPlusDossierReference::record($lotAppointment->appointment?->dossierOperation ?? $lotAppointment->crmOperation,
@@ -404,8 +414,7 @@ class GlobalPlusAppointmentService
             // ByDemande scopes the intervention to this demand, including when only its ID is returned.
             $lotAppointment->update(['global_plus_intervention_id' => $interventionId]);
             $stage = 'assign_technician';
-            $startsAt = $lotAppointment->appointment?->starts_at?->format('Y-m-d\TH:i:s');
-            $endsAt = $lotAppointment->appointment?->ends_at?->format('Y-m-d\TH:i:s');
+            [$startsAt, $endsAt] = $this->interventionDates($lotAppointment);
             if (! $startsAt || ! $endsAt) {
                 throw new RuntimeException('Le rendez-vous local doit avoir une date et une heure de fin.');
             }
@@ -675,13 +684,13 @@ class GlobalPlusAppointmentService
      */
     public function demandPayload(LotAppointment $lotAppointment, array $payload, bool $validateOnly = false): array
     {
-        $appointment = $lotAppointment->appointment;
+        [$startsAt, $endsAt] = $this->interventionDates($lotAppointment);
 
-        if (! $appointment) {
+        if (! $startsAt || ! $endsAt) {
             throw new RuntimeException('Le dossier doit d’abord être placé physiquement dans TechCalendar.');
         }
 
-        $versionFormulaire = $this->versionFormulaireDto((int) ($payload['version_formulaire_id'] ?? 0));
+        $versionFormulaire = $this->versionFormulaireDto($lotAppointment, (int) ($payload['version_formulaire_id'] ?? 0));
         $installer = $this->installerAddress($lotAppointment, $payload);
         $this->controllerId($payload);
         $sendDocuments = (bool) ($payload['send_documents'] ?? true);
@@ -689,9 +698,9 @@ class GlobalPlusAppointmentService
         $demandPayload = [
             'idBureauInspection' => (int) config('services.global_plus.bureau_id'),
             'dateCreation' => now()->format('Y-m-d\TH:i:s'),
-            'startDate' => $appointment->starts_at?->format('Y-m-d\TH:i:s'),
-            'endDate' => $appointment->ends_at?->format('Y-m-d\TH:i:s'),
-            'dateIntervention' => $appointment->starts_at?->format('Y-m-d\TH:i:s'),
+            'startDate' => $startsAt,
+            'endDate' => $endsAt,
+            'dateIntervention' => $startsAt,
             'title' => self::TITLE,
             'subTitle' => $validateOnly ? '' : $this->subTitle($lotAppointment)['default_sub_title'],
             'typeIntervention' => [
@@ -822,13 +831,13 @@ class GlobalPlusAppointmentService
     /**
      * @return array<string, mixed>
      */
-    private function versionFormulaireDto(int $versionFormulaireId): array
+    private function versionFormulaireDto(LotAppointment $row, int $versionFormulaireId): array
     {
         if ($versionFormulaireId <= 0) {
             throw new RuntimeException('Choisis une prestation Global+ avant de créer le dossier.');
         }
 
-        $version = collect($this->client->activeFormVersions())
+        $version = collect($this->availableFormVersions($row))
             ->first(fn (array $version): bool => (int) $version['version_formulaire_id'] === $versionFormulaireId);
 
         if (! $version) {
@@ -861,6 +870,32 @@ class GlobalPlusAppointmentService
             ->reject(fn (mixed $value): bool => $value === null)
             ->put('versionFormulaireId', $versionFormulaireId)
             ->all();
+    }
+
+    private function contactController(array $controllers): array
+    {
+        $email = Str::lower(trim((string) config('services.global_plus.contact_controller_email')));
+        $matches = array_filter($controllers, fn (array $controller) => $email !== ''
+            && ($controller['active'] ?? false) && (int) $controller['id'] > 0
+            && Str::lower(trim((string) ($controller['email'] ?? ''))) === $email);
+        if (count($matches) !== 1) {
+            throw new RuntimeException('Impossible d’identifier un compte Global+ actif unique pour Samuel. Aucun envoi effectué.');
+        }
+
+        return reset($matches);
+    }
+
+    private function interventionDates(LotAppointment $row): array
+    {
+        if ($row->isProcessedContact()) {
+            $start = $row->contact_processed_at;
+            $end = $start->copy()->addMinutes(max(1, (int) ($row->duration_minutes ?: $row->service?->average_duration_minutes ?: 1)));
+        } else {
+            $start = $row->appointment?->starts_at;
+            $end = $row->appointment?->ends_at;
+        }
+
+        return [$start?->format('Y-m-d\TH:i:s'), $end?->format('Y-m-d\TH:i:s')];
     }
 
     private function controllerId(array $payload): int
@@ -1031,6 +1066,9 @@ class GlobalPlusAppointmentService
             throw new RuntimeException('Ce dossier existe déjà dans Global+.');
         }
 
+        if ($lotAppointment->isProcessedContact()) {
+            return;
+        }
         if (! $lotAppointment->appointment_id || ! $lotAppointment->appointment) {
             throw new RuntimeException('Le dossier doit être placé physiquement dans TechCalendar avant création Global+.');
         }
@@ -1127,6 +1165,29 @@ class GlobalPlusAppointmentService
         return $controller ? (int) $controller['id'] : null;
     }
 
+    private function availableFormVersions(LotAppointment $row): array
+    {
+        $versions = $this->client->activeFormVersions();
+        if (! $row->engagement_date) {
+            return $versions;
+        }
+
+        $service = $row->service ?? $row->appointment?->service ?? $row->lot?->service;
+        if (! $service?->coversEngagement($row->engagement_date)) {
+            throw new RuntimeException('Vérifiez la prestation du dossier pour sa date d’engagement.');
+        }
+        if ($service->global_plus_mapping === null) {
+            return $versions;
+        }
+
+        $id = $this->mappings->mappedId($service->global_plus_mapping, $versions, 'version_formulaire_id');
+        if ($id === null) {
+            throw new RuntimeException('La fiche Global+ liée à cette variante est indisponible. Vérifiez la liaison de la prestation.');
+        }
+
+        return array_values(array_filter($versions, fn (array $version) => (int) $version['version_formulaire_id'] === $id));
+    }
+
     /**
      * @param  array<int, array<string, mixed>>  $versions
      */
@@ -1137,7 +1198,7 @@ class GlobalPlusAppointmentService
             return $this->mappings->mappedId($service->global_plus_mapping, $versions, 'version_formulaire_id');
         }
 
-        $candidates = collect([
+        $candidates = collect($lotAppointment->engagement_date ? [$service?->name] : [
             $lotAppointment->service_name,
             $lotAppointment->service?->name,
             $lotAppointment->service?->type,
@@ -1164,7 +1225,9 @@ class GlobalPlusAppointmentService
         if ($codes->count() > 1) {
             return null;
         }
+        $family = $lotAppointment->engagement_date && $service ? LotServiceVariants::family($service->name) : null;
         $ranked = collect($versions)
+            ->filter(fn ($version) => ! $family || $family === LotServiceVariants::family(($version['label'] ?? '').' '.($version['code'] ?? '')))
             ->filter(fn ($version) => $codes->isEmpty() || $codes->contains($code(($version['label'] ?? '').' '.($version['code'] ?? ''))))
             ->map(function (array $version) use ($candidates): array {
                 $score = $candidates

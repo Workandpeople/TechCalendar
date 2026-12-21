@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Manager;
 
 use App\Http\Controllers\Controller;
+use App\Services\Crm\GroupedFilterCounts;
 use App\Models\MailSender;
 use App\Models\MailTemplate;
 use App\Services\MailTemplateRenderer;
@@ -40,6 +41,7 @@ class ManagerMailTemplateController extends Controller
             });
         }
 
+        $filterCounts = GroupedFilterCounts::active($query, $filters);
         if (($filters['status'] ?? '') === 'active') {
             $query->where('is_active', true);
         }
@@ -60,6 +62,7 @@ class ManagerMailTemplateController extends Controller
             'templates' => $templates,
             'mailSenders' => $mailSenders,
             'activeMailSenders' => $mailSenders->where('is_active', true)->values(),
+            'filterCounts' => $filterCounts,
             'filters' => [
                 'q' => $filters['q'] ?? '',
                 'status' => $filters['status'] ?? '',

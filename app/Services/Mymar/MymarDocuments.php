@@ -8,10 +8,14 @@ use Cofrac2\Deploy\Mymar\MymarDocumentSource;
 use PDO;
 use RuntimeException;
 
-/** Same-host, SELECT-only adapter. No MYMAR bootstrap, source credentials or public file URL. */
+/** Cofrac authorizes the actor before either read-only transport is used. */
 class MymarDocuments
 {
-    public function __construct(private MymarDocumentSettings $settings, private MymarActionSettings $mapping) {}
+    public function __construct(
+        private MymarDocumentSettings $settings,
+        private MymarActionSettings $mapping,
+        private MymarDocumentRelay $relay = new MymarDocumentRelay,
+    ) {}
 
     public function catalogue(User $actor, int $rdv, ?int $technicianId = null): array
     {
@@ -24,20 +28,29 @@ class MymarDocuments
         $catalogue = $this->readCatalogue($rdv, $sourceId);
         $metadata = collect($catalogue['documents'])->firstWhere('id', $document);
         abort_if($metadata === null, 404);
-        // Opening rechecks the current source assignment, status and document classification.
-        $stream = $this->openSource($rdv, $sourceId, $document);
 
-        return ['stream' => $stream, 'name' => $metadata['name'], 'bytes' => fstat($stream)['size']];
+        // Opening rechecks the current source assignment, status and document classification.
+        return $this->openSource($rdv, $sourceId, $document) + ['name' => $metadata['name']];
     }
 
     protected function readCatalogue(int $rdv, int $sourceId): array
     {
+        if (($token = $this->settings->relayToken()) !== null) {
+            return $this->relay->catalogue($token, $rdv, $sourceId);
+        }
+
         return $this->source($sourceId)->catalogue($rdv, $sourceId);
     }
 
-    protected function openSource(int $rdv, int $sourceId, int $document)
+    protected function openSource(int $rdv, int $sourceId, int $document): array
     {
-        return $this->source($sourceId)->open($rdv, $sourceId, $document);
+        if (($token = $this->settings->relayToken()) !== null) {
+            return $this->relay->open($token, $rdv, $sourceId, $document);
+        }
+
+        $stream = $this->source($sourceId)->open($rdv, $sourceId, $document);
+
+        return ['stream' => $stream, 'bytes' => fstat($stream)['size']];
     }
 
     private function technician(User $actor, ?int $technicianId): int

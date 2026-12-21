@@ -331,7 +331,7 @@
                                         <label class="mt-3 block"><span class="gc-label">Type de document</span>
                                             <select id="lot-documents-kind" class="gc-input" data-searchable>
                                                 <option value="">Choisir un type</option>
-                                                @foreach (['Devis', 'Facture', 'AH', 'CDC', 'Calepinage', 'Audit', 'Autre'] as $name)
+                                                @foreach (['Devis', 'Facture', 'AH', 'CDC', 'Calepinage', 'Audit', 'NDD', 'Autre'] as $name)
                                                     <option>{{ $name }}</option>
                                                 @endforeach
                                             </select>
@@ -559,13 +559,13 @@
                     <label class="block lg:col-span-1 xl:col-span-2">
                         <span class="text-xs font-semibold uppercase tracking-[0.08em]" style="color:var(--gc-text-soft);">État du traitement</span>
                         <select
-                            name="appointment_status"
+                            id="appointment_status" data-filter-options name="appointment_status"
                             class="mt-2 w-full rounded-2xl border px-4 py-2.5 text-sm outline-none transition focus:ring-2 focus:ring-slate-900/10"
                             style="border-color:var(--gc-border);color:var(--gc-text);"
                         >
                             <option value="">Tous les statuts</option>
                             @foreach ($lotAppointmentStatuses as $status => $label)
-                                <option value="{{ $status }}" @selected($appointmentFilters['appointment_status'] === $status)>{{ $label }}</option>
+                                <option value="{{ $status }}" @selected($appointmentFilters['appointment_status'] === $status)>{{ $label }} ({{ $appointmentCounts['status'][$status] ?? 0 }})</option>
                             @endforeach
                         </select>
                     </label>
@@ -573,10 +573,10 @@
                     @if (config('crm.v2_enabled'))
                         <label class="block lg:col-span-1 xl:col-span-2">
                             <span class="text-xs font-semibold uppercase tracking-[0.08em]" style="color:var(--gc-text-soft);">Statut du dossier</span>
-                            <select class="gc-input mt-2" name="appointment_dossier_status">
+                            <select class="gc-input mt-2" id="appointment_dossier_status" data-filter-options name="appointment_dossier_status">
                                 <option value="">Tous les statuts CRM</option>
                                 @foreach ($lotDossierStatuses as $key => $state)
-                                    <option value="{{ $key }}" @selected($appointmentFilters['appointment_dossier_status'] === $key)>{{ $state['label'] }}</option>
+                                    <option value="{{ $key }}" @selected($appointmentFilters['appointment_dossier_status'] === $key)>{{ $state['label'] }} ({{ $appointmentCounts['dossier_status'][$key] ?? 0 }})</option>
                                 @endforeach
                             </select>
                         </label>
@@ -584,13 +584,13 @@
                     <label class="block lg:col-span-1 xl:col-span-2">
                         <span class="text-xs font-semibold uppercase tracking-[0.08em]" style="color:var(--gc-text-soft);">Traitement</span>
                         <select
-                            name="appointment_processing"
+                            id="appointment_processing" data-filter-options name="appointment_processing"
                             class="mt-2 w-full rounded-2xl border px-4 py-2.5 text-sm outline-none transition focus:ring-2 focus:ring-slate-900/10"
                             style="border-color:var(--gc-border);color:var(--gc-text);"
                         >
                             <option value="">Tous les traitements</option>
                             @foreach ($lotAppointmentProcessingFilters as $processing => $label)
-                                <option value="{{ $processing }}" @selected($appointmentFilters['appointment_processing'] === $processing)>{{ $label }}</option>
+                                <option value="{{ $processing }}" @selected($appointmentFilters['appointment_processing'] === $processing)>{{ $label }} ({{ $appointmentCounts['processing'][$processing] ?? 0 }})</option>
                             @endforeach
                         </select>
                     </label>
@@ -598,13 +598,13 @@
                     <label class="block lg:col-span-1 xl:col-span-2">
                         <span class="text-xs font-semibold uppercase tracking-[0.08em]" style="color:var(--gc-text-soft);">Résultat</span>
                         <select
-                            name="appointment_satisfaction"
+                            id="appointment_satisfaction" data-filter-options name="appointment_satisfaction"
                             class="mt-2 w-full rounded-2xl border px-4 py-2.5 text-sm outline-none transition focus:ring-2 focus:ring-slate-900/10"
                             style="border-color:var(--gc-border);color:var(--gc-text);"
                         >
                             <option value="">Tous les résultats</option>
                             @foreach ($lotAppointmentSatisfactionFilters as $satisfaction => $label)
-                                <option value="{{ $satisfaction }}" @selected($appointmentFilters['appointment_satisfaction'] === $satisfaction)>{{ $label }}</option>
+                                <option value="{{ $satisfaction }}" @selected($appointmentFilters['appointment_satisfaction'] === $satisfaction)>{{ $label }} ({{ $appointmentCounts['satisfaction'][$satisfaction] ?? 0 }})</option>
                             @endforeach
                         </select>
                     </label>
@@ -612,13 +612,13 @@
                     <label class="block lg:col-span-1 xl:col-span-1">
                         <span class="text-xs font-semibold uppercase tracking-[0.08em]" style="color:var(--gc-text-soft);">Global +</span>
                         <select
-                            name="appointment_global_plus"
+                            id="appointment_global_plus" data-filter-options name="appointment_global_plus"
                             class="mt-2 w-full rounded-2xl border px-4 py-2.5 text-sm outline-none transition focus:ring-2 focus:ring-slate-900/10"
                             style="border-color:var(--gc-border);color:var(--gc-text);"
                         >
                             <option value="">Tous</option>
                             @foreach ($lotAppointmentGlobalPlusFilters as $globalPlus => $label)
-                                <option value="{{ $globalPlus }}" @selected($appointmentFilters['appointment_global_plus'] === $globalPlus)>{{ $label }}</option>
+                                <option value="{{ $globalPlus }}" @selected($appointmentFilters['appointment_global_plus'] === $globalPlus)>{{ $label }} ({{ $appointmentCounts['global_plus'][$globalPlus] ?? 0 }})</option>
                             @endforeach
                         </select>
                     </label>
@@ -751,6 +751,9 @@
                                     <td data-lot-file-column="{{ chr(65 + $columnIndex) }}" data-lot-file-field="{{ $field }}" class="min-w-[180px] max-w-[260px] break-words px-4 py-3" style="color:var(--gc-text);">{{ filled($appointment[$field] ?? null) ? $appointment[$field] : '-' }}</td>
                                 @endforeach
                                 <td class="min-w-[200px] px-4 py-3">
+                                    @if ($appointment['engagement_date'])
+                                        <p class="mb-1 text-xs">Devis : {{ date('d/m/Y', strtotime($appointment['engagement_date'])) }} · {{ $appointment['variant_name'] }}</p>
+                                    @endif
                                     <span class="inline-flex whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold" style="background:var(--gc-accent-soft);color:var(--gc-text);">
                                         {{ $appointment['status_label'] }}
                                     </span>
@@ -768,7 +771,9 @@
                                 <td class="min-w-[180px] px-4 py-3" style="color:var(--gc-text);">
                                     {{ $resultLabel }}
                                     @if ($appointment['inspected_on'])<p class="mt-1 text-xs">Visite : {{ $appointment['inspected_on'] }}</p>@endif
-                                    @if ($appointment['post_visit_outcome'])<p class="mt-1 text-xs">{{ $appointment['post_visit_outcome'] }}</p>@endif
+                                    @if ($appointment['post_visit_outcome'])
+                                        <p class="mt-1 text-xs"><x-report-outcome :outcome="$appointment['post_visit_outcome']" /> ({{ $appointment['post_visit_validation'] }})</p>
+                                    @endif
                                     @if ($appointment['report_url'])<a class="gc-link mt-1 inline-block" href="{{ $appointment['report_url'] }}" target="_blank" rel="noopener">Ouvrir le rapport</a>@endif
                                     @if ($appointment['can_update_visits'])
                                         <p class="mt-1 text-xs" style="color:var(--gc-text-soft);" data-lot-appointment-portes="{{ $appointment['id'] }}">
@@ -892,6 +897,7 @@
                         </div>
                     </section>
 
+                    <div id="lot-physical-global-host" class="contents"></div>
                     <section id="lot-physical-global-plus-card" class="gc-appointment-section">
                         <div class="flex items-start justify-between gap-3">
                             <div>
@@ -1060,6 +1066,7 @@
                         <h3 class="gc-workspace-section-title gc-appointment-section-title"><x-nav-icon name="users" />Informations du contact</h3>
                         <dl id="lot-contact-detail-infos" class="gc-appointment-info-grid mt-4"></dl>
                     </section>
+                    <div id="lot-contact-global-host" class="contents"></div>
                     @if(config('crm.v2_enabled'))<section id="lot-contact-follow-up" class="gc-appointment-section"></section>@endif
 
                     <section class="gc-appointment-section">
@@ -1115,6 +1122,7 @@
         const lotDetailMapMarkers = {};
         let currentPhysicalLotAppointment = null;
         let currentContactLotAppointment = null;
+        let globalPlusRow = null;
         const lotAppointmentFiltersForm = document.getElementById('manager-lot-appointment-filters-form');
         const lotAppointmentSearchInput = document.getElementById('appointment_q');
         const lotAppointmentPerPageSelect = document.getElementById('lot_appointment_per_page');
@@ -1754,6 +1762,7 @@
                 lotDocumentsAppointments[lotDocumentsIndex] = appointment;
             }
 
+            if (globalPlusRow?.id === appointment.id) globalPlusRow = appointment;
             if (currentPhysicalLotAppointment?.id === appointment.id) {
                 currentPhysicalLotAppointment = appointment;
             }
@@ -1844,7 +1853,7 @@
                                 <select class="gc-input mt-1 text-sm" data-staged-document-audience="${index}">
                                     <option value="internal">Privé · Interne uniquement</option>
                                     <option value="shared">Public · Client et délégataire</option>
-                                    <option value="client">Client uniquement</option>
+                                    <option value="client" ${fixedName ? 'selected' : ''}>Client uniquement</option>
                                 </select>
                             </label>
                             @else
@@ -2386,13 +2395,13 @@
             const generation = ++globalPlusPollGeneration;
             if (!appointment?.global_plus_processing || !appointment.global_plus_status_url) return;
             globalPlusPollTimer = window.setTimeout(async () => {
-                if (physicalModal?.classList.contains('hidden') || currentPhysicalLotAppointment?.id !== appointment.id) return;
+                if ((appointment.is_contact_processed ? contactModal : physicalModal)?.classList.contains('hidden') || globalPlusRow?.id !== appointment.id) return;
                 try {
                     const response = await fetch(appointment.global_plus_status_url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
                     if (!response.ok) throw new Error('Suivi Global+ indisponible');
                     const payload = await response.json();
-                    if (generation !== globalPlusPollGeneration || currentPhysicalLotAppointment?.id !== appointment.id) return;
-                    currentPhysicalLotAppointment = payload.appointment;
+                    if (generation !== globalPlusPollGeneration || globalPlusRow?.id !== appointment.id) return;
+                    globalPlusRow = payload.appointment;
                     updateLotAppointmentState(payload.appointment);
                     configureGlobalPlusStatus(payload.appointment);
                 } catch (error) {
@@ -2451,7 +2460,7 @@
         }
 
         document.getElementById('lot-physical-global-plus-manual')?.addEventListener('click', async (event) => {
-            const appointment = currentPhysicalLotAppointment;
+            const appointment = globalPlusRow;
             if (!appointment?.can_mark_global_plus_manual || !window.confirm('Confirmer que le dossier a déjà été ajouté à la main dans Global+ ?')) return;
             const button = event.currentTarget;
             button.disabled = true;
@@ -2463,12 +2472,12 @@
                 const payload = await response.json();
                 if (!response.ok || !payload.appointment) throw new Error(payload.message || 'Impossible de confirmer.');
                 updateLotAppointmentState(payload.appointment);
-                if (currentPhysicalLotAppointment?.id === appointment.id) {
-                    currentPhysicalLotAppointment = payload.appointment;
+                if (globalPlusRow?.id === appointment.id) {
+                    globalPlusRow = payload.appointment;
                     configureGlobalPlusStatus(payload.appointment);
                 }
             } catch (error) {
-                if (currentPhysicalLotAppointment?.id === appointment.id && physicalGlobalPlusError) {
+                if (globalPlusRow?.id === appointment.id && physicalGlobalPlusError) {
                     physicalGlobalPlusError.classList.remove('hidden');
                     physicalGlobalPlusError.textContent = error.message || 'Impossible de confirmer.';
                 }
@@ -2496,9 +2505,9 @@
 
         function updatePhysicalGlobalPlusSubmit() {
             return window.TechCalendarGlobalPlus?.updateSubmit(physicalGlobalPlusForm, physicalGlobalPlusSubmit, {
-                available: Boolean(currentPhysicalLotAppointment?.can_create_global_plus && !globalPlusSending && !physicalGlobalPlusForm?.classList.contains('hidden')),
+                available: Boolean(globalPlusRow?.can_create_global_plus && !globalPlusSending && !physicalGlobalPlusForm?.classList.contains('hidden')),
                 references: currentGlobalPlusReferences,
-                retry: Boolean(currentPhysicalLotAppointment?.global_plus_demand_id),
+                retry: Boolean(globalPlusRow?.global_plus_demand_id),
                 client: physicalGlobalPlusClient, version: physicalGlobalPlusVersion, controller: physicalGlobalPlusController,
                 clientConfirmed: physicalGlobalPlusClientConfirmed, installer: physicalGlobalPlusInstaller, installerName: physicalGlobalPlusInstallerName,
             });
@@ -2567,6 +2576,7 @@
             }
 
             if (physicalGlobalPlusController) {
+                physicalGlobalPlusController.disabled = Boolean(appointment.is_contact_processed);
                 physicalGlobalPlusController.innerHTML = [
                     option('Choisir un technicien Global+', ''),
                     ...controllers.map((controller) => option(
@@ -2638,7 +2648,7 @@
             const installer = selectedGlobalPlusInstaller();
 
             if (!installer) {
-                physicalGlobalPlusInstallerName.value = currentPhysicalLotAppointment?.installer_name || physicalGlobalPlusInstallerName.value || '';
+                physicalGlobalPlusInstallerName.value = globalPlusRow?.installer_name || physicalGlobalPlusInstallerName.value || '';
                 return;
             }
 
@@ -2676,7 +2686,7 @@
         }
 
         async function openGlobalPlusCreateForm() {
-            const appointment = currentPhysicalLotAppointment;
+            const appointment = globalPlusRow;
 
             if (!appointment?.can_create_global_plus) {
                 return;
@@ -2694,11 +2704,11 @@
 
             try {
                 const references = await loadGlobalPlusReferences(appointment);
-                if (currentPhysicalLotAppointment !== appointment || physicalGlobalPlusForm.classList.contains('hidden')) return;
+                if (globalPlusRow !== appointment || physicalGlobalPlusForm.classList.contains('hidden')) return;
                 populateGlobalPlusReferences(appointment, references);
                 clearGlobalPlusFormStatus();
             } catch (error) {
-                if (currentPhysicalLotAppointment !== appointment) return;
+                if (globalPlusRow !== appointment) return;
                 setGlobalPlusFormStatus(error.message || 'Impossible de charger Global+.', '#be123c');
             } finally {
                 updatePhysicalGlobalPlusSubmit();
@@ -2706,7 +2716,7 @@
         }
 
         async function submitGlobalPlusCreate() {
-            const appointment = currentPhysicalLotAppointment;
+            const appointment = globalPlusRow;
 
             if (!appointment?.global_plus_store_url || !updatePhysicalGlobalPlusSubmit()) {
                 return;
@@ -2750,26 +2760,27 @@
                 const updatedAppointment = payload.appointment || appointment;
                 globalPlusReferencesCache.delete(String(appointment.id));
                 updateLotAppointmentState(updatedAppointment);
-                if (currentPhysicalLotAppointment?.id !== appointment.id) return;
-                currentPhysicalLotAppointment = updatedAppointment;
+                if (globalPlusRow?.id !== appointment.id) return;
+                globalPlusRow = updatedAppointment;
                 configureGlobalPlusStatus(updatedAppointment);
-                renderLotDocumentsList(updatedAppointment, physicalDocumentsList, physicalDocumentsCount);
+                if (updatedAppointment.is_contact_processed) renderLotDocumentsList(updatedAppointment, contactDocumentsList, contactDocumentsCount);
+                else renderLotDocumentsList(updatedAppointment, physicalDocumentsList, physicalDocumentsCount);
                 physicalGlobalPlusForm?.classList.toggle('hidden', !payload.warning);
                 setGlobalPlusFormStatus(payload.message || 'Dossier créé dans Global+.', payload.warning ? '#be123c' : '#15803d');
             } catch (error) {
-                if (currentPhysicalLotAppointment?.id !== appointment.id) return;
+                if (globalPlusRow?.id !== appointment.id) return;
                 setGlobalPlusFormStatus(error.message || 'Création Global+ impossible.', '#be123c');
             } finally {
                 globalPlusSending = false;
                 updatePhysicalGlobalPlusSubmit();
-                if (currentPhysicalLotAppointment?.id === appointment.id) {
-                    physicalGlobalPlusSubmit.textContent = currentPhysicalLotAppointment.global_plus_demand_id ? 'Confirmer l’affectation' : 'Créer le dossier Global+';
+                if (globalPlusRow?.id === appointment.id) {
+                    physicalGlobalPlusSubmit.textContent = globalPlusRow.global_plus_demand_id ? 'Confirmer l’affectation' : 'Créer le dossier Global+';
                 }
             }
         }
 
         async function syncGlobalPlusDocuments() {
-            const appointment = currentPhysicalLotAppointment;
+            const appointment = globalPlusRow;
 
             if (!appointment?.global_plus_documents_sync_url || !physicalGlobalPlusSyncDocuments) {
                 return;
@@ -2795,9 +2806,11 @@
 
                 const updatedAppointment = payload.appointment || appointment;
                 updateLotAppointmentState(updatedAppointment);
-                currentPhysicalLotAppointment = updatedAppointment;
+                if (globalPlusRow?.id !== appointment.id) return;
+                globalPlusRow = updatedAppointment;
                 configureGlobalPlusStatus(updatedAppointment);
-                renderLotDocumentsList(updatedAppointment, physicalDocumentsList, physicalDocumentsCount);
+                if (updatedAppointment.is_contact_processed) renderLotDocumentsList(updatedAppointment, contactDocumentsList, contactDocumentsCount);
+                else renderLotDocumentsList(updatedAppointment, physicalDocumentsList, physicalDocumentsCount);
                 setGlobalPlusFormStatus(payload.message || 'Documents synchronisés avec Global+.', '#15803d');
             } catch (error) {
                 setGlobalPlusFormStatus(error.message || 'Synchronisation Global+ impossible.', '#be123c');
@@ -2826,7 +2839,7 @@
             physicalInfos.innerHTML = infoGrid([
                 ['Statut', appointment.status_label],
                 ...(appointment.post_visit_status ? [['Traitement du dossier', appointment.post_visit_status]] : []),
-                ...(appointment.post_visit_outcome ? [['Conclusion du contrôle', appointment.post_visit_outcome]] : []),
+                ...(appointment.post_visit_outcome ? [['Conclusion du contrôle', appointment.post_visit_outcome + ' (' + appointment.post_visit_validation + ')']] : []),
                 ['Technicien', appointment.placed_technician_name],
                 ['Date du RDV', formatDateTime(appointment.placed_at)],
                 ['Prestation', appointment.placed_service_label],
@@ -2852,6 +2865,15 @@
                 ['Adresse', fullAddress(appointment)],
                 ['Référence', appointment.external_reference],
             ]);
+        }
+
+        function showGlobalPlusFor(appointment, host) {
+            globalPlusRow = appointment;
+            document.getElementById(host).append(document.getElementById('lot-physical-global-plus-card'));
+            physicalGlobalPlusForm?.classList.add('hidden');
+            currentGlobalPlusReferences = null;
+            configureGlobalPlusStatus(appointment);
+            clearGlobalPlusFormStatus();
         }
 
         function openPhysicalDetail(appointment) {
@@ -2887,10 +2909,7 @@
 
             configureStatsExclusionControls(appointment, physicalStatsExclusionStatus, physicalStatsExclusionToggle);
             configureResetProcessingControls(appointment, physicalResetProcessingStatus, physicalResetProcessingButton);
-            physicalGlobalPlusForm?.classList.add('hidden');
-            currentGlobalPlusReferences = null;
-            configureGlobalPlusStatus(appointment);
-            clearGlobalPlusFormStatus();
+            showGlobalPlusFor(appointment, 'lot-physical-global-host');
             openModal(physicalModal);
             window.setTimeout(() => {
                 renderLotDetailMap('lot-physical-detail-map', 'lot-physical-detail-map-status', appointment);
@@ -2916,6 +2935,7 @@
 
             configureStatsExclusionControls(appointment, contactStatsExclusionStatus, contactStatsExclusionToggle);
             configureResetProcessingControls(appointment, contactResetProcessingStatus, contactResetProcessingButton);
+            showGlobalPlusFor(appointment, 'lot-contact-global-host');
             openModal(contactModal);
             window.setTimeout(() => {
                 renderLotDetailMap('lot-contact-detail-map', 'lot-contact-detail-map-status', appointment);

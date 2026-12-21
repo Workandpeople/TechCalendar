@@ -25,9 +25,23 @@
         </section>
         <section class="gc-card space-y-3">
             <h2 class="font-semibold">Documents conservés</h2>
-            <ul class="divide-y divide-slate-100">@forelse ($documents as $document)<li class="flex items-center justify-between gap-3 py-2"><span>{{ $document->name }}</span><a href="{{ route('v2.documents.download', $document) }}" class="gc-link">Télécharger</a></li>@empty<li>Aucun document natif.</li>@endforelse</ul>
+            <ul class="divide-y divide-slate-100">
+                @forelse ($documents as $document)
+                    <li class="flex items-center justify-between gap-3 py-2">
+                        <span>{{ $document->name }} <x-report-outcome :outcome="$document->reportOutcome($dossier->operations)" /></span>
+                        <a href="{{ route('v2.documents.download', $document) }}" class="gc-link">Télécharger</a>
+                    </li>
+                @empty<li>Aucun document natif.</li>@endforelse
+            </ul>
             {{ $documents->links() }}
-            <ul class="divide-y divide-slate-100">@foreach ($legacyDocuments as $document)<li class="flex items-center justify-between gap-3 py-2"><span>{{ $document['name'] }} <small class="text-slate-500">Archive Cofrac</small></span>@if ($document['url'])<a href="{{ $document['url'] }}" class="gc-link">Télécharger</a>@else<span class="text-xs text-slate-500">Fichier indisponible</span>@endif</li>@endforeach</ul>
+            <ul class="divide-y divide-slate-100">
+                @foreach ($legacyDocuments as $document)
+                    <li class="flex items-center justify-between gap-3 py-2">
+                        <span>{{ $document['name'] }} <x-report-outcome :outcome="$document['outcome']" /> <small class="text-slate-500">Archive Cofrac</small></span>
+                        @if ($document['url'])<a href="{{ $document['url'] }}" class="gc-link">Télécharger</a>@else<span class="text-xs text-slate-500">Fichier indisponible</span>@endif
+                    </li>
+                @endforeach
+            </ul>
             {{ $legacyDocuments->links() }}
         </section>
         <section class="gc-card space-y-3">

@@ -38,7 +38,7 @@ final class DossierGlobalPlus
         $status = $row ? $row->global_plus_status : ($state['status'] ?? null);
         $demand = $row ? $row->global_plus_demand_id : ($state['demand_id'] ?? null);
         $reference = filled($demand) ? GlobalPlusDossierReference::recorded($operation, $demand) : null;
-        $ready = $row ? $row->appointment !== null && $row->processing_mode === LotAppointment::PROCESSING_MODE_PHYSICAL
+        $ready = $row ? ($row->isProcessedContact() || ($row->appointment !== null && $row->processing_mode === LotAppointment::PROCESSING_MODE_PHYSICAL))
             : $operation->source !== 'lot' && $this->appointment($operation) !== null;
 
         return ['status' => $status, 'reference' => $reference, 'demand_id' => $demand,

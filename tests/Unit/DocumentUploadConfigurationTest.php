@@ -45,7 +45,8 @@ it('keeps PHP and Apache limits above the app limit without allocating one GiB o
             'php_admin_value[max_input_time] = 3600', 'request_terminate_timeout = 3900s', 'php_admin_value[memory_limit] = 256M');
     }
     $apache = file_get_contents(__DIR__.'/../../tools/deploy/apache-production-app.conf.example');
-    expect($apache)->toContain('ServerName cofrac2.geniuscontrole.com', 'LimitRequestBody 1153433600', 'ProxyTimeout 3900');
+    expect($apache)->toContain('ServerName cofrac2.geniuscontrole.com', 'LimitRequestBody 1153433600',
+        'ProxyTimeout 3900', 'H2WindowSize 1048576');
     expect(1153433600)->toBeGreaterThan(DocumentUpload::MAX_BYTES);
 });
 

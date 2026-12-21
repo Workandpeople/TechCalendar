@@ -14,6 +14,7 @@ export function validDossierFacetOptions(facets) {
 
 export function replaceDossierFacetOptions(form, facets, root) {
     if (!facets) return;
+    if (facets.planningCounts) applyDossierCounts(form, 'planning_user_ids[]', facets.planningCounts);
     for (const [name, key] of [['service_ids[]', 'services'], ['company_ids[]', 'delegataires']]) {
         const select = form.elements.namedItem(name);
         if (!select || !Array.isArray(facets[key])) continue;
@@ -22,7 +23,7 @@ export function replaceDossierFacetOptions(form, facets, root) {
         for (const item of facets[key]) {
             const option = root.createElement('option');
             option.value = String(item.id);
-            option.textContent = item.name;
+            option.textContent = Number.isInteger(item.dossier_count) ? `${item.name} (${item.dossier_count})` : item.name;
             if (key === 'delegataires') {
                 const kind = item.kind === 'client' ? 'Clients' : 'Délégataires';
                 if (!groups.has(kind)) {
@@ -34,6 +35,47 @@ export function replaceDossierFacetOptions(form, facets, root) {
         }
         select.replaceChildren(...options);
     }
+}
+
+export function applyDossierCounts(form, name, totals) {
+    const select = form.elements.namedItem(name);
+    for (const option of select?.options || []) {
+        if (!option.value) continue;
+        option.dataset.baseLabel ??= option.textContent;
+        const total = totals?.[option.value];
+        const suffix = totals ? ' (' + (Number.isSafeInteger(total) ? total : 0) + ')' : '';
+        option.textContent = option.dataset.baseLabel + suffix;
+    }
+}
+
+function advancedCounts(form, browser) {
+    const details = form.querySelector('[data-dossier-advanced]');
+    const update = totals => {
+        for (const name of ['department', 'section', 'planning', 'billing']) {
+            applyDossierCounts(form, name, totals ? (totals[name] ?? {}) : null);
+        }
+    };
+    let active;
+    const refresh = async url => {
+        if (!details?.open || active?.url === url) return;
+        active?.controller.abort();
+        const request = { url, controller: new browser.AbortController() };
+        active = request;
+        update(null);
+        try {
+            const response = await browser.fetch(url, {
+                headers: { Accept: 'application/json', 'X-Dossier-Facets': 'advanced' },
+                signal: request.controller.signal, mode: 'same-origin', redirect: 'error',
+            });
+            if (!response.ok) throw new Error('Facets unavailable');
+            const totals = await response.json();
+            if (active === request) update(totals);
+        } catch {
+            // Keep the filters usable without stale figures if the counts fail.
+            if (active === request) active = null;
+        }
+    };
+    return url => refresh(dossierCategoryScope(url));
 }
 
 function dossierArrayIds(entries, key, fallback) {
@@ -243,6 +285,9 @@ export function initDossierList(root = document, browser = window) {
     let composing = false;
     let focusWasInResults = false;
     let renderedUrl = new URL(browser.location.href);
+    const refreshAdvanced = advancedCounts(form, browser);
+    form.querySelector('[data-dossier-advanced]')?.addEventListener('toggle', () => refreshAdvanced(renderedUrl));
+    refreshAdvanced(renderedUrl);
     const preferencesKey = listing.dataset?.preferencesKey;
     const storePreferences = url => {
         if (!preferencesKey) return;
@@ -299,6 +344,7 @@ export function initDossierList(root = document, browser = window) {
             });
             root.dispatchEvent(new browser.CustomEvent('techcalendar:dossiers-updated'));
             renderedUrl = url;
+            refreshAdvanced(url);
             storePreferences(url);
             if (exportLink) exportLink.href = dossierListUrl(exportLink.dataset.exportUrl, url.searchParams).href;
             if (options.history !== false && url.href !== browser.location.href) {

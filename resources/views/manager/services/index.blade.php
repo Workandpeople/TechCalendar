@@ -21,10 +21,10 @@
 
                 <div>
                     <label class="gc-label" for="type">Type</label>
-                    <select id="type" name="type" class="gc-input">
+                    <select id="type" name="type" data-filter-options class="gc-input">
                         <option value="">Tous</option>
                         @foreach ($types as $type)
-                            <option value="{{ $type }}" @selected($filters['type'] === $type)>{{ \App\Support\CofracText::normalize($type) }}</option>
+                            <option value="{{ $type }}" @selected($filters['type'] === $type)>{{ \App\Support\CofracText::normalize($type) }} ({{ $typeCounts[$type] ?? 0 }})</option>
                         @endforeach
                     </select>
                 </div>
@@ -55,7 +55,11 @@
                             <tr class="border-b last:border-b-0" style="border-color:var(--gc-border);">
                                 <td class="px-4 py-3">{{ $service->display_type }}</td>
                                 <td class="px-4 py-3">{{ $service->name }}</td>
-                                <td class="px-4 py-3">{{ $service->average_duration_minutes }} min</td>
+                                <td class="px-4 py-3">{{ $service->average_duration_minutes }} min
+                                    @if ($service->valid_from || $service->valid_until)
+                                        <small class="block">Engagement : {{ $service->valid_from ? date('d/m/Y', strtotime($service->valid_from)) : 'sans début' }} au {{ $service->valid_until ? date('d/m/Y', strtotime($service->valid_until)) : 'sans fin' }}</small>
+                                    @endif
+                                </td>
 @unless(config('crm.v2_enabled'))
                                 <td class="px-4 py-3">
                                     @if ($service->externalAliases->isNotEmpty())
@@ -82,6 +86,8 @@
                                             data-service-type="{{ $service->type }}"
                                             data-service-name="{{ $service->name }}"
                                             data-service-duration="{{ $service->average_duration_minutes }}"
+                                            data-valid-from="{{ $service->valid_from }}"
+                                            data-valid-until="{{ $service->valid_until }}"
                                             @if (config('crm.v2_enabled'))
                                                 data-global-plus-mapping-url="{{ route('manager.services.global-plus', $service, false) }}"
                                                 data-booking-confirmation-template="{{ $service->booking_confirmation_template_id }}"
@@ -223,6 +229,10 @@
                 document.getElementById('edit_type').value = button.dataset.serviceType || '';
                 document.getElementById('edit_name').value = button.dataset.serviceName || '';
                 document.getElementById('edit_average_duration_minutes').value = button.dataset.serviceDuration || '';
+                for (const [field, value] of [['valid_from', button.dataset.validFrom], ['valid_until', button.dataset.validUntil]]) {
+                    const input = document.getElementById('edit_' + field);
+                    if (input) input.value = value || '';
+                }
                 const confirmationTemplate = document.getElementById('edit_booking_confirmation_template_id');
                 if (confirmationTemplate) {
                     confirmationTemplate.value = button.dataset.bookingConfirmationTemplate || '';

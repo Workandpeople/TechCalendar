@@ -84,7 +84,7 @@ it('combines search filters with category counts and preserves them in navigatio
     $this->getJson(route('v2.dossiers.index', ['status' => 'not-a-status']))->assertUnprocessable()->assertJsonValidationErrors('status');
 });
 
-it('preloads only three latest comments per dossier without history events and escapes their content', function () {
+it('loads only the three latest comments on demand without history events and escapes their content', function () {
     $first = ($this->dossierWithStatus)('PRISE DE RDV', 'FIRST');
     $second = ($this->dossierWithStatus)('RDV ATTENTE VISITE', 'SECOND');
     foreach ([$first, $second] as $dossier) {
@@ -101,18 +101,23 @@ it('preloads only three latest comments per dossier without history events and e
     $first->activities()->create(['kind' => 'comment', 'body' => '&lt;img src=x onerror=alert(1)&gt;']);
 
     $this->actingAs($this->manager)->get(route('v2.dossiers.index'))
-        ->assertOk()->assertDontSee('FIRST comment 1')->assertDontSee('SECOND comment 1')
-        ->assertSee('FIRST comment 4')->assertSee('SECOND comment 2')->assertSee('Privé')
-        ->assertSee('&lt;img src=x onerror=alert(1)&gt;', false)->assertDontSee('<img src=x onerror=alert(1)>', false)
+        ->assertOk()->assertDontSee('FIRST comment')->assertDontSee('SECOND comment')->assertDontSee('onerror=alert')
         ->assertViewHas('dossiers', function ($rows) use ($first, $second) {
             $items = $rows->keyBy('id');
 
-            return $items[$first->id]->comments->count() === 3 && $items[$first->id]->comments_count === 6
-                && $items[$second->id]->comments->count() === 3 && $items[$second->id]->comments_count === 5
-                && $items->every(fn ($dossier) => $dossier->comments->every(fn ($comment) => $comment->body !== 'HISTORY-EXCLUDED'));
+            return $items[$first->id]->comments_count === 6 && $items[$second->id]->comments_count === 5
+                && $items->every(fn ($dossier) => ! $dossier->relationLoaded('comments'));
         });
+    foreach ([$first, $second] as $dossier) {
+        $preview = $this->getJson(route('v2.dossiers.comments.preview', $dossier))->assertOk()->json('preview');
+        expect(substr_count($preview, 'class="gc-dossier-comment"'))->toBe(3)
+            ->and($preview)->toContain($dossier->reference.' comment 4', 'Privé')
+            ->not->toContain($dossier->reference.' comment 1', 'HISTORY-EXCLUDED', '<img src=x onerror=alert(1)>');
+        expect($preview)->toContain($dossier === $first ? '&lt;img src=x onerror=alert(1)&gt;' : 'SECOND comment 2');
+    }
     $technician = User::factory()->create(['role' => 2, 'admin' => false]);
     $this->actingAs($technician)->get(route('v2.dossiers.index'))->assertForbidden();
+    $this->getJson(route('v2.dossiers.comments.preview', $first))->assertForbidden();
 });
 
 it('attaches the comment tooltip only to the client name link', function () {

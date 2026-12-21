@@ -10,7 +10,7 @@
             @if ($filePreview)
                 <a class="gc-portal-file-action" href="{{ $fileUrl }}?preview=1" data-document-open data-document-title="{{ $fileName }}"
                     @if ($previewOnly ?? false) data-document-preview-only="1" @else data-document-download="{{ $fileUrl }}" @endif
-                    target="_blank" rel="noopener noreferrer" title="Aperçu de {{ $fileName }}" aria-label="Voir {{ $fileName }}"><x-nav-icon name="eye" /><span>Aperçu</span></a>
+                    @if ($pdfHint ?? false) data-document-pdf="1" @endif target="_blank" rel="noopener noreferrer" title="Aperçu de {{ $fileName }}" aria-label="Voir {{ $fileName }}"><x-nav-icon name="eye" /><span>Aperçu</span></a>
             @elseif ($previewOnly ?? false)
                 <span class="gc-portal-unavailable">Aperçu indisponible</span>
             @endif

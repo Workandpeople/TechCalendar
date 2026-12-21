@@ -56,7 +56,12 @@
                             <td class="p-4 font-medium">{{ $row->company_name ?: $row->customer_name }}<p class="text-xs text-slate-500">{{ $row->site_name }}</p></td>
                             @if ($showProfessional)<td class="p-4" data-client-professional>{{ trim((string) $row->installer_name) ?: 'Non renseigné' }}</td>@endif
                             <td class="p-4">{{ $row->address }}<p>{{ $row->postal_code }} {{ $row->city }}</p></td>
-                            <td class="p-4">{{ $detail['status'] ?? $row->statusLabel() }}</td>
+                            <td class="p-4">
+                                {{ $detail['status'] ?? $row->statusLabel() }}
+                                @if (! $showProfessional && isset($report['outcome']))
+                                    <p class="mt-1"><x-report-outcome :outcome="$report['outcome']" /></p>
+                                @endif
+                            </td>
                             @foreach ($categories as $key => $label)
                                 @php($result = $row->{$key.'_satisfaction'})
                                 <td class="p-4">{{ $result === null ? 'Non évalué' : ($result ? 'Satisfaisant' : 'Non satisfaisant') }}</td>
@@ -67,7 +72,10 @@
                                 <td class="p-4">
                                     @if ($report)
                                         <a class="gc-link" href="{{ $report['url'] }}" target="_blank" rel="noopener">Ouvrir le rapport</a>
-                                        <p class="mt-1 text-xs">{{ $report['outcome'] ?? 'Avis non renseigné' }}</p>
+                                        <p class="mt-1 text-xs">
+                                            @if ($report['outcome'])<x-report-outcome :outcome="$report['outcome']" />
+                                            @else Avis non renseigné @endif
+                                        </p>
                                     @else
                                         <span class="text-slate-500">—</span>
                                     @endif

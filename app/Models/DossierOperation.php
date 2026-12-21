@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Crm\DossierStatusCatalog;
+use App\Support\ReportOutcome;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -33,6 +34,18 @@ class DossierOperation extends Model
     public function reportDocument(): BelongsTo
     {
         return $this->belongsTo(DossierDocument::class, 'report_document_id');
+    }
+
+    /** Internal views only. Portal views must resolve the shared document first. */
+    public function internalReportOutcome(): ?string
+    {
+        $document = $this->relationLoaded('reportDocument') ? $this->reportDocument : null;
+        if ($document && (int) $document->dossier_id === (int) $this->dossier_id
+            && ($document->dossier_operation_id === null || (int) $document->dossier_operation_id === (int) $this->id)) {
+            return $document->reportOutcome([$this]);
+        }
+
+        return ReportOutcome::normalize($this->control_outcome);
     }
 
     public function controlValidator(): BelongsTo

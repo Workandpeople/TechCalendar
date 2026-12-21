@@ -44,7 +44,7 @@ it('rechecks the catalogue on each download and streams a PDF through an authent
     $stream = fopen('php://temp', 'w+b');
     fwrite($stream, $pdf);
     rewind($stream);
-    $this->documents->shouldReceive('openSource')->once()->with(555, 41, 5)->andReturn($stream);
+    $this->documents->shouldReceive('openSource')->once()->with(555, 41, 5)->andReturn(['stream' => $stream, 'bytes' => strlen($pdf)]);
     $response = $this->actingAs($this->tech)->get(route('mymar.documents.download', [555, 5]))
         ->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertHeader('X-Content-Type-Options', 'nosniff')
         ->assertHeader('Cache-Control', 'no-store, private');

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Events\LotImportPreviewProgressed;
 use App\Models\LotImportPreview;
+use App\Models\Service;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -49,6 +50,14 @@ class LotImportPreviewProcessor
             'total_rows' => $rows->count(),
         ]);
 
+        $variants = new LotServiceVariants($preview->service_id ? Service::query()->findOrFail($preview->service_id) : null);
+        foreach ($normalized['appointments'] as &$row) {
+            $variant = $variants->forRow($row);
+            $row['service_name'] = $variant?->name;
+            $row['service_type'] = $variant?->type;
+            $row['duration_minutes'] = $variant?->average_duration_minutes;
+        }
+        unset($row);
         $this->mark($preview, LotImportPreview::STATUS_PROCESSING, 30, 'Nettoyage des adresses uniquement.');
         $appointments = collect($this->addressNormalizer->normalize($normalized['appointments'], function (int $done, int $total) use ($preview): void {
             $this->mark($preview, LotImportPreview::STATUS_PROCESSING, 30 + (int) floor($done / max(1, $total) * 20), sprintf('Nettoyage des adresses : tranche %d/%d.', $done, $total));
@@ -86,9 +95,6 @@ class LotImportPreviewProcessor
                     'postal_code' => $this->nullableString($appointmentPayload['postal_code'] ?? null),
                     'city' => $this->nullableString($appointmentPayload['city'] ?? null),
                     'department_code' => $this->nullableString($appointmentPayload['department_code'] ?? null) ?: $this->departmentFromPostalCode($appointmentPayload['postal_code'] ?? null),
-                    'service_type' => null,
-                    'service_name' => null,
-                    'duration_minutes' => null,
                     'comment' => $this->nullableString($appointmentPayload['comment'] ?? null),
                     'ai_confidence' => $this->confidence($appointmentPayload['confidence'] ?? null),
                     'warnings' => $warnings,

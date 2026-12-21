@@ -62,10 +62,10 @@ MD;
 
                 <div>
                     <label class="gc-label" for="status">Statut</label>
-                    <select id="status" name="status" class="gc-input">
-                        <option value="">Tous</option>
-                        <option value="active" @selected($filters['status'] === 'active')>Actifs</option>
-                        <option value="inactive" @selected($filters['status'] === 'inactive')>Inactifs</option>
+                    <select id="status" name="status" class="gc-input" data-filter-options>
+                        <option value="">Tous ({{ array_sum($filterCounts['status'] ?? []) }})</option>
+                        <option value="active" @selected($filters['status'] === 'active')>Actifs ({{ $filterCounts['status']['active'] ?? 0 }})</option>
+                        <option value="inactive" @selected($filters['status'] === 'inactive')>Inactifs ({{ $filterCounts['status']['inactive'] ?? 0 }})</option>
                     </select>
                 </div>
 

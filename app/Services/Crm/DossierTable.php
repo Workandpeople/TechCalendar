@@ -132,31 +132,17 @@ class DossierTable
             ->orderByDesc('source_id')->groupLimit(1, 'dossier_id')->get(['dossier_id', 'payload'])
             ->mapWithKeys(function (object $record): array {
                 $payload = json_decode($record->payload, true);
-                $outcome = $payload['status'] ?? $payload['control_outcome'] ?? null;
 
-                return [$record->dossier_id => is_string($outcome) ? ReportOutcome::normalize($outcome) : null];
+                return [$record->dossier_id => is_array($payload) ? ReportOutcome::fromArchive($payload) : null];
             })->all();
     }
 
-    public function reportOutcome(DossierOperation $operation, array $archivedOutcomes): ?array
+    public function reportOutcome(DossierOperation $operation, array $archivedOutcomes): ?string
     {
-        $key = ReportOutcome::normalize($operation->control_outcome) ?? $archivedOutcomes[$operation->dossier_id] ?? null;
-        if ($key === null && ! $this->hasFinalReport($operation)) {
-            return null;
-        }
-
-        return [
-            'label' => PostVisitWorkflow::OUTCOMES[$key] ?? 'Avis non renseigné',
-            'tone' => match ($key) {
-                'satisfactory' => 'green',
-                'unsatisfactory' => 'red',
-                'unverifiable' => 'amber',
-                default => 'slate',
-            },
-        ];
+        return $operation->internalReportOutcome() ?? $archivedOutcomes[$operation->dossier_id] ?? null;
     }
 
-    private function hasFinalReport(DossierOperation $operation): bool
+    public function hasFinalReport(DossierOperation $operation): bool
     {
         return in_array($operation->legacy_status, DossierStatusCatalog::STATUSES['report']['values'], true);
     }

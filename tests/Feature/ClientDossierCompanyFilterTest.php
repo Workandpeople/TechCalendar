@@ -212,6 +212,6 @@ it('eager loads only company labels for this page and builds options in one scop
     $larger = $queries();
     expect(count($larger))->toBe(count($initial));
     $options = collect($larger)->filter(fn ($query) => str_contains($query['query'], 'from "external_delegataires"')
-        && str_contains($query['query'], 'in (select "dossiers"."client_id"'));
+        && str_contains($query['query'], 'group by "dossiers"."client_id"'));
     expect($options)->toHaveCount(1)->and($options->first()['query'])->toContain('"delegataire_id" = ?');
 });

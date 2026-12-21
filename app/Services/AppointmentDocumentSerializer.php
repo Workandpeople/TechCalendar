@@ -7,6 +7,7 @@ use App\Models\Dossier;
 use App\Models\ExternalAppointmentRequest;
 use App\Models\LotAppointmentDocument;
 use App\Services\Crm\CollectedDossierDocuments;
+use App\Support\ReportOutcome;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 
@@ -66,10 +67,12 @@ class AppointmentDocumentSerializer
 
         $models = (new Appointment)->newCollection($appointments->all());
         $models->loadMissing('dossierOperation.dossier.documents');
+        $operations = $models->pluck('dossierOperation')->filter()->unique('id')->groupBy('dossier_id');
         $dossiers = $models->map(fn ($appointment) => $appointment->dossierOperation?->dossier)->filter()->unique('id');
         $byDossier = $dossiers->mapWithKeys(fn (Dossier $dossier): array => [
             $dossier->id => $dossier->documents->map(fn ($document): array => [
                 'id' => 'dossier-'.$document->id, 'name' => $document->name,
+                'outcome' => $document->reportOutcome($operations->get($dossier->id, [])),
                 'url' => route('v2.documents.download', $document),
                 'scope' => 'Dossier', 'is_private' => true, 'is_delegataire' => false,
             ])->all(),
@@ -128,6 +131,7 @@ class AppointmentDocumentSerializer
                 $name = trim((string) ($document['name'] ?? $document['title'] ?? $document['filename'] ?? $document['original_name'] ?? ''));
                 $comment = trim((string) ($document['comment'] ?? ''));
                 $scope = trim((string) ($document['scope'] ?? $document['type'] ?? ''));
+                $outcome = is_string($document['outcome'] ?? null) ? ReportOutcome::normalize($document['outcome']) : null;
                 $path = trim((string) ($document['path'] ?? ''));
                 $url = $this->documentUrl($document, $source);
 
@@ -138,6 +142,7 @@ class AppointmentDocumentSerializer
                 return [
                     'id' => $document['id'] ?? null,
                     'scope' => $scope !== '' ? $scope : null,
+                    ...($outcome === null ? [] : ['outcome' => $outcome]),
                     'name' => $name !== '' ? $name : 'Document',
                     'comment' => $comment !== '' ? $comment : null,
                     'path' => $path !== '' ? $path : null,

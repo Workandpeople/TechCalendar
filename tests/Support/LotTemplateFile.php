@@ -21,6 +21,9 @@ class LotTemplateFile
     {
         $stream = fopen('php://temp', 'w+');
         $headers = array_map(fn ($value) => preg_replace('/ 2$/', '', $value), LotTemplateMapper::HEADERS);
+        if (isset($rows[0][14])) {
+            $headers[] = LotTemplateMapper::ENGAGEMENT_HEADER;
+        }
         foreach ([$headers, ...($rows ?? [self::row()])] as $row) {
             fputcsv($stream, $row, ';', '"', '');
         }

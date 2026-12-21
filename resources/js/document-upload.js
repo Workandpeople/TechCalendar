@@ -87,12 +87,15 @@ export function uploadDocument({ url, data, meter, position }, browser = window)
 export async function uploadLotDocuments(context, appointment, fixedName, csrfToken, browser = window) {
     const meter = context.form.querySelector('[data-upload-meter]');
     const files = context.stagedFiles;
+    let snapshot = appointment;
     for (let index = context.uploadedCount; index < files.length; index++) {
         const file = files[index];
         const field = name => context.uploadList.querySelector(`[data-staged-document-${name}="${index}"]`);
         const data = new browser.FormData();
         data.append('_token', csrfToken);
         data.append('document', file);
+        const intermediate = index < files.length - 1;
+        if (intermediate) data.append('batch_intermediate', '1');
         data.append('name', fixedName || field('name')?.value || file.name);
         const audience = field('audience');
         if (audience) data.append('audience', audience.value);
@@ -102,11 +105,18 @@ export async function uploadLotDocuments(context, appointment, fixedName, csrfTo
             url: appointment.documents_upload_url, data, meter,
             position: files.length > 1 ? `${index + 1}/${files.length}` : null,
         }, browser);
-        if (result.appointment?.id !== appointment.id) throw new Error(unconfirmed);
+        if (result.appointment?.id === appointment.id) {
+            snapshot = result.appointment;
+        } else if (intermediate && result.lot_appointment_id === appointment.id && result.document?.id) {
+            const documents = [result.document, ...(snapshot.documents || [])];
+            snapshot = { ...snapshot, documents, documents_count: documents.length };
+        } else {
+            throw new Error(unconfirmed);
+        }
         // A retry resumes at the first unconfirmed file, preserving names and sharing choices.
         context.uploadedCount = index + 1;
         context.uploadList.children[index].hidden = true;
-        context.onAppointmentUpdated(result.appointment);
+        context.onAppointmentUpdated(snapshot);
     }
 }
 

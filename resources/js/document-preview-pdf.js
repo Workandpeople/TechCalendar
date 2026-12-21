@@ -3,9 +3,11 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?worker&url';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export async function renderPdfPreview(url, title, container, signal) {
+export async function renderPdfPreview(url, title, container, signal, singleTransfer = false) {
     const owner = container.ownerDocument;
-    const loading = getDocument({ url, disableStream: true, disableAutoFetch: true, enableXfa: false,
+    // Stream small PDFs in one GET. Keep large or unknown-size files on demand.
+    const loading = getDocument({ url, rangeChunkSize: 1024 * 1024, disableRange: singleTransfer,
+        disableStream: !singleTransfer, disableAutoFetch: !singleTransfer, enableXfa: false,
         disableWorkerRendering: true, useWasm: false, canvasMaxAreaInBytes: 32_000_000 });
     let task;
     const stop = () => {
@@ -17,6 +19,9 @@ export async function renderPdfPreview(url, title, container, signal) {
     const document = await loading.promise;
     if (signal.aborted) return;
 
+    const device = owner.defaultView?.navigator;
+    const lowPower = (device?.deviceMemory ?? 8) <= 4 || (device?.hardwareConcurrency ?? 8) <= 4;
+    const pixelBudget = lowPower ? 1_600_000 : 4_000_000;
     const panel = owner.createElement('div');
     panel.className = 'gc-document-preview-pdf';
     const canvas = owner.createElement('canvas');
@@ -46,8 +51,8 @@ export async function renderPdfPreview(url, title, container, signal) {
         try {
             const base = pdfPage.getViewport({ scale: 1 });
             const width = Math.max(1, panel.clientWidth || 640);
-            const density = Math.min(owner.defaultView?.devicePixelRatio || 1, 2);
-            const scale = Math.min(width * density / base.width, Math.sqrt(4_000_000 / (base.width * base.height)),
+            const density = Math.min(owner.defaultView?.devicePixelRatio || 1, lowPower ? 1.25 : 2);
+            const scale = Math.min(width * density / base.width, Math.sqrt(pixelBudget / (base.width * base.height)),
                 4096 / Math.max(base.width, base.height));
             const viewport = pdfPage.getViewport({ scale });
             canvas.width = Math.ceil(viewport.width);

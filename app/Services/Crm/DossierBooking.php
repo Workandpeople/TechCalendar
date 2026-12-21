@@ -298,6 +298,7 @@ class DossierBooking
             ])->all(),
             'documents' => [...$dossier->documents->map(fn ($document) => [
                 'id' => $document->id, 'name' => $document->name, 'mime_type' => $document->mime_type,
+                'outcome' => $document->reportOutcome([$operation]),
                 'url' => route('v2.documents.download', $document), 'size' => $document->size,
             ])->all(), ...$collectedDocuments],
             'service' => $service, 'service_type' => $service['type'] ?? null,

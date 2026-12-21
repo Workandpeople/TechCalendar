@@ -19,12 +19,13 @@ class AppointmentChangeReviewController extends Controller
         $appointments = $reviews->search($request->user(), $filters);
 
         $data = ['appointments' => $appointments, 'filters' => $filters,
+            'statusCounts' => $reviews->statusCounts($request->user(), $filters),
             'serviceOptions' => $reviews->serviceOptions($request->user(), $filters),
             'presentations' => $appointments->getCollection()->mapWithKeys(fn ($appointment) => [$appointment->id => $reviews->presentation($appointment)]),
             'bulk' => $reviews->bulkPreview($request->user(), $filters)];
         if ($request->expectsJson()) {
             return response()->json(['results' => view('planner.appointment-changes-results', $data)->render(),
-                'services' => $data['serviceOptions']])->header('Cache-Control', 'private, no-store');
+                'services' => $data['serviceOptions'], 'statusCounts' => $data['statusCounts']])->header('Cache-Control', 'private, no-store');
         }
 
         return response()->view('planner.appointment-changes', $data)->header('Cache-Control', 'private, no-store');

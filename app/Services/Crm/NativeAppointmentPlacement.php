@@ -29,6 +29,9 @@ class NativeAppointmentPlacement
         if (! empty($request['lot_appointment_id'])) {
             $row = LotAppointment::query()->with('lot')->lockForUpdate()->findOrFail($request['lot_appointment_id']);
             $row->setRelation('lot', Lot::query()->lockForUpdate()->findOrFail($row->lot_id));
+            if ($row->engagement_date && ($row->service_id !== $appointment->service_id || ! $row->service?->coversEngagement($row->engagement_date))) {
+                throw ValidationException::withMessages(['service_id' => 'Vérifiez la fiche correspondant à la date d’engagement avant de placer le RDV.']);
+            }
             if ($row->appointment_id || $row->excluded_from_lot_stats
                 || ! in_array($row->status, [LotAppointment::STATUS_PENDING, LotAppointment::STATUS_NEEDS_REVIEW], true)
                 || ! $row->lot?->supportsPhysicalProcessing() || Lot::isArchivedStatus($row->lot->status)

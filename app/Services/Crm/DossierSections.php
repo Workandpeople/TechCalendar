@@ -24,11 +24,15 @@ final class DossierSections
         match ($section) {
             'corse' => $query->where('postal_code', 'like', '20%'),
             'domtom' => $query->where(fn ($q) => $q->where('postal_code', 'like', '97%')->orWhere('postal_code', 'like', '98%')),
-            'sav' => $query->whereHas('operations', fn ($operations) => $operations->where(fn ($q) => $q
-                ->where('legacy_service_name', 'like', 'SAV%')->orWhereHas('service', fn ($service) => $service
-                ->where('name', 'like', 'SAV%')->orWhere('type', 'SAV')))),
+            'sav' => $query->whereHas('operations', self::sav(...)),
             default => null,
         };
+    }
+
+    public static function sav(Builder $operations): void
+    {
+        $operations->where(fn ($q) => $q->where('legacy_service_name', 'like', 'SAV%')
+            ->orWhereHas('service', fn ($service) => $service->where('name', 'like', 'SAV%')->orWhere('type', 'SAV')));
     }
 
     public static function badges(Dossier $dossier): array

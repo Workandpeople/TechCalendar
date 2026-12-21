@@ -34,6 +34,22 @@ beforeEach(function () {
     $this->pending = ($this->makeDossier)('Inspection fictive', 'PRISE DE RDV');
 });
 
+it('keeps processing controls for non-conformities and isolates report outcomes by audience', function () {
+    $case = ($this->makeDossier)('NC fictive', 'NON CONFORMITES');
+    $this->actingAs($this->delegateUser)->get(route('client.dossiers', ['status' => 'non_compliant']))
+        ->assertOk()->assertSee('NC fictive')->assertSee('name="processing"', false)->assertSee('data-portal-dossier-processing', false);
+    $this->putJson(route('client.dossiers.processing', $case), ['processed' => true])->assertOk();
+    $this->get(route('client.dossiers', ['status' => 'non_compliant', 'processing' => 'pending']))->assertOk()->assertDontSee('NC fictive');
+    $this->report->documents()->create(['dossier_operation_id' => $this->report->operations()->sole()->id,
+        'name' => 'Résultat', 'document_type' => 'report', 'path' => 'test.pdf', 'mime_type' => 'application/pdf', 'size' => 256,
+        'control_outcome' => 'unsatisfactory', 'client_visible' => false, 'delegataire_visible' => true]);
+    $url = route('client.dossiers', ['status' => 'report']);
+    $this->delegateUser->forceFill(['portal_permissions' => ['documents' => true]])->save();
+    $this->partnerUser->forceFill(['portal_permissions' => ['documents' => true]])->save();
+    $this->actingAs($this->delegateUser)->get($url)->assertOk()->assertSee('Non satisfaisant');
+    $this->actingAs($this->partnerUser)->get($url)->assertOk()->assertDontSee('Non satisfaisant');
+});
+
 it('marks and filters dossiers for the organisation without changing their CRM status', function () {
     $list = fn (array $filters = []) => route('client.dossiers', $filters);
     $mark = route('client.dossiers.processing', $this->report);

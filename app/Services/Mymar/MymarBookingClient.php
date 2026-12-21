@@ -230,7 +230,7 @@ final readonly class MymarBookingClient
             while (! $stream->eof()) {
                 $chunk = $stream->read(min(4096, $maximumBytes + 1 - strlen($body)));
                 $body .= $chunk;
-                if ($chunk === '' || strlen($body) > $maximumBytes || hrtime(true) > $deadline) {
+                if (($chunk === '' && ! $stream->eof()) || strlen($body) > $maximumBytes || hrtime(true) > $deadline) {
                     throw new RuntimeException('mymar.invalid_booking_response');
                 }
             }

@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validDossierFacetOptions, replaceDossierFacetOptions } from '../../resources/js/dossier-list.js';
+import { validDossierFacetOptions, replaceDossierFacetOptions, applyDossierCounts } from '../../resources/js/dossier-list.js';
+
+test('refreshes counts without stacking suffixes and restores the original label on failure', () => {
+    const option = { textContent: 'SAV (interne)', value: 'sav', dataset: {}, selected: true };
+    const form = { elements: { namedItem: () => ({ options: [option] }) } };
+    applyDossierCounts(form, 'section', { sav: 8 });
+    assert.equal(option.textContent, 'SAV (interne) (8)');
+    applyDossierCounts(form, 'section', {});
+    assert.equal(option.textContent, 'SAV (interne) (0)');
+    applyDossierCounts(form, 'section', null);
+    assert.equal(option.textContent, 'SAV (interne)');
+    assert.ok(option.selected);
+});
 
 test('dynamic facet payloads are bounded to valid identifiers and text labels', () => {
     assert.equal(validDossierFacetOptions({ services: [{ id: 1, name: '<literal>' }], delegataires: [] }), true);

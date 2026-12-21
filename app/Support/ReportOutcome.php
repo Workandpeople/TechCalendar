@@ -16,6 +16,17 @@ final class ReportOutcome
         };
     }
 
+    public static function fromArchive(array $payload): ?string
+    {
+        foreach (['status', 'control_outcome'] as $field) {
+            if (is_string($payload[$field] ?? null) && ($key = self::normalize($payload[$field])) !== null) {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
     public static function downloadPrefix(?string $outcome): ?string
     {
         return match (self::normalize($outcome)) {

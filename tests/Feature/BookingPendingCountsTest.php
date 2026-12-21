@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\RefreshMymarBookingCount;
 use App\Models\Appointment;
 use App\Models\Dossier;
 use App\Models\Lot;
@@ -8,8 +9,10 @@ use App\Models\Service;
 use App\Models\User;
 use App\Services\BookingPendingCounts;
 use App\Services\Mymar\MymarBookingReaderSettings;
+use App\Services\Mymar\MymarPendingBookingCount;
 use App\Services\Mymar\MymarPendingBookings;
 use Carbon\Carbon;
+use Illuminate\Bus\UniqueLock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -178,6 +181,43 @@ it('reads only the MAR after works aggregate asynchronously and reuses it on eve
     Http::assertSentCount(1);
     Http::assertSent(fn ($request) => $request->method() === 'GET' && $request->url() === 'http://127.0.0.1:19847/v1/pending-bookings/count');
     Queue::assertNothingPushed();
+});
+
+it('refreshes the shared MAR counter off the HTTP path and respects invalidation and outages', function () {
+    config(['queue.default' => 'database']);
+    ($this->enableMar)();
+    Http::fakeSequence()
+        ->push(['format' => 'cofrac.mymar-pending-booking-count', 'version' => 1, 'count' => 8])
+        ->push(['format' => 'cofrac.mymar-pending-booking-count', 'version' => 1, 'count' => 0])
+        ->pushStatus(503);
+    $this->actingAs($this->actor);
+    $url = route('planner.book.counts');
+    $this->getJson($url)->assertOk()->assertJsonPath('complete', false)->assertJsonPath('sources.mar', null);
+    $this->getJson($url)->assertOk()->assertJsonPath('complete', false);
+    Queue::assertPushed(RefreshMymarBookingCount::class, 1);
+    Http::assertNothingSent();
+
+    $work = function () {
+        $job = Queue::pushed(RefreshMymarBookingCount::class)->last();
+        $job->handle(app(MymarPendingBookingCount::class));
+        app(UniqueLock::class)->release($job);
+    };
+    $work();
+    $this->getJson($url)->assertJsonPath('sources.mar', 8);
+    $this->travel(21)->seconds();
+    $this->getJson($url)->assertJsonPath('sources.mar', 8);
+    Queue::assertPushed(RefreshMymarBookingCount::class, 2);
+    Http::assertSentCount(1);
+    app(MymarPendingBookings::class)->invalidate();
+    $this->getJson($url)->assertJsonPath('sources.mar', null);
+    $work();
+    $this->getJson($url)->assertJsonPath('sources.mar', 0)->assertJsonPath('complete', true);
+    $this->travel(61)->seconds();
+    $this->getJson($url)->assertJsonPath('sources.mar', null);
+    $work();
+    $this->getJson($url)->assertJsonPath('complete', false);
+    Queue::assertPushed(RefreshMymarBookingCount::class, 3);
+    Http::assertSentCount(3);
 });
 
 it('never substitutes zero or a page length when the MAR counter is unavailable or malformed', function ($response) {

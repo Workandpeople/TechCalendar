@@ -9,6 +9,8 @@ use RuntimeException;
 
 class LotTemplateMapper
 {
+    public const ENGAGEMENT_HEADER = "Date d'engagement";
+
     public const HEADERS = [
         "REFERENCE interne de l'opération",
         "NOM du bénéficiaire de l'opération",
@@ -68,6 +70,7 @@ class LotTemplateMapper
                 'beneficiary_city' => $text(11),
                 'installer_siren' => $siren ?: null,
                 'installer_name' => $text(13),
+                'engagement_date' => $this->engagementDate($values[14] ?? null, (int) $row['row_number'], $row['excel_1904'] ?? false),
                 'site_name' => null,
                 'department_code' => $postalCode ? (str_starts_with($postalCode, '97') ? substr($postalCode, 0, 3) : substr($postalCode, 0, 2)) : null,
                 'confidence' => null,
@@ -178,9 +181,31 @@ class LotTemplateMapper
                 ));
             }
         }
-        if (count($headers) !== count(self::HEADERS)) {
-            throw new RuntimeException('Le modèle TechCalendar doit contenir exactement 14 colonnes, de A à N.');
+        if (count($headers) !== count(self::HEADERS) && (count($headers) !== 15
+            || $this->headerKey($headers[14]) !== $this->headerKey(self::ENGAGEMENT_HEADER))) {
+            throw new RuntimeException('Le modèle attend les 14 colonnes A à N, puis éventuellement « Date d’engagement » en O.');
         }
+    }
+
+    private function engagementDate(?string $value, int $line, bool $excel1904): ?string
+    {
+        $value = trim((string) $value);
+        if ($value === '') {
+            return null;
+        }
+        if (preg_match('/^\d{5}(?:\.\d+)?$/D', $value)) {
+            $epoch = new \DateTimeImmutable($excel1904 ? '1904-01-01' : '1899-12-30');
+
+            return $epoch->modify('+'.(int) $value.' days')->format('Y-m-d');
+        }
+        foreach (['d/m/Y', 'Y-m-d', 'd-m-Y'] as $format) {
+            $parsed = \DateTimeImmutable::createFromFormat('!'.$format, $value);
+            if ($parsed && $parsed->format($format) === $value && (int) $parsed->format('Y') >= 1900) {
+                return $parsed->format('Y-m-d');
+            }
+        }
+
+        throw new RuntimeException("Ligne $line, colonne O : date d’engagement invalide (JJ/MM/AAAA).");
     }
 
     private function headerKey(string $value): string

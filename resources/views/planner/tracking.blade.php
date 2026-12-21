@@ -105,7 +105,7 @@
                         <select id="tracking_service_filter" class="gc-input">
                             <option value="">Toutes les prestations</option>
                             @foreach ($services as $service)
-                                <option value="{{ $service->id }}">{{ $service->display_type }} - {{ $service->name }}</option>
+                                <option value="{{ $service->id }}" data-type="{{ $service->type }}">{{ $service->display_type }} - {{ $service->name }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -794,6 +794,8 @@
             }).join('');
         };
 
+        @include('planner.partials.report-outcome-script')
+
         const renderTrackingDetailDocuments = (documents) => {
             const list = document.getElementById('tracking_detail_documents');
             const count = document.getElementById('tracking_detail_documents_count');
@@ -817,6 +819,7 @@
                     <div class="flex items-center justify-between gap-3 rounded-lg border px-3 py-2" style="border-color:var(--gc-border);background:#ffffff;">
                         <div class="min-w-0">
                             <p class="truncate text-sm font-medium" style="color:var(--gc-text);">${trackingEscapeHtml(name)}</p>
+                            ${renderReportOutcome(document.outcome)}
                             ${scope ? `<p class="mt-0.5 truncate text-xs" style="color:var(--gc-text-soft);">${trackingEscapeHtml(scope)}</p>` : ''}
                         </div>
                         ${url
@@ -2108,6 +2111,22 @@
             }).join('');
         };
 
+        const showTrackingCounts = (counts = {}) => {
+            const annotate = (select, totals, services = false) => {
+                for (const option of select?.options || []) {
+                    if (!option.value) continue;
+                    option.dataset.baseLabel ??= option.textContent;
+                    let total = totals?.[option.value];
+                    if (services && totals) {
+                        total = (total ?? 0) + (option.dataset.type === 'MAR' ? counts.mar_after_works : 0);
+                    }
+                    option.textContent = option.dataset.baseLabel + (Number.isSafeInteger(total) ? ' (' + total + ')' : '');
+                }
+            };
+            annotate(trackingServiceFilter, counts.service_id, true);
+            annotate(document.getElementById('tracking_search_source'), counts.source);
+            annotate(document.getElementById('tracking_search_period'), counts.period);
+        };
         let trackingSearchPage = 1;
         const runTrackingAppointmentSearch = async (page = 1) => {
             trackingSearchPage = page;
@@ -2152,6 +2171,9 @@
                 }
 
                 renderTrackingSearchResults(payload.appointments || []);
+                if (!document.getElementById('tracking-list-panel')?.classList.contains('hidden')) {
+                    showTrackingCounts(payload.filter_counts);
+                }
                 const marCoverage = document.getElementById('tracking-search-mar-coverage');
                 if (marCoverage) marCoverage.textContent = payload.mymar?.message || '';
                 if (trackingSearchSummary) trackingSearchSummary.textContent = `${payload.total ?? payload.count} RDV · page ${payload.page || 1}/${payload.last_page || 1}`;
@@ -2945,18 +2967,18 @@
                 setText('tracking_detail_start', formatDateTime(updatedAppointment.start));
                 setText('tracking_detail_end', formatDateTime(updatedAppointment.end));
                 setText('tracking_detail_address', updatedAppointment.address);
-if (payload.event) {
-    const refreshed = trackingNormalizeEventPayload(payload.event);
-    trackingCurrentDetailEvent = refreshed;
-    trackingSearchResultEvents.set(String(refreshed.id), refreshed);
-    document.getElementById('tracking-edit-modal')?.classList.add('hidden');
-    openTrackingAppointmentModal(refreshed);
-    if (!document.getElementById('tracking-list-panel')?.classList.contains('hidden')) runTrackingAppointmentSearch(trackingSearchPage);
-}
+                if (payload.event) {
+                    const refreshed = trackingNormalizeEventPayload(payload.event);
+                    trackingCurrentDetailEvent = refreshed;
+                    trackingSearchResultEvents.set(String(refreshed.id), refreshed);
+                    document.getElementById('tracking-edit-modal')?.classList.add('hidden');
+                    openTrackingAppointmentModal(refreshed);
+                }
                 const paired = await window.TechCalendarLinkedLotBooking?.(payload.linked_lot_offer);
                 setTrackingDetailsStatus(paired?.message || 'Rendez-vous mis à jour.');
 
                 refetchCalendar();
+                if (!document.getElementById('tracking-list-panel')?.classList.contains('hidden')) void runTrackingAppointmentSearch(trackingSearchPage);
             } catch (error) {
                 setTrackingDetailsStatus(error.message || 'Impossible de modifier le RDV.', '#9f1239');
             } finally {
@@ -3057,8 +3079,10 @@ if (payload.event) {
                     if (typeof detailEvent.setProp === 'function') applyTrackingEventStyle(detailEvent);
                 }
 
-                setTrackingReassignStatus('Rendez-vous réaffecté.');
+                const paired = await window.TechCalendarLinkedLotBooking?.(payload.linked_lot_offer);
+                setTrackingReassignStatus(paired?.message || 'Rendez-vous réaffecté.');
                 refetchCalendar();
+                if (!document.getElementById('tracking-list-panel')?.classList.contains('hidden')) void runTrackingAppointmentSearch(trackingSearchPage);
 
                 if (detailEvent) {
                     window.setTimeout(() => renderTrackingDetailMap(detailEvent), 180);

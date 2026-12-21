@@ -21,6 +21,7 @@ use App\Services\Crm\LotClientAssignment;
 use App\Services\Crm\LotClientTracking;
 use App\Services\Crm\LotDossiers;
 use App\Services\Crm\LotDossierStatus;
+use App\Services\Crm\LotListFilters;
 use App\Services\Crm\PostVisitWorkflow;
 use App\Services\DocumentUpload;
 use App\Services\GlobalPlus\GlobalPlusApiException;
@@ -63,9 +64,7 @@ class ManagerLotController extends Controller
         $currentView = $v2Enabled && $request->query('view') === 'list' ? 'list' : 'cards';
         $filters = $this->validatedFilters($request);
         $query = $this->lotQuery($filters)->latest()->latest('id');
-        $statsLots = (clone $query)
-            ->withoutEagerLoads()->get(['id', 'status'])
-            ->map(fn (Lot $lot): array => ['status' => Lot::normalizedStatus($lot->status)]);
+        $facets = app(LotListFilters::class)->apply($query, $filters);
         $lots = $query->paginate($currentView === 'list' ? 20 : 9)->withQueryString();
 
         $lots->setCollection(
@@ -83,13 +82,15 @@ class ManagerLotController extends Controller
             'currentView' => $currentView,
             'lotTypes' => Lot::types(),
             'lotStatuses' => Lot::statuses(),
+            'facets' => $facets,
             'filters' => [
+                ...$filters,
                 'q' => $filters['q'] ?? '',
                 'type' => $filters['type'] ?? '',
                 'status' => $filters['status'] ?? '',
             ],
             'stats' => [
-                'status_widgets' => $this->lotStatusWidgets($statsLots),
+                'status_widgets' => $this->lotStatusWidgets($facets['counts']['status'] ?? []),
             ],
             'activeImportPreview' => $this->activeImportPreview($request),
             'canForceDeleteStartedLots' => $this->canForceDeleteStartedLots($request),
@@ -106,27 +107,34 @@ class ManagerLotController extends Controller
         ]);
     }
 
+    public function template(Request $request, \App\Services\Crm\DossierSpreadsheet $spreadsheet): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        abort_unless($this->canAccess($request), 403);
+
+        return $spreadsheet->lotTemplate();
+    }
+
     private function flatDossiers(Request $request): View
     {
-        $filters = $request->validate([
-            'q' => ['nullable', 'string', 'max:120'],
+        $filters = $this->validatedFilters($request) + $request->validate([
             'lot_id' => ['nullable', 'integer'],
             'service_id' => ['nullable', 'integer'],
             'dossier_status' => ['nullable', Rule::in(array_keys(DossierStatusCatalog::manualStates()))],
         ]);
+        if (! empty($filters['service_id']) && empty($filters['sheets'])) {
+            $filters['sheets'] = [$filters['service_id']];
+        }
         $rows = LotAppointment::query()->with(['lot:id,name,service_id', 'lot.service', 'service', 'appointment.dossierOperation', 'crmOperation.dossier:id,address,postal_code,city,inspection_geocode,deleted_at'])
             ->when($filters['q'] ?? null, fn (Builder $query, string $search) => $query->where(fn (Builder $query) => $query
                 ->where(fn (Builder $query) => $this->applySearchFilter($query, $search))
-                ->orWhereHas('lot', fn (Builder $lot) => $lot->where('name', 'like', '%'.$search.'%'))))
-            ->when($filters['lot_id'] ?? null, fn (Builder $query, $id) => $query->where('lot_id', $id))
-            ->when($filters['service_id'] ?? null, fn (Builder $query, $id) => $query->where(fn (Builder $query) => $query
-                ->where('service_id', $id)->orWhere(fn (Builder $fallback) => $fallback->whereNull('service_id')
-                ->whereHas('lot', fn (Builder $lot) => $lot->where('service_id', $id)))))
-            ->when($filters['dossier_status'] ?? null, fn (Builder $query, string $state) => LotDossierStatus::filter($query, $state))
-            ->latest('id')->paginate(30)->withQueryString();
+                ->orWhereHas('lot', fn (Builder $lot) => $lot->where('name', 'like', '%'.$search.'%')
+                    ->orWhere('delegataire', 'like', '%'.$search.'%'))
+                ->orWhereHas('service', fn ($service) => $service->where('name', 'like', '%'.$search.'%'))));
+        $facets = app(LotListFilters::class)->apply($rows, $filters, true);
+        $rows = $rows->latest('id')->paginate(30)->withQueryString();
 
         return view('manager.lots.dossiers', ['rows' => $rows, 'filters' => $filters,
-            'services' => $this->lotServicesForForms(), 'lots' => Lot::query()->orderBy('name')->get(['id', 'name']),
+            'facets' => $facets, 'lotStatuses' => Lot::statuses(),
             'statuses' => DossierStatusCatalog::manualStates()]);
     }
 
@@ -160,7 +168,15 @@ class ManagerLotController extends Controller
         );
         $services = $this->lotServicesForForms();
 
+        $countRows = $lot->appointments;
+        if (filled($appointmentFilters['appointment_q'] ?? null)) {
+            $ids = $this->lotAppointmentQuery($lot, ['appointment_q' => $appointmentFilters['appointment_q']])
+                ->reorder()->pluck('id')->flip();
+            $countRows = $countRows->filter(fn ($row) => $ids->has($row->id));
+        }
+
         return view('manager.lots.show', [
+            'appointmentCounts' => app(LotListFilters::class)->detailCounts($countRows, $appointmentFilters),
             'focusedAppointment' => $focusedRow ? $this->serializeLotAppointment($focusedRow, $lot) : null,
             'lot' => $this->serializeLot($lot, $autoCompletion, $appointments->getCollection()),
             'appointments' => $appointments,
@@ -651,6 +667,14 @@ class ManagerLotController extends Controller
 
         $queuedTargets = $this->queueLotAppointmentDocumentUploadIfPossible($document);
 
+        // Only the last file of a batch needs the full dossier and its whole document history.
+        if ($request->boolean('batch_intermediate')) {
+            return response()->json([
+                'lot_appointment_id' => $lotAppointment->id,
+                'document' => $this->serializeLotAppointmentDocument($document->fresh('uploader')),
+            ], 201);
+        }
+
         $lotAppointment = $lotAppointment->fresh(['lot', ...$this->lotAppointmentRelations()]);
 
         return response()->json([
@@ -997,8 +1021,12 @@ class ManagerLotController extends Controller
         return $request->validate([
             'q' => ['nullable', 'string', 'max:120'],
             'type' => ['nullable', 'string', Rule::in(array_keys(Lot::types()))],
-            'status' => ['nullable', 'string', Rule::in(array_keys(Lot::statuses()))],
-        ]);
+            'status' => ['nullable', 'string', Rule::in(['all', ...array_keys(Lot::statuses())])],
+            'delegates' => ['sometimes', 'array', 'list', 'max:250'],
+            'delegates.*' => ['required', 'string', 'max:260'],
+            'sheets' => ['sometimes', 'array', 'list', 'max:250'],
+            'sheets.*' => ['required', 'integer', 'min:1'],
+        ]) + ['status' => config('crm.v2_enabled') ? Lot::STATUS_IN_PROGRESS : 'all'];
     }
 
     /**
@@ -1177,6 +1205,8 @@ class ManagerLotController extends Controller
 
         $lot->appointments()
             ->whereNull('appointment_id')
+            ->whereNull('engagement_date')
+            ->where(fn ($rows) => $rows->whereNull('source')->orWhere('source', '!=', LotAppointment::SOURCE_CRM_LINK))
             ->whereIn('status', [
                 LotAppointment::STATUS_PENDING,
                 LotAppointment::STATUS_NEEDS_REVIEW,
@@ -1213,8 +1243,6 @@ class ManagerLotController extends Controller
                         'crmOperation:id,legacy_status',
                     ])),
             ])
-            ->when(! empty($filters['type']), fn (Builder $query) => $query->where('type', $filters['type']))
-            ->when(! empty($filters['status']), fn (Builder $query) => $query->where('status', $filters['status']))
             ->when(! empty($filters['q']), function (Builder $query) use ($filters): void {
                 $search = trim((string) $filters['q']);
 
@@ -1279,8 +1307,8 @@ class ManagerLotController extends Controller
                     default => null,
                 };
             })
-            ->when(($filters['appointment_global_plus'] ?? '') !== '', function ($query) use ($filters): void {
-                $query->where('added_to_global_plus', $filters['appointment_global_plus'] === '1');
+            ->when(filled($filters['appointment_global_plus'] ?? null), function ($query) use ($filters): void {
+                $query->where('added_to_global_plus', (string) $filters['appointment_global_plus'] === '1');
             })
             ->orderByRaw('CASE WHEN `row_number` IS NULL THEN 1 ELSE 0 END')
             ->orderBy('row_number')
@@ -1295,7 +1323,8 @@ class ManagerLotController extends Controller
         return [
             'appointment:id,technician_id,service_id,starts_at,ends_at,dossier_operation_id,status',
             ...((bool) config('crm.v2_enabled') ? ['appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,control_outcome,control_submitted_at,control_validated_at,report_document_id',
-                'appointment.dossierOperation.reportDocument:id,dossier_id,document_type', 'crmOperation.reportDocument:id,dossier_id,document_type',
+                'appointment.dossierOperation.reportDocument:id,dossier_id,dossier_operation_id,document_type,control_outcome',
+                'crmOperation.reportDocument:id,dossier_id,dossier_operation_id,document_type,control_outcome',
                 'crmOperation.dossier:id,address,postal_code,city,inspection_geocode,deleted_at'] : []),
             'service:id,type,name,average_duration_minutes',
             'appointment.service:id,type,name',
@@ -1360,9 +1389,11 @@ class ManagerLotController extends Controller
         return $query->where(function ($query) use ($search): void {
             $query
                 ->where('external_reference', 'like', "%{$search}%")
+                ->orWhere('internal_reference', 'like', "%{$search}%")
                 ->orWhere('customer_name', 'like', "%{$search}%")
                 ->orWhere('company_name', 'like', "%{$search}%")
                 ->orWhere('site_name', 'like', "%{$search}%")
+                ->orWhere('service_name', 'like', "%{$search}%")
                 ->orWhere('installer_name', 'like', "%{$search}%")
                 ->orWhere('customer_first_name', 'like', "%{$search}%")
                 ->orWhere('customer_last_name', 'like', "%{$search}%")
@@ -1767,11 +1798,13 @@ class ManagerLotController extends Controller
                 ? route('v2.documents.download', [$report, 'preview' => 1]) : null,
             'post_visit_status' => $operation ? DossierStatusCatalog::describe($operation->legacy_status)['label'] : null,
             'dossier_status' => config('crm.v2_enabled') ? LotDossierStatus::forRow($appointment) : null,
-            'post_visit_outcome' => isset(PostVisitWorkflow::OUTCOMES[$operation?->control_outcome])
-                ? PostVisitWorkflow::OUTCOMES[$operation->control_outcome].($operation->control_validated_at ? ' (validé)' : ' (à valider)') : null,
+            'post_visit_outcome' => PostVisitWorkflow::OUTCOMES[$operation?->internalReportOutcome()] ?? null,
+            'post_visit_validation' => $operation?->control_validated_at ? 'validé' : 'à valider',
             'documents_upload_url' => route('manager.lots.appointments.documents.store', $appointment),
             'external_reference' => $appointment->external_reference,
             'row_number' => $appointment->row_number,
+            'engagement_date' => $appointment->engagement_date,
+            'variant_name' => $appointment->service_name,
             'source' => $appointment->source ?: $lot->source,
             'customer_name' => $appointment->customer_name,
             'company_name' => $appointment->company_name,
@@ -1955,10 +1988,9 @@ class ManagerLotController extends Controller
 
     private function canCreateGlobalPlusDemand(LotAppointment $appointment): bool
     {
-        return filled($appointment->appointment_id)
+        return $appointment->hasGlobalPlusSlot()
             && ! GlobalPlusAppointmentService::isProcessing($appointment)
             && ! in_array($appointment->global_plus_status, [GlobalPlusAppointmentService::STATUS_CREATION_UNCERTAIN, GlobalPlusAppointmentService::STATUS_ADDED_MANUALLY], true)
-            && $appointment->processing_mode === LotAppointment::PROCESSING_MODE_PHYSICAL
             && (! filled($appointment->global_plus_demand_id) || $appointment->global_plus_status === GlobalPlusAppointmentService::STATUS_APPOINTMENT_FAILED);
     }
 
@@ -2011,17 +2043,17 @@ class ManagerLotController extends Controller
      * @param  Collection<int, array<string, mixed>>  $lots
      * @return array<int, array{status:string,label:string,count:int,percentage:int,color:string,background:string}>
      */
-    private function lotStatusWidgets($lots): array
+    private function lotStatusWidgets(array $counts): array
     {
-        $total = max(1, $lots->count());
+        $total = max(1, array_sum($counts));
 
         return collect([
             Lot::STATUS_IN_PROGRESS => 'Lots en cours',
             Lot::STATUS_TO_INVOICE => 'Lots à facturer',
             Lot::STATUS_ARCHIVED => 'Lots archivés',
         ])
-            ->map(function (string $label, string $status) use ($lots, $total): array {
-                $count = $lots->where('status', $status)->count();
+            ->map(function (string $label, string $status) use ($counts, $total): array {
+                $count = $counts[$status] ?? 0;
                 $meta = $this->statusMeta($status);
 
                 return [

@@ -36,7 +36,7 @@
             <div><label class="gc-label" for="report-inspected">Date du rendez-vous réalisé *</label><input class="gc-input" id="report-inspected" name="inspected_on" type="date" data-date-picker max="{{ now()->toDateString() }}" value="{{ old('inspected_on') }}" required></div>
             <div><label class="gc-label" for="report-issued">Date d’émission *</label><input class="gc-input" id="report-issued" name="issued_on" type="date" data-date-picker max="{{ now()->toDateString() }}" value="{{ old('issued_on') }}" required></div>
             <div><label class="gc-label" for="report-outcome">Avis du rapport *</label><select class="gc-input" id="report-outcome" name="outcome" required><option value="">Choisir</option>@foreach (\App\Services\Crm\PostVisitWorkflow::OUTCOMES as $key => $label)<option value="{{ $key }}" @selected(old('outcome') === $key)>{{ $label }}</option>@endforeach</select></div>
-            <p class="text-xs text-slate-500 sm:col-span-2">L’avis met à jour la satisfaction physique du lot lié, sans décider de l’état.</p>
+            <p class="text-xs text-slate-500 sm:col-span-2">L’avis met à jour les statistiques de satisfaction des visites. Si le lot est archivé, il reste fermé et sa facturation ne change pas.</p>
             @if ($dossier->delegataire?->kind === 'delegataire' && $dossier->delegataire->capcee_enabled)
                 <fieldset class="sm:col-span-2 space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-3">
                     <legend class="font-semibold">Transmission automatique CAPCEE</legend>
@@ -49,8 +49,8 @@
         </fieldset>
         <p class="text-sm font-medium" role="status" data-document-effect></p>
         <div><label class="gc-label" for="document-description">Description / observations</label><textarea id="document-description" name="description" class="gc-input" rows="3" maxlength="10000">{{ old('description') }}</textarea></div>
-        <label class="gc-file-drop" for="document"><x-nav-icon name="upload" /><span><strong>Choisir ou déposer un fichier</strong><small>{{ \App\Services\DocumentUpload::LIMIT_LABEL }} maximum par fichier · PDF pour les rapports, images ou documents Office pour les pièces libres.</small></span>
-            <input id="document" name="document" type="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx" class="block w-full min-w-0 text-sm" data-document-max-bytes="{{ \App\Services\DocumentUpload::MAX_BYTES }}">
+        <label class="gc-file-drop" for="document"><x-nav-icon name="upload" /><span><strong>Choisir ou déposer un fichier</strong><small>{{ \App\Services\DocumentUpload::LIMIT_LABEL }} maximum par fichier · Excel (.xls, .xlsx) dans « Document libre » · PDF uniquement pour un rapport.</small></span>
+            <input id="document" name="document" type="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xls,.xlsx" class="block w-full min-w-0 text-sm" data-document-max-bytes="{{ \App\Services\DocumentUpload::MAX_BYTES }}">
         </label>
         <x-content-audience :value="old('audience', old('document_type') === 'report' ? 'shared' : 'client')" />
         <footer class="gc-dialog-actions">

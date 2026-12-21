@@ -136,6 +136,20 @@ it('restricts categories and all side effects on a read-only account, including 
         'document' => UploadedFile::fake()->createWithContent('test.pdf', $this->pdf)])->assertForbidden();
 });
 
+it('only displays an untyped historical verdict on its own shared file to users with report access', function () {
+    DB::table('legacy_records')->insert(['source_table' => 'dossier_document', 'source_id' => 71,
+        'dossier_id' => $this->report->id, 'payload' => json_encode(['name' => 'Ancienne pièce', 'is_private' => false,
+            'is_delegataire' => true, 'status' => 'NV'])]);
+    $url = route('client.dossiers.show', $this->report);
+    $badge = 'data-report-outcome="unverifiable"';
+    foreach ([$this->client, $this->owner, $this->member] as $actor) {
+        $this->actingAs($actor)->get($url)->assertOk()->assertSee('Ancienne pièce')->assertSee($badge, false);
+        $this->get(route('client.dossiers'))->assertOk()->assertDontSee($badge, false);
+    }
+    $this->member->forceFill(['portal_permissions' => ['documents' => true]])->save();
+    $this->get($url)->assertOk()->assertSee('Ancienne pièce')->assertDontSee($badge, false);
+});
+
 it('enforces preview and download separately on native reports, archives and ZIP', function () {
     Storage::disk('local')->put('collected/test.pdf', $this->pdf);
     Storage::disk('local')->put('manifest.list0', "test.pdf\0");
@@ -143,9 +157,10 @@ it('enforces preview and download separately on native reports, archives and ZIP
         'crm.collected_documents_manifest' => Storage::disk('local')->path('manifest.list0')]);
     DB::table('legacy_records')->insert(['source_table' => 'dossier_document', 'source_id' => 70,
         'dossier_id' => $this->report->id, 'payload' => json_encode(['name' => 'Rapport historique', 'document_type' => 'report',
-            'path' => 'test.pdf', 'is_private' => false, 'is_delegataire' => true, 'status' => 'Non satisfaisant'])]);
+            'path' => 'test.pdf', 'is_private' => false, 'is_delegataire' => true, 'control_outcome' => 'NS'])]);
     $urls = [route('client.documents.download', $this->document), route('client.dossiers.archive', [$this->report, 70])];
     $this->actingAs($this->member)->get(route('client.dossiers.show', $this->report))->assertOk()
+        ->assertSee('data-report-outcome="satisfactory"', false)->assertSee('data-report-outcome="unsatisfactory"', false)
         ->assertSee('data-document-preview-only', false)->assertDontSee('data-document-download=', false);
     foreach ($urls as $url) {
         $this->get($url.'?preview=1')->assertOk()->assertHeader('Content-Type', 'application/pdf');
@@ -154,7 +169,8 @@ it('enforces preview and download separately on native reports, archives and ZIP
     $this->get(route('client.report-exports.index'))->assertForbidden();
     $this->member->forceFill(['portal_permissions' => ['documents' => true]])->save();
     $this->get(route('client.dossiers.show', $this->report))->assertOk()->assertDontSee('Rapport historique')
-        ->assertDontSee('Résultat partagé')->assertDontSee('Satisfaisant');
+        ->assertDontSee('Résultat partagé')->assertDontSee('Satisfaisant')->assertDontSee('data-report-outcome=', false);
+    $this->get(route('client.dossiers'))->assertOk()->assertDontSee('data-report-outcome=', false);
     foreach ($urls as $url) {
         $this->get($url.'?preview=1')->assertNotFound();
     }

@@ -30,15 +30,19 @@ final class PortalLotDetails
         }
         $allowed = $this->access->dossiers($actor)->whereKey($dossierIds->all())->select('dossiers.id')->withCount('operations')->get()->keyBy('id');
         $operations = $operations->filter(fn (DossierOperation $operation): bool => $allowed->has($operation->dossier_id));
-        $reports = $this->access->allows($actor, 'view_reports') ? $this->reports($actor, $operations, $allowed) : [];
+        $outcomesOnly = $actor->externalClient->kind === 'client';
+        $reports = $this->access->allows($actor, 'view_reports') ? $this->reports($actor, $operations, $allowed, $outcomesOnly) : [];
 
-        return $rows->mapWithKeys(function (LotAppointment $row) use ($operations, $reports): array {
+        return $rows->mapWithKeys(function (LotAppointment $row) use ($operations, $reports, $outcomesOnly): array {
             $operation = $operations->get($row->id);
             if (! $operation) {
                 return [];
             }
             $appointment = $row->appointment;
             $report = $reports[$operation->id] ?? null;
+            if ($outcomesOnly) {
+                return [$row->id => ['report' => $report]];
+            }
 
             return [$row->id => [
                 'appointment' => $appointment?->status === Appointment::STATUS_SCHEDULED ? $appointment : null,
@@ -57,8 +61,7 @@ final class PortalLotDetails
             return [];
         }
 
-        $operations = $page->flatMap->operations->filter(fn ($operation) =>
-            DossierStatusCatalog::describe($operation->legacy_status)['key'] === 'report');
+        $operations = $page->flatMap->operations;
         if ($operations->isEmpty()) {
             return [];
         }
@@ -68,7 +71,7 @@ final class PortalLotDetails
 
     private function reports(User $actor, Collection $operations, Collection $dossiers, bool $outcomesOnly = false): array
     {
-        $query = DossierDocument::query()->select(['id', 'dossier_id', 'dossier_operation_id', 'control_outcome', 'inspected_on'])
+        $query = DossierDocument::query()->select(['id', 'dossier_id', 'dossier_operation_id', 'document_type', 'control_outcome', 'inspected_on'])
             ->where($this->access->audienceColumn($actor), true)
             ->where('document_type', 'report')->where('mime_type', 'application/pdf');
         $reportIds = $operations->pluck('report_document_id')->filter()->unique()->values();
@@ -93,8 +96,7 @@ final class PortalLotDetails
             $document = $operation->report_document_id ? $pointed->get($operation->report_document_id) : $byOperation->get($operation->id);
             if ($document && (int) $document->dossier_id === (int) $operation->dossier_id
                 && ($document->dossier_operation_id === null || (int) $document->dossier_operation_id === (int) $operation->id)) {
-                $outcome = self::outcome($document->control_outcome)
-                    ?? ($operation->report_document_id ? self::outcome($operation->control_outcome) : null);
+                $outcome = $document->reportOutcome([$operation]);
                 if ($outcomesOnly) {
                     return [$operation->id => ['outcome' => $outcome]];
                 }
@@ -106,27 +108,21 @@ final class PortalLotDetails
             $record = $archives->get($operation->dossier_id);
             if (! $operation->report_document_id && $record) {
                 $source = json_decode($record->payload, true) ?: [];
+                $outcome = ReportOutcome::fromArchive($source);
                 if ($outcomesOnly) {
-                    return [$operation->id => ['outcome' => self::outcome($source['status'] ?? $source['control_outcome'] ?? null)]];
+                    return [$operation->id => ['outcome' => $outcome]];
                 }
                 if ($this->collected->reportFile($actor, $dossiers[$operation->dossier_id], $record) !== null) {
                     $date = is_string($source['date_rdv'] ?? null) ? substr($source['date_rdv'], 0, 10) : '';
                     $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
 
                     return [$operation->id => ['url' => route('client.dossiers.archive', [$operation->dossier_id, $record->source_id, 'preview' => 1]),
-                        'outcome' => self::outcome($source['status'] ?? $source['control_outcome'] ?? null),
+                        'outcome' => $outcome,
                         'inspected_on' => $parsed && $parsed->format('Y-m-d') === $date ? $parsed->format('d/m/Y') : null]];
                 }
             }
 
             return [];
         })->all();
-    }
-
-    private static function outcome(mixed $value): ?string
-    {
-        $key = is_string($value) ? ReportOutcome::normalize($value) : null;
-
-        return PostVisitWorkflow::OUTCOMES[$key] ?? null;
     }
 }

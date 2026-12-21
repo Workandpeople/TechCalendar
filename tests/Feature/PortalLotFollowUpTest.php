@@ -69,7 +69,7 @@ it('shows the progress, forecast and only the report shared for the visible oper
     $this->operation->forceFill(['report_document_id' => $doc->id, 'inspected_on' => '2026-12-08'])->save();
 
     $this->get(route('manager.lots.show', $this->lot))->assertOk()->assertSee(route('v2.documents.download', [$doc, 'preview' => 1]))
-        ->assertSee('Visite : 08/12/2026');
+        ->assertSee('Visite : 08/12/2026')->assertSee('data-report-outcome="unsatisfactory"', false)->assertSee('(à valider)');
     $this->actingAs($this->delegate)->get(route('client.lots'))->assertOk()
         ->assertSee('Remise prévisionnelle : 22/12/2026')->assertSee('Taux cible des contrôles : 20,00 %')->assertSee('1 / 2');
     $this->get($this->show)->assertOk()->assertSee('10/12/2026 14:30')->assertSee('08/12/2026')
@@ -77,7 +77,7 @@ it('shows the progress, forecast and only the report shared for the visible oper
     $this->get(route('client.documents.download', [$doc, 'preview' => 1]))->assertNotFound();
     $doc->update(['delegataire_visible' => true]);
     $this->get($this->show)->assertOk()->assertSee(route('client.documents.download', [$doc, 'preview' => 1]))
-        ->assertSee('Ouvrir le rapport')->assertSee('Non satisfaisant');
+        ->assertSee('Ouvrir le rapport')->assertSee('Non satisfaisant')->assertSee('data-report-outcome="unsatisfactory"', false);
     $this->get(route('client.documents.download', [$doc, 'preview' => 1]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
 
     $this->delegate->forceFill(['portal_permissions' => [...ClientAccess::defaults('delegataire'), 'documents' => false]])->save();

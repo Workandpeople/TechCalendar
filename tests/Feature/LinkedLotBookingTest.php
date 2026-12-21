@@ -65,6 +65,42 @@ it('offers a precise adjacent row and requires separate consent for placing and 
         ->and(Appointment::count())->toBe(2);
 });
 
+it('offers a scheduled twin from every edit entry point and updates it only after confirmation', function (string $entryPoint) {
+    $initial = ($this->place)()->assertCreated()->json('linked_lot_offer.token');
+    ($this->confirmPair)($initial)->assertOk();
+    $anchor = $this->first->fresh()->appointment;
+    $neighbor = $this->second->fresh()->appointment;
+    $operation = $anchor->dossierOperation;
+    $newTech = User::factory()->create(['role' => 2, 'admin' => false, 'day_start_time' => '08:00', 'day_end_time' => '18:00',
+        'latitude' => 48.84, 'longitude' => 2.39, 'notification_mail_enabled' => false, 'notification_push_enabled' => false]);
+    $newTech->services()->attach($this->service);
+    $newTech->departments()->attach('75');
+    $assignment = ['technician_id' => $newTech->id, 'updated_at' => $anchor->updated_at->toIso8601String()];
+    $slot = [...$assignment, 'starts_at' => '2026-12-08T11:15:00+01:00', 'duration_minutes' => 55];
+
+    $response = match ($entryPoint) {
+        'details' => $this->patchJson(route('planner.tracking.appointments.details', $anchor), $slot + $anchor->only(['address', 'latitude', 'longitude'])),
+        'planning assignment' => $this->patchJson(route('planner.tracking.appointments.technician', $anchor), $assignment),
+        'dossier assignment' => $this->patchJson(route('v2.dossiers.appointments.technician', [$operation->dossier, $anchor]),
+            $assignment + ['version' => $operation->dossier->version]),
+        'quick reschedule' => $this->patchJson(route('v2.dossiers.appointments.reschedule', [$operation->dossier, $operation]),
+            $slot + ['appointment_id' => $anchor->id, 'version' => $operation->dossier->version]),
+    };
+    $offer = $response->assertOk()->assertJsonPath('linked_lot_offer.move', true)->json('linked_lot_offer');
+    expect($anchor->fresh()->technician_id)->toBe($newTech->id)
+        ->and($neighbor->fresh()->technician_id)->toBe($this->tech->id)
+        ->and($neighbor->fresh()->starts_at->equalTo($neighbor->starts_at))->toBeTrue();
+
+    ($this->confirmPair)($offer['token'])->assertOk()->assertJsonPath('appointment_id', $neighbor->id);
+    $anchor->refresh();
+    $neighbor->refresh();
+    expect($neighbor->technician_id)->toBe($newTech->id)
+        ->and($neighbor->starts_at->equalTo($anchor->starts_at))->toBeTrue()
+        ->and($neighbor->starts_at->format('d/m/Y H:i'))->toBe(in_array($entryPoint, ['details', 'quick reschedule'], true) ? '08/12/2026 11:15' : '07/12/2026 10:00')
+        ->and($neighbor->duration_minutes)->toBe(60)
+        ->and(Appointment::count())->toBe(2);
+})->with(['details', 'planning assignment', 'dossier assignment', 'quick reschedule']);
+
 it('uses the verified lot coordinates for a prepared neighboring fiche without recalculating the address', function () {
     $neighbor = app(LotDossiers::class)->prepare($this->second);
     $neighbor->dossier->forceFill(['inspection_geocode' => null])->save();
@@ -186,6 +222,36 @@ it('offers to place an unbooked neighbor when replacing its paired appointment',
     expect($this->second->fresh()->appointment_id)->toBeNull();
     ($this->confirmPair)($next['token'])->assertOk();
     expect($this->second->fresh()->appointment->starts_at->equalTo($first->fresh()->starts_at))->toBeTrue();
+})->with(['quick replacement' => [false], 'calendar replacement' => [true]]);
+
+it('offers to move the scheduled twin when a withdrawn appointment receives a new reservation', function (bool $viaCalendar) {
+    ($this->confirmPair)(($this->place)()->assertCreated()->json('linked_lot_offer.token'))->assertOk();
+    $previous = $this->first->fresh()->appointment;
+    $neighbor = $this->second->fresh()->appointment;
+    $operation = $previous->dossierOperation;
+    $this->patch(route('v2.dossiers.operations.status', [$operation->dossier, $operation]), [
+        'version' => $operation->dossier->version, 'status' => 'problem',
+    ])->assertRedirect();
+    expect($this->first->fresh()->appointment_id)->toBeNull();
+
+    $slot = [...$this->slot, 'starts_at' => '2026-12-08T11:00:00+01:00'];
+    if ($viaCalendar) {
+        $request = ['crm_appointment_id' => 'rebook-'.$operation->id];
+        $context = $this->postJson(route('planner.book.analyze'), $request)->assertOk()->json('crm_appointment.reschedule_context');
+        $response = $this->postJson(route('planner.book.appointments.store'), $slot + $request + ['reschedule_context' => $context]);
+    } else {
+        $response = $this->patchJson(route('v2.dossiers.appointments.reschedule', [$operation->dossier, $operation]), $slot + [
+            'appointment_id' => null, 'version' => $operation->dossier->fresh()->version, 'updated_at' => null,
+        ]);
+    }
+    $offer = $response->assertOk()->assertJsonPath('linked_lot_offer.move', true)->json('linked_lot_offer');
+    expect($neighbor->fresh()->starts_at->equalTo($neighbor->starts_at))->toBeTrue();
+    ($this->confirmPair)($offer['token'])->assertOk()->assertJsonPath('appointment_id', $neighbor->id);
+
+    $replacement = $this->first->fresh()->appointment;
+    expect($replacement->id)->not->toBe($previous->id)
+        ->and($neighbor->fresh()->starts_at->equalTo($replacement->starts_at))->toBeTrue()
+        ->and(Appointment::query()->onPlanning()->count())->toBe(2);
 })->with(['quick replacement' => [false], 'calendar replacement' => [true]]);
 
 it('offers a neighboring problem appointment even after its old slot was withdrawn or passed', function (bool $withdrawn, bool $viaCalendar) {

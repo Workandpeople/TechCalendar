@@ -167,6 +167,8 @@
             return /^https?:\/\//i.test(normalizedUrl) ? normalizedUrl : '';
         };
 
+        @include('planner.partials.report-outcome-script')
+
         const renderTechSheetDocuments = (documents) => {
             const list = document.getElementById('tech-sheet-documents');
             const count = document.getElementById('tech-sheet-documents-count');
@@ -190,6 +192,7 @@
                     <div class="flex items-center justify-between gap-3 rounded-lg border px-3 py-2" style="border-color:var(--gc-border);background:#ffffff;">
                         <div class="min-w-0">
                             <p class="truncate text-sm font-medium" style="color:var(--gc-text);">${techEscapeHtml(name)}</p>
+                            ${renderReportOutcome(document.outcome)}
                             ${scope ? `<p class="mt-0.5 truncate text-xs" style="color:var(--gc-text-soft);">${techEscapeHtml(scope)}</p>` : ''}
                         </div>
                         ${url

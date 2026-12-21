@@ -19,13 +19,12 @@ use App\Services\Crm\AppointmentComments;
 use App\Services\Crm\AppointmentDateTime;
 use App\Services\Crm\AppointmentEditor;
 use App\Services\Crm\AppointmentProblemReport;
-use App\Services\Crm\AppointmentTimeline;
+use App\Services\Crm\LinkedLotBooking;
 use App\Services\Crm\PostVisitWorkflow;
 use App\Services\Crm\TrackingSearchPage;
 use App\Services\Mymar\MymarCalendarFeed;
 use App\Services\Mymar\MymarCalendarSearch;
 use Carbon\Carbon;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -248,15 +247,10 @@ class PlannerTrackingController extends Controller
             ->map(fn ($id): int => (int) $id)
             ->unique()
             ->values();
-        $limit = (int) ($payload['limit'] ?? 50);
-
         $appointmentsQuery = $this->appointmentDetailsQuery()
             ->when($technicianIds->isNotEmpty(), fn ($query) => $query->whereIn('technician_id', $technicianIds))
-            ->when(! empty($payload['service_id']), fn ($query) => $query->where('service_id', (int) $payload['service_id']))
             ->when(! empty($payload['date_from']), fn ($query) => $query->where('starts_at', '>=', Carbon::parse($payload['date_from'])->startOfDay()))
             ->when(! empty($payload['date_to']), fn ($query) => $query->where('starts_at', '<=', Carbon::parse($payload['date_to'])->endOfDay()));
-
-        AppointmentTimeline::apply($appointmentsQuery, $payload['period'] ?? 'all', CarbonImmutable::now('Europe/Paris'));
 
         match ($payload['appointment_status'] ?? 'all') {
             'active' => $appointmentsQuery->whereNull('appointments.deleted_at')->where('status', Appointment::STATUS_SCHEDULED),
@@ -296,13 +290,9 @@ class PlannerTrackingController extends Controller
             });
         }
 
-        $page = (int) ($payload['page'] ?? 1);
         $mar = ($payload['source'] ?? 'all') === 'cofrac' ? ['events' => [], 'state' => 'not_requested', 'message' => '']
-            : app(MymarCalendarSearch::class)->search([...$payload, 'technician_ids' => $technicianIds->all()]);
-        if (($payload['source'] ?? 'all') === 'mar') {
-            $appointmentsQuery->whereRaw('1=0');
-        }
-        $result = app(TrackingSearchPage::class)->paginate($appointmentsQuery, $mar['events'], $page, $limit, $payload['sort'] ?? 'starts_desc');
+            : app(MymarCalendarSearch::class)->search([...$payload, 'technician_ids' => $technicianIds->all(), 'period' => 'all', 'service_id' => null]);
+        $result = app(TrackingSearchPage::class)->filteredPage($appointmentsQuery, $mar, $payload);
         $nativeIds = array_column(array_filter($result['rows'], fn ($row) => $row['native'] === 1), 'id');
         $appointments = $nativeIds === [] ? collect() : $appointmentsQuery->whereKey($nativeIds)->get();
         $nativeEvents = $this->appointmentEvents($appointments, $appointmentMailData)->keyBy('id');
@@ -312,9 +302,10 @@ class PlannerTrackingController extends Controller
             'appointments' => $events,
             'mymar' => array_diff_key($mar, ['events' => true]),
             'count' => $events->count(),
-            'limit' => $limit,
+            'filter_counts' => $result['filter_counts'],
+            'limit' => $result['limit'],
             'total' => $result['total'],
-            'page' => $page,
+            'page' => $result['page'],
             'last_page' => $result['last_page'],
         ]);
     }
@@ -471,7 +462,7 @@ class PlannerTrackingController extends Controller
 
             return response()->json(['message' => 'Rendez-vous mis à jour.', 'event' => $event,
                 'linked_lot_offer' => $updated->wasChanged(['starts_at', 'ends_at', 'technician_id'])
-                    ? rescue(fn () => app(\App\Services\Crm\LinkedLotBooking::class)->offer($request->user(), $updated, true)) : null,
+                    ? rescue(fn () => app(LinkedLotBooking::class)->offer($request->user(), $updated, move: true)) : null,
                 'appointment' => ['id' => $record->id, 'start' => $event['start'], 'end' => $event['end'], ...$event['extendedProps']]]);
         }
 
@@ -576,7 +567,9 @@ class PlannerTrackingController extends Controller
                 'id' => $updated->technician_id, 'name' => $updated->technician->full_name_with_departments,
                 'address' => $updated->technician->address, 'latitude' => $updated->technician->latitude,
                 'longitude' => $updated->technician->longitude,
-            ], 'updated_at' => $updated->updated_at?->toIso8601String()]);
+            ], 'updated_at' => $updated->updated_at?->toIso8601String(),
+                'linked_lot_offer' => $updated->wasChanged('technician_id')
+                    ? rescue(fn () => app(LinkedLotBooking::class)->offer($request->user(), $updated, move: true)) : null]);
         }
 
         $appointment = Appointment::query()

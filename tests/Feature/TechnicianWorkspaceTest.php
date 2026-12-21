@@ -7,6 +7,7 @@ use App\Models\Lot;
 use App\Models\LotAppointmentDocument;
 use App\Models\Service;
 use App\Models\User;
+use App\Services\AppointmentDocumentSerializer;
 use App\Services\Tech\TechnicianWorkspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -76,6 +77,21 @@ it('supports date navigation an empty day and a visit spanning midnight', functi
     $this->get(route('tech.planning', ['date' => '2026-10-29']))->assertOk()->assertViewHas('dayCards', fn ($cards) => $cards->count() === 1);
     $this->get(route('tech.planning', ['date' => '2026-11-01']))->assertOk()->assertSee('Aucune intervention ce jour');
     $this->getJson(route('tech.planning', ['date' => 'bad']))->assertUnprocessable();
+});
+
+it('keeps native and historical outcomes in the technician workspace and calendar document payload', function () {
+    $this->native->update(['document_type' => 'report', 'dossier_operation_id' => $this->operation->id]);
+    $this->operation->forceFill(['control_outcome' => 'satisfactory', 'report_document_id' => $this->native->id])->save();
+    DB::table('legacy_records')->where('source_id', 123)->update(['payload' => json_encode([
+        'name' => 'Rapport historique', 'path' => 'history.pdf', 'document_type' => 'report', 'control_outcome' => 'NS',
+    ])]);
+    $this->get(route('tech.appointments.show', $this->appointment))->assertOk()
+        ->assertSee('data-report-outcome="satisfactory"', false)->assertSee('data-report-outcome="unsatisfactory"', false);
+
+    $this->actingAs(User::factory()->create(['role' => 0, 'admin' => false]));
+    $files = collect(app(AppointmentDocumentSerializer::class)->forAppointment($this->appointment))->keyBy('id');
+    expect($files['dossier-'.$this->native->id]['outcome'])->toBe('satisfactory')
+        ->and($files['collected-123']['outcome'])->toBe('unsatisfactory');
 });
 
 it('shows owned dossier archive and lot documents without exposing management actions or storage paths', function () {

@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'row_number',
     'source',
     'customer_name',
+    'engagement_date',
     'company_name',
     'site_name',
     'installer_name',
@@ -91,6 +92,18 @@ class LotAppointment extends Model
             self::STATUS_PLACED => 'Placé',
             self::STATUS_CONTACT_PROCESSED => 'Traité par téléphone',
         ];
+    }
+
+    public function isProcessedContact(): bool
+    {
+        return ! $this->appointment_id && $this->processing_mode === self::PROCESSING_MODE_CONTACT
+            && $this->status === self::STATUS_CONTACT_PROCESSED && $this->contact_processed_at !== null;
+    }
+
+    public function hasGlobalPlusSlot(): bool
+    {
+        return $this->isProcessedContact()
+            || ($this->appointment_id && $this->processing_mode === self::PROCESSING_MODE_PHYSICAL);
     }
 
     public function statusLabel(): string

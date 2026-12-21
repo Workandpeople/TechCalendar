@@ -53,6 +53,7 @@ export type AppointmentDetails = {
 
 export type PlanningAppointmentDocument = {
   id: number | string | null;
+  outcome?: 'satisfactory' | 'unsatisfactory' | 'unverifiable' | null;
   scope: string | null;
   name: string;
   comment: string | null;

@@ -2,7 +2,7 @@
 
 ## Format accepté
 
-Les nouveaux imports utilisent le modèle Excel à 14 colonnes validé le 17 septembre 2026 (ou son export CSV). Les en-têtes doivent être sur la première ligne non vide, dans l'ordre A à N. Les variations d'accents, de casse et de retours à la ligne sont tolérées. Aucun champ métier n'est extrait ou choisi par l'IA.
+Les nouveaux imports utilisent le modèle Excel à 14 colonnes validé le 17 septembre 2026 (ou son export CSV). Les en-têtes doivent être sur la première ligne non vide, dans l'ordre A à N avec une colonne O facultative. Les variations d'accents, de casse et de retours à la ligne sont tolérées. Aucun champ métier n'est extrait ou choisi par l'IA.
 
 | Colonne | Destination |
 | --- | --- |
@@ -14,6 +14,9 @@ Les nouveaux imports utilisent le modèle Excel à 14 colonnes validé le 17 sep
 | J, K, L : adresse, code postal, ville du siège | Adresse du bénéficiaire, distincte du lieu d'inspection |
 | M : SIREN du professionnel | Rapprochement de l'installateur dans Coffrac et Global+ |
 | N : raison sociale du professionnel | Nom de l'installateur |
+| O : Date d'engagement (facultative) | Signature du devis (JJ/MM/AAAA ou date Excel) |
+
+Sans date, la prestation choisie reste celle du lot. Avec une date, les variantes du même code CEE sont comparées par ligne, bornes incluses. Si des variantes datées existent, une seule doit correspondre. En cas de chevauchement ou de période non couverte, l'import signale la ligne à corriger.
 
 Le délégataire reste choisi dans TechCalendar à la création du lot. Pour Global+, le client est proposé uniquement si son nom correspond exactement au délégataire (ou à sa raison sociale Coffrac), après normalisation des accents et de la casse. Les correspondances ambiguës restent à sélectionner. Sans correspondance, le choix manuel requiert une confirmation explicite. Le bénéficiaire et l'installateur ne servent jamais à choisir le client. Le bloc client transmet l'identifiant d'adresse et les coordonnées du client Global+ choisi, sans les remplacer par celles du bénéficiaire.
 

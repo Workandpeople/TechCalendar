@@ -18,12 +18,15 @@
                             @csrf <input type="hidden" name="version" value="{{ $dossier->version }}">
                             <label class="gc-label" for="service-operation-{{ $operation->id }}">Fiche / prestation</label>
                             <select id="service-operation-{{ $operation->id }}" name="service_id" class="gc-input" data-searchable @disabled($operation->report_document_id || $billingSummary['tone'] !== 'slate' || $state === 'report')>
-                                <option value="">Choisir une fiche</option>@foreach ($services as $service)<option value="{{ $service->id }}" @selected($operation->service_id === $service->id)>{{ $service->name }}</option>@endforeach
+                                <option value="">Choisir une fiche</option>@foreach ($services as $service)
+                                    @continue(!$service->coversEngagement($operation->lot_appointments_min_engagement_date) || !$service->coversEngagement($operation->lot_appointments_max_engagement_date))
+                                    <option value="{{ $service->id }}" @selected($operation->service_id === $service->id)>{{ $service->name }}</option>@endforeach
                             </select><p class="mt-1 text-xs text-slate-500" role="status" data-service-feedback>Modification immédiate · Les horaires du RDV sont conservés.</p>
                         </form>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         <span data-operation-state><x-dossier-status :status="$operation->legacy_status" /></span>
+                        <x-report-outcome :outcome="$operation->internalReportOutcome()" />
                         <span class="text-sm text-slate-500" data-operation-appointments-count>{{ $operation->appointments_count }} RDV lié(s)</span>
                     </div>
                     <div class="gc-dossier-operation-booking">

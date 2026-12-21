@@ -38,6 +38,7 @@ class ManagerServiceController extends Controller
             $query->where('name', 'like', "%{$search}%");
         }
 
+        $typeCounts = (clone $query)->toBase()->selectRaw('type, COUNT(*) as amount')->groupBy('type')->pluck('amount', 'type');
         if (! empty($validated['type'])) {
             $query->where('type', $validated['type']);
         }
@@ -57,7 +58,7 @@ class ManagerServiceController extends Controller
 
         return view('manager.services.index', [
             'services' => $services,
-            'types' => Service::TYPES,
+            'types' => Service::TYPES, 'typeCounts' => $typeCounts,
             'technicians' => $technicians,
             'bookingConfirmationTemplates' => config('crm.v2_enabled')
                 ? MailTemplate::query()->where('is_active', true)->orderBy('name')->get(['id', 'name'])
@@ -119,6 +120,8 @@ class ManagerServiceController extends Controller
             'type' => ['required', Rule::in(Service::TYPES)],
             'name' => ['required', 'string', 'max:190'],
             'average_duration_minutes' => ['required', 'integer', 'min:5', 'max:1440'],
+            'valid_from' => ['nullable', 'date_format:Y-m-d'],
+            'valid_until' => ['nullable', 'date_format:Y-m-d', ...($request->filled('valid_from') ? ['after_or_equal:valid_from'] : [])],
             'booking_confirmation_template_id' => ['sometimes', Rule::prohibitedIf(! config('crm.v2_enabled')), 'nullable',
                 'integer', Rule::exists('mail_templates', 'id')->where('is_active', true)->whereNull('deleted_at')],
         ]);
@@ -138,7 +141,7 @@ class ManagerServiceController extends Controller
             'type' => $payload['type'],
             'name' => $payload['name'],
             'average_duration_minutes' => (int) $payload['average_duration_minutes'],
-            ...array_intersect_key($payload, ['booking_confirmation_template_id' => true]),
+            ...array_intersect_key($payload, ['booking_confirmation_template_id' => true, 'valid_from' => true, 'valid_until' => true]),
         ];
     }
 

@@ -76,7 +76,7 @@ it('honours source technician service and date filters for MAR results', functio
 it('returns a coverage warning instead of claiming a complete empty MAR search when cache is unavailable', function () {
     Cache::forget($this->pilot->cacheKey());
     $this->actingAs($this->planner)->postJson(route('planner.tracking.search'), ['source' => 'mar'])->assertOk()
-        ->assertJsonPath('total', 0)->assertJsonPath('mymar.state', 'unavailable')
+        ->assertJsonPath('total', 0)->assertJsonPath('mymar.state', 'unavailable')->assertJsonMissingPath('filter_counts.source.mar')
         ->assertJsonPath('mymar.message', fn ($message) => str_contains($message, 'indisponible'));
 });
 
@@ -96,7 +96,11 @@ it('filters native and MAR visits using the same past current and future boundar
     $feed = Mockery::mock(MymarCalendarFeed::class);
     $feed->shouldReceive('window')->andReturn(['events' => $events, 'state' => 'observing']);
     app()->instance(MymarCalendarFeed::class, $feed);
-    $this->actingAs($this->planner)->postJson(route('planner.tracking.search'), ['period' => $period])->assertOk()->assertJsonPath('total', $expected);
+    $this->actingAs($this->planner)->postJson(route('planner.tracking.search'), ['period' => $period, 'limit' => 1])
+        ->assertOk()->assertJsonPath('total', $expected)->assertJsonPath('filter_counts.source.all', $expected)
+        ->assertJsonPath('filter_counts.period.ongoing', 2)->assertJsonPath('filter_counts.period.past', 2)
+        ->assertJsonPath('filter_counts.period.upcoming', 2)->assertJsonPath('filter_counts.source.mar', (int) ($expected / 2))
+        ->assertJsonPath('filter_counts.service_id.'.$this->cofracService->id, (int) ($expected / 2));
 })->with([['past', 2], ['ongoing', 2], ['upcoming', 2], ['all', 6]]);
 
 it('keeps mixed source pagination stable in every supported sort order', function (string $sort) {

@@ -4,7 +4,9 @@ namespace App\Services\Crm;
 
 use App\Models\Appointment;
 use App\Models\Dossier;
+use App\Models\ExternalDelegataire;
 use App\Models\LotAppointment;
+use App\Models\Service;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -23,7 +25,7 @@ class ClientPortal
         $query = $this->access->dossiers($actor);
         $showClientCompanies = $actor->externalClient->kind === 'delegataire';
         $showProcessing = $this->access->allows($actor, 'process_dossiers')
-            && (blank($filters['status'] ?? null) || $filters['status'] === 'report');
+            && (blank($filters['status'] ?? null) || in_array($filters['status'], ['report', 'non_compliant'], true));
         if (! $showProcessing) {
             unset($filters['processing']);
         }
@@ -74,15 +76,19 @@ class ClientPortal
         if ($showClientCompanies) {
             PortalDossierProfessional::select($query, $actor->external_client_id);
         }
+        $processingCounts = [];
         if ($showProcessing) {
+            $scope = (clone $query)->select('dossiers.id');
+            $this->processing->select($scope, $actor);
+            $totals = DB::query()->fromSub($scope, 'visible')->selectRaw('COUNT(*) AS total, COUNT(portal_processed_at) AS done')->first();
+            $processingCounts = ['pending' => $totals->total - $totals->done, 'processed' => $totals->done];
             $this->processing->select($query, $actor);
             if (filled($filters['processing'] ?? null)) {
                 $this->processing->filter($query, $actor, $filters['processing']);
             }
         }
 
-        $showResults = (blank($filters['status'] ?? null) || $filters['status'] === 'report')
-            && in_array('report', $allowed, true) && $this->access->allows($actor, 'view_reports');
+        $showResults = $this->access->allows($actor, 'view_reports');
         $page = $query->when($showResults && $serviceIds !== [], fn ($query) => $query->withCount('operations'))->with([
             'operations' => fn ($operations) => $operations->with('service')
                 ->when($serviceIds !== [], fn ($query) => $query->whereIn('service_id', $serviceIds)),
@@ -101,15 +107,21 @@ class ClientPortal
             }])->when($showClientCompanies, fn ($query) => $query->with('client:id,name,company_name'))
             ->latest('id')->paginate(25)->withQueryString();
 
-        return ['dossiers' => $page,
+        $visible = $this->access->dossiers($actor);
+        $serviceTotals = DB::table('dossier_operations')->whereIn('dossier_id', (clone $visible)->select('dossiers.id'))
+            ->selectRaw('service_id, COUNT(DISTINCT dossier_id) as dossier_count')->groupBy('service_id');
+        $companyTotals = $visible->selectRaw('dossiers.client_id, COUNT(*) as dossier_count')->groupBy('dossiers.client_id');
+
+        return ['dossiers' => $page, 'processingCounts' => $processingCounts,
             'reportOutcomes' => $showResults ? app(PortalLotDetails::class)->listingOutcomes($actor, $page->getCollection()) : [],
             'filters' => $filters, 'categories' => $categories,
             'showClientCompanies' => $showClientCompanies,
             'showProcessing' => $showProcessing,
-            'companies' => $showClientCompanies ? $this->access->dossierCompanies($actor)
+            'companies' => $showClientCompanies ? ExternalDelegataire::query()->joinSub($companyTotals, 'visible_companies', 'visible_companies.client_id', '=', 'external_delegataires.id')
                 ->orderByRaw("COALESCE(NULLIF(TRIM(company_name), ''), name)")->orderBy('id')
-                ->get(['id', 'name', 'company_name']) : collect(),
-            'services' => $this->access->dossierServices($actor)->orderBy('name')->get(['services.id', 'services.name'])];
+                ->get(['id', 'name', 'company_name', 'dossier_count']) : collect(),
+            'services' => Service::query()->joinSub($serviceTotals, 'visible_services', 'visible_services.service_id', '=', 'services.id')
+                ->orderBy('name')->get(['services.id', 'services.name', 'dossier_count'])];
     }
 
     public function dossier(User $actor, Dossier $dossier): array
@@ -118,9 +130,10 @@ class ClientPortal
         $dossier->setAttribute('listing_lot', DossierLotReference::value($dossier));
         $dossier->setAttribute('listing_internal_reference', DossierInternalReference::value($dossier));
         $dossier->load('operations.service');
+        $showOutcomes = $this->access->allows($actor, 'view_reports');
         $documents = $this->access->allows($actor, 'documents')
             ? $dossier->documents()->where($this->access->audienceColumn($actor), true)
-                ->when(! $this->access->allows($actor, 'view_reports'), fn ($q) => $q->where('document_type', '!=', 'report'))
+                ->when(! $showOutcomes, fn ($q) => $q->where('document_type', '!=', 'report'))
                 ->latest('id')->paginate(15, ['*'], 'documents_page')->fragment('client-documents') : null;
         $collected = null;
         $lotDocuments = null;
@@ -131,8 +144,8 @@ class ClientPortal
             $collected->setCollection($collected->getCollection()->filter(fn ($record) => $this->access->canReadLegacyDocument($actor,
                 json_decode($record->payload, true) ?: [], isset($record->client_visible_override) ? (bool) $record->client_visible_override : null,
                 isset($record->delegataire_visible_override) ? (bool) $record->delegataire_visible_override : null))
-                ->map(function ($record) use ($dossier): array {
-                    $document = app(CollectedDossierDocuments::class)->describe($record);
+                ->map(function ($record) use ($dossier, $showOutcomes): array {
+                    $document = app(CollectedDossierDocuments::class)->describe($record, showOutcomes: $showOutcomes);
                     $document['url'] = $document['url'] ? route('client.dossiers.archive', [$dossier, $record->source_id]) : null;
                     try {
                         $document['display_date'] = filled($document['created_at']) ? Carbon::parse($document['created_at'])->format('d/m/Y') : null;
@@ -198,7 +211,8 @@ class ClientPortal
         }
 
         $showUploads = $this->access->allows($actor, ClientAccess::DELEGATAIRE_UPLOAD);
-        $page = $rows->when($showProfessional || $showUploads, fn ($query) => $query->with([
+        $showDetails = $showProfessional || $this->access->allows($actor, 'view_reports');
+        $page = $rows->when($showDetails || $showUploads, fn ($query) => $query->with([
             'crmOperation:id,dossier_id,legacy_status,inspected_on,report_document_id,control_outcome',
             'appointment:id,dossier_operation_id,starts_at,status,external_source',
             'appointment.dossierOperation:id,dossier_id,legacy_status,inspected_on,report_document_id,control_outcome',
@@ -206,7 +220,7 @@ class ClientPortal
             'id', 'customer_name', 'company_name', 'site_name', 'address', 'postal_code', 'city',
             'status', 'processing_mode', 'physical_satisfaction', 'contact_satisfaction',
             ...($showProfessional ? ['installer_name'] : []),
-            ...($showProfessional || $showUploads ? ['appointment_id', 'dossier_operation_id'] : []),
+            ...($showDetails || $showUploads ? ['appointment_id', 'dossier_operation_id'] : []),
         ])->withQueryString();
 
         $requests = app(PortalLotAppointmentRequests::class);
@@ -221,7 +235,7 @@ class ClientPortal
         return ['lot' => $lot, 'stats' => $stats, 'restricted' => $restricted, 'showProfessional' => $showProfessional,
             'professional' => $professional, 'rows' => $page, 'showUploads' => $showUploads,
             'uploadDossiers' => $showUploads ? $this->uploadDossiers($actor, $page->getCollection()) : [],
-            'lotDetails' => $showProfessional ? app(PortalLotDetails::class)->forRows($actor, $page->getCollection()) : [],
+            'lotDetails' => $showDetails ? app(PortalLotDetails::class)->forRows($actor, $page->getCollection()) : [],
             'canRequest' => $canRequest, 'requestHistory' => $requestHistory, 'openCancellations' => $openCancellations];
     }
 

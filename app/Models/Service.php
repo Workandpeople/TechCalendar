@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['type', 'name', 'average_duration_minutes', 'booking_confirmation_template_id'])]
+#[Fillable(['type', 'name', 'average_duration_minutes', 'booking_confirmation_template_id', 'valid_from', 'valid_until'])]
 class Service extends Model
 {
     protected $hidden = ['global_plus_mapping', 'booking_confirmation_template_id'];
@@ -37,6 +37,12 @@ class Service extends Model
             'average_duration_minutes' => 'integer',
             'global_plus_mapping' => 'array',
         ];
+    }
+
+    public function coversEngagement(?string $date): bool
+    {
+        return ! $date || ((! $this->valid_from || $this->valid_from <= $date)
+            && (! $this->valid_until || $this->valid_until >= $date));
     }
 
     public function technicians(): BelongsToMany

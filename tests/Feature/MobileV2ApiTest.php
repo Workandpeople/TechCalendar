@@ -61,13 +61,25 @@ it('rejects invalid or reversed mobile planning dates', function () {
     $this->getJson(route('api.mobile.planning', ['start' => '2026-11-28', 'end' => '2026-11-27']))->assertUnprocessable();
 });
 
+it('includes normalized outcomes on mobile reports but not ordinary attachments', function () {
+    foreach (['free', 'report'] as $type) {
+        $this->dossier->documents()->create(['name' => $type, 'path' => $type.'.pdf', 'mime_type' => 'application/pdf',
+            'size' => 123, 'document_type' => $type, 'control_outcome' => 'unsatisfactory']);
+    }
+    $this->getJson(route('api.mobile.appointments.show', $this->appointment))->assertOk()
+        ->assertJsonPath('documents.0.outcome', 'unsatisfactory')->assertJsonPath('documents.1.outcome', null);
+});
+
 it('lists and streams native documents using the bearer token without browser sessions', function () {
     $document = $this->dossier->documents()->create(['name' => 'Private plan', 'path' => 'crm/test.pdf', 'mime_type' => 'application/pdf', 'size' => 9]);
     Storage::disk('local')->put('crm/test.pdf', "%PDF-1.4\nTest\n%%EOF\n");
     $this->getJson(route('api.mobile.appointments.show', $this->appointment))->assertOk()->assertJsonCount(1, 'documents')
         ->assertJsonPath('can_upload_document', true)->assertJsonPath('can_report', true)
         ->assertJsonPath('documents.0.url', route('api.mobile.documents.download', [$this->appointment, 'dossier', $document->id]));
-    $this->get(route('api.mobile.documents.download', [$this->appointment, 'dossier', $document->id]))->assertOk()->assertStreamed();
+    $download = $this->get(route('api.mobile.documents.download', [$this->appointment, 'dossier', $document->id]))
+        ->assertOk()->assertDownload()->assertHeader('Content-Type', 'application/octet-stream');
+    expect($download->baseResponse)->toBeInstanceOf(\Symfony\Component\HttpFoundation\BinaryFileResponse::class)
+        ->and($download->baseResponse->getFile()->getContent())->toBe("%PDF-1.4\nTest\n%%EOF\n");
     $this->appointment->update(['technician_id' => $this->other->id]);
     $this->getJson(route('api.mobile.appointments.show', $this->appointment))->assertForbidden();
     $this->getJson(route('api.mobile.documents.download', [$this->appointment, 'dossier', $document->id]))->assertForbidden();

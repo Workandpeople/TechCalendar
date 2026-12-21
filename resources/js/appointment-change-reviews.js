@@ -36,6 +36,10 @@ export function initAppointmentChangeReviews(root = document, browser = window) 
             if (selected && !data.services.some(item => String(item.id) === selected)) options.push(new browser.Option('Fiche sélectionnée · 0 RDV', selected));
             services.replaceChildren(...options);
             services.value = selected;
+            for (const option of panel.querySelector('[data-review-status]')?.options || []) {
+                const count = data.statusCounts?.[option.value];
+                if (Number.isSafeInteger(count)) option.textContent = option.dataset.baseLabel + ' (' + count + ')';
+            }
             message.textContent = 'Liste actualisée. La consultation ne marque aucun rendez-vous comme traité.';
             delay = 30000;
         } catch {

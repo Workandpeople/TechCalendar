@@ -85,6 +85,7 @@ test('explicitly displays an incomplete MAR source instead of a false complete t
     }
     assert.equal(ui.sections[0].textContent, '12+');
     assert.deepEqual(ui.sources.map(badge => badge.textContent), ['3', '4', '?']);
+    await ui.tick(4000);
     assert.ok([...ui.timers.values()].some(timer => timer.delay === 15000));
     renderBookingCounts(ui.root, counts(0, 0, 0));
     assert.equal(ui.pending[0].hidden, true);

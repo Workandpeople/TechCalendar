@@ -5,6 +5,8 @@ namespace App\Services\Tech;
 use App\Models\TechnicianIncident;
 use App\Models\User;
 use App\Services\Crm\AppointmentChangeReviews;
+use App\Services\Crm\GroupedFilterCounts;
+use Illuminate\Database\Eloquent\Builder;
 use App\Services\PlanningCounterCache;
 use App\Services\PlanningCounterPerformance;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -40,16 +42,12 @@ class TechnicianIncidentInbox
 
     public function search(User $actor, array $filters): LengthAwarePaginator
     {
-        Gate::forUser($actor)->authorize('viewAny', TechnicianIncident::class);
-        $query = TechnicianIncident::query()->with(['dossier.client:id,name', 'dossier.delegataire:id,name',
+        $query = $this->scope($actor, $filters)->with(['dossier.client:id,name', 'dossier.delegataire:id,name',
             'appointment.lotAppointments:id,appointment_id,lot_id', 'appointment.dossierOperation.lotAppointments:id,dossier_operation_id,lot_id',
             'technician:id,first_name,last_name', 'document', 'handler:id,first_name,last_name',
             'billingReviewer:id,first_name,last_name']);
         if (filled($filters['source'] ?? null)) {
             $query->where('source', $filters['source']);
-        }
-        if (isset($filters['dossier_id'])) {
-            $query->where('dossier_id', $filters['dossier_id']);
         }
         if (($filters['status'] ?? 'pending') !== 'all') {
             $query->where('planning_status', $filters['status'] ?? 'pending');
@@ -58,13 +56,34 @@ class TechnicianIncidentInbox
             Gate::forUser($actor)->authorize('reviewBilling', TechnicianIncident::class);
             $query->where('billing_status', $filters['billing']);
         }
+        if (filled($filters['reason'] ?? null)) {
+            $query->where('reason', $filters['reason']);
+        }
+        $results = $query->orderByDesc('reported_at')->orderByDesc('id')->paginate(20)->withQueryString();
+        $results->getCollection()->where('source', 'mymar')->load(['sourceRequest:id,status,result', 'statusRequest:id,status,result']);
+
+        return $results;
+    }
+
+    public function filterCounts(User $actor, array $filters): array
+    {
+        $filters['status'] ??= 'pending';
+
+        return GroupedFilterCounts::incidents($this->scope($actor, $filters), $filters,
+            Gate::forUser($actor)->allows('reviewBilling', TechnicianIncident::class));
+    }
+
+    private function scope(User $actor, array $filters): Builder
+    {
+        Gate::forUser($actor)->authorize('viewAny', TechnicianIncident::class);
+        $query = TechnicianIncident::query();
+        if (isset($filters['dossier_id'])) {
+            $query->where('dossier_id', $filters['dossier_id']);
+        }
         foreach (['from' => '>=', 'to' => '<='] as $key => $operator) {
             if (filled($filters[$key] ?? null)) {
                 $query->where('reported_at', $operator, $filters[$key].($key === 'from' ? ' 00:00:00' : ' 23:59:59'));
             }
-        }
-        if (filled($filters['reason'] ?? null)) {
-            $query->where('reason', $filters['reason']);
         }
         if (filled($filters['q'] ?? null)) {
             $terms = array_map(fn ($word) => '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word).'%',
@@ -94,10 +113,7 @@ class TechnicianIncidentInbox
             });
         }
 
-        $results = $query->orderByDesc('reported_at')->orderByDesc('id')->paginate(20)->withQueryString();
-        $results->getCollection()->where('source', 'mymar')->load(['sourceRequest:id,status,result', 'statusRequest:id,status,result']);
-
-        return $results;
+        return $query;
     }
 
     public function update(User $actor, TechnicianIncident $incident, array $data): void

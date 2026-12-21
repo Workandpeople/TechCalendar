@@ -13,7 +13,11 @@
             @endif
         @endforeach
     </select>
-    <p class="mt-2 mb-4 text-xs text-slate-500">La sélection préremplit les coordonnées. Elles restent modifiables pour ce dossier. Sans compte lié, aucun accès externe n’est accordé.</p>
+    @if ($role === 'client' && isset($lotTrackingClient))
+        <p class="mt-2 mb-4 text-xs text-slate-500">Client hérité du suivi du lot : <strong>{{ $lotTrackingClient->company_name ?: $lotTrackingClient->name }}</strong>. Pour modifier cette attribution pour le professionnel, utilisez le suivi client du lot.</p>
+    @else
+        <p class="mt-2 mb-4 text-xs text-slate-500">La sélection préremplit les coordonnées. Elles restent modifiables pour ce dossier. Sans compte lié, aucun accès externe n’est accordé.</p>
+    @endif
     <div class="grid gap-3 sm:grid-cols-2">
         @foreach (['name' => 'Nom du contact', 'company_name' => 'Raison sociale', 'email' => 'Email', 'phone' => 'Téléphone', 'address' => 'Adresse', 'postal_code' => 'Code postal', 'city' => 'Ville'] as $field => $label)
             <div class="{{ $field === 'address' ? 'sm:col-span-2' : '' }}"><label class="gc-label" for="{{ $role }}-{{ $field }}">{{ $label }}</label>

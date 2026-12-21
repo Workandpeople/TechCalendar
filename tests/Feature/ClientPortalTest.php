@@ -4,6 +4,7 @@ use App\Models\Appointment;
 use App\Models\Dossier;
 use App\Models\ExternalDelegataire;
 use App\Models\Lot;
+use App\Models\LotAppointment;
 use App\Models\LotImportPreview;
 use App\Models\Service;
 use App\Models\User;
@@ -51,6 +52,30 @@ beforeEach(function () {
 afterEach(function () {
     Http::assertNothingSent();
     Mail::assertNothingOutgoing();
+});
+
+it('keeps the shared report badge after a status change and never assigns it to a previous PDF', function () {
+    $operation = $this->dossier->operations()->sole();
+    $this->lot->appointments()->forceCreate(['customer_name' => 'Alpha', 'source' => LotAppointment::SOURCE_CRM_LINK,
+        'dossier_operation_id' => $operation->id]);
+    $report = ['document_type' => 'report', 'mime_type' => 'application/pdf', 'size' => 256,
+        'client_visible' => true, 'dossier_operation_id' => $operation->id];
+    $this->dossier->documents()->create($report + ['name' => 'Ancien rapport', 'path' => 'old.pdf']);
+    $current = $this->dossier->documents()->create($report + ['name' => 'Rapport actuel', 'path' => 'current.pdf']);
+    $operation->forceFill(['report_document_id' => $current->id, 'control_outcome' => 'unsatisfactory'])->save();
+    $this->actingAs($this->external);
+    $urls = [route('client.dossiers', ['status' => 'non_compliant']), route('client.lots.show', $this->lot),
+        route('client.dossiers.show', $this->dossier)];
+    $badge = 'data-report-outcome="unsatisfactory"';
+    foreach ($urls as $url) {
+        $this->assertStringContainsString($badge, $this->get($url)->assertOk()->getContent(), $url);
+    }
+    $html = $this->get($urls[2])->getContent();
+    expect(substr_count($html, $badge))->toBe(2); // One on the operation, one on the linked report.
+    $current->update(['client_visible' => false]);
+    foreach ($urls as $url) {
+        $this->get($url)->assertOk()->assertDontSee('data-report-outcome=', false);
+    }
 });
 
 it('limits dossier and lot lists, detail links and counts to the assigned client', function () {

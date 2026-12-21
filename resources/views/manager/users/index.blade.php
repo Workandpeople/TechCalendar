@@ -25,20 +25,20 @@
 
                 <div>
                     <label class="gc-label" for="role">Role</label>
-                    <select id="role" name="role" class="gc-input">
-                        <option value="">Tous</option>
-                        <option value="0" @selected($filters['role'] === '0')>Gérant</option>
-                        <option value="1" @selected($filters['role'] === '1')>Planning</option>
-                        <option value="2" @selected($filters['role'] === '2')>Tech</option>
+                    <select id="role" name="role" class="gc-input" data-filter-options>
+                        <option value="">Tous ({{ array_sum($filterCounts['role'] ?? []) }})</option>
+                        <option value="0" @selected($filters['role'] === '0')>Gérant ({{ $filterCounts['role']['0'] ?? 0 }})</option>
+                        <option value="1" @selected($filters['role'] === '1')>Planning ({{ $filterCounts['role']['1'] ?? 0 }})</option>
+                        <option value="2" @selected($filters['role'] === '2')>Tech ({{ $filterCounts['role']['2'] ?? 0 }})</option>
                     </select>
                 </div>
 
                 <div>
                     <label class="gc-label" for="status">Statut</label>
-                    <select id="status" name="status" class="gc-input">
-                        <option value="active" @selected($filters['status'] === 'active')>Actifs</option>
-                        <option value="trashed" @selected($filters['status'] === 'trashed')>Désactivés</option>
-                        <option value="all" @selected($filters['status'] === 'all')>Tous</option>
+                    <select id="status" name="status" class="gc-input" data-filter-options>
+                        <option value="active" @selected($filters['status'] === 'active')>Actifs ({{ $filterCounts['status']['active'] ?? 0 }})</option>
+                        <option value="trashed" @selected($filters['status'] === 'trashed')>Désactivés ({{ $filterCounts['status']['trashed'] ?? 0 }})</option>
+                        <option value="all" @selected($filters['status'] === 'all')>Tous ({{ array_sum($filterCounts['status'] ?? []) }})</option>
                     </select>
                 </div>
 

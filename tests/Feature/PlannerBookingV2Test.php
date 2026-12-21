@@ -252,7 +252,8 @@ it('requires explicit audited force for an unlocated full-planning placement and
 it('lists only pending operations with their own services comments and documents', function () {
     extract(nativeBookingFixture());
     $dossier->activities()->create(['kind' => 'legacy_comment', 'body' => 'Appeler avant la visite']);
-    $document = $dossier->documents()->create(['name' => 'Plan', 'path' => 'crm/test.pdf', 'mime_type' => 'application/pdf', 'size' => 100]);
+    $document = $dossier->documents()->create(['name' => 'Rapport', 'path' => 'crm/test.pdf', 'mime_type' => 'application/pdf', 'size' => 100,
+        'document_type' => 'report', 'control_outcome' => 'satisfactory']);
     foreach (['RDV ATTENTE VISITE', 'PROBLÈME RENDEZ-VOUS', 'DOSSIERS FACTURER', 'DOSSIER ANNULE', null] as $status) {
         $other = $dossier->operations()->create(['service_id' => $service->id]);
         $other->forceFill(['legacy_status' => $status])->save();
@@ -261,6 +262,7 @@ it('lists only pending operations with their own services comments and documents
         ->assertJsonCount(1, 'appointments')->assertJsonPath('appointments.0.dossier_operation_id', $operation->id)
         ->assertJsonPath('appointments.0.service.id', $service->id)->assertJsonPath('appointments.0.latitude', 48.85)
         ->assertJsonPath('appointments.0.comments.0.comment', 'Appeler avant la visite')
+        ->assertJsonPath('appointments.0.documents.0.outcome', 'satisfactory')
         ->assertJsonPath('appointments.0.documents.0.url', route('v2.documents.download', $document));
     $this->get(route('planner.dashboard'))->assertOk()->assertSee('TEST Camille')->assertSee('dossier-'.$operation->id);
     expect(app(SidebarNotifications::class)->forUser($actor)['pending'])->toBe(1);

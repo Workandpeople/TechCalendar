@@ -13,7 +13,10 @@ if (trackingListPanel) {
         });
         try { localStorage.setItem(viewKey, view); } catch {}
         if (list) runTrackingAppointmentSearch();
-        else requestAnimationFrame(() => trackingCalendar?.updateSize());
+        else {
+            showTrackingCounts();
+            requestAnimationFrame(() => trackingCalendar?.updateSize());
+        }
     };
     document.getElementById('tracking-view-calendar').addEventListener('click', () => setView('calendar'));
     document.getElementById('tracking-view-list').addEventListener('click', () => setView('list'));

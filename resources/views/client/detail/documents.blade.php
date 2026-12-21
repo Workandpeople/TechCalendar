@@ -12,10 +12,11 @@
                 @foreach ($documents as $document)
                     @include('client.detail.file', ['fileName' => $document->name, 'fileDescription' => $document->description,
                         'fileDate' => $document->created_at?->format('d/m/Y'), 'fileSize' => $document->size,
-                        'fileOutcome' => $document->document_type === 'report' ? $document->control_outcome : null,
+                        'fileOutcome' => $document->reportOutcome($dossier->operations),
                         'previewOnly' => ! $canDownloadReports && $document->document_type === 'report',
                         'fileUrl' => route('client.documents.download', $document),
                         'filePreview' => \App\Services\Crm\DocumentResponseHeaders::previewable($document->mime_type),
+                        'pdfHint' => $document->mime_type === 'application/pdf',
                         'fileDeleteUrl' => in_array($document->id, $removableDocumentIds, true) ? route('client.documents.destroy', $document) : null,
                         'fileDeleteDialog' => 'client-document-remove-'.$document->id,
                         'fileLabel' => match ($document->document_type) { 'report' => 'Rapport', 'visit' => 'Visite technique', default => 'Document' }])
@@ -29,9 +30,9 @@
                 @foreach ($collected as $document)
                     @include('client.detail.file', ['fileName' => $document['name'], 'fileDescription' => $document['description'],
                         'fileDate' => $document['display_date'], 'fileSize' => $document['size'], 'fileUrl' => $document['url'],
-                        'fileOutcome' => $document['is_report'] ? $document['outcome'] : null,
+                        'fileOutcome' => $document['outcome'],
                         'previewOnly' => ! $canDownloadReports && $document['is_report'],
-                        'filePreview' => $document['previewable'], 'fileLabel' => 'Document'])
+                        'filePreview' => $document['previewable'], 'pdfHint' => $document['pdf_hint'], 'fileLabel' => 'Document'])
                 @endforeach
             </ul>
             {{ $collected->links() }}
@@ -44,6 +45,7 @@
                         'fileDate' => $document->created_at?->format('d/m/Y'), 'fileSize' => $document->size, 'fileOutcome' => null,
                         'fileUrl' => route('client.dossiers.lot-documents.download', [$dossier, $document->id]),
                         'filePreview' => \App\Services\Crm\DocumentResponseHeaders::previewable($document->mime),
+                        'pdfHint' => $document->mime === 'application/pdf',
                         'fileLabel' => 'Document du lot'])
                 @endforeach
             </ul>

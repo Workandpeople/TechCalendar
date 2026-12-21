@@ -198,6 +198,20 @@ final class AppointmentChangeReviews
         return $query;
     }
 
+    public function statusCounts(User $actor, array $filters): array
+    {
+        Gate::forUser($actor)->authorize('viewAny', Dossier::class);
+        $inScope = $this->filtered([...$filters, 'status' => 'all'])->toBase()
+            ->selectRaw('COUNT(*) AS total, SUM(global_plus_review_pending) AS pending')->first();
+
+        return [
+            'pending' => (int) $inScope->pending,
+            'done' => $inScope->total - $inScope->pending,
+            'all' => (int) $inScope->total,
+            'excluded' => $this->filtered([...$filters, 'status' => 'excluded'])->count(),
+        ];
+    }
+
     public function serviceOptions(User $actor, array $filters): array
     {
         Gate::forUser($actor)->authorize('viewAny', Dossier::class);
