@@ -11,22 +11,38 @@ use Illuminate\Validation\ValidationException;
 
 class LotClientAssignment
 {
-    public function update(User $actor, Lot $lot, array $attributes, array $tracking = []): void
+    public static function authorize(User $actor): void
     {
         abort_unless(! $actor->isExternal() && ! $actor->trashed() && ! $actor->must_change_password
             && ($actor->admin || $actor->role === 0), 403);
-        DB::transaction(function () use ($actor, $lot, $attributes, $tracking): void {
+    }
+
+    public function update(User $actor, Lot $lot, array $attributes, array $tracking = [], ?int $source = null, ?string $confirmation = null): ?array
+    {
+        self::authorize($actor);
+
+        return DB::transaction(function () use ($actor, $lot, $attributes, $tracking, $source, $confirmation): ?array {
             $locked = Lot::query()->lockForUpdate()->findOrFail($lot->id);
             $previous = $locked->delegataire_id;
             $previousName = $locked->name;
             $previousKind = $locked->client?->kind;
+            $replacement = null;
+            if (config('crm.v2_enabled') && $source !== null) {
+                $replacement = app(LotServiceReplacement::class)->apply($actor, $locked, $source, (int) $attributes['service_id'], $confirmation);
+                $attributes['service_id'] = $replacement['service_id'];
+            }
             $locked->fill($attributes);
-            if ($locked->isDirty('service_id') && $locked->appointments()->whereNotNull('engagement_date')->exists()) {
-                throw ValidationException::withMessages(['service_id' => 'Ce lot contient des fiches déterminées par date d’engagement. Leur prestation ne peut pas être remplacée en bloc.']);
+            if (! $replacement && $locked->isDirty('service_id')) {
+                if (config('crm.v2_enabled') && (Lot::isArchivedStatus($locked->status) || $locked->appointments()->exists())) {
+                    throw ValidationException::withMessages(['service_id' => 'Sélectionnez la fiche à remplacer et confirmez l’aperçu.']);
+                }
+                if (! config('crm.v2_enabled') && $locked->appointments()->whereNotNull('engagement_date')->exists()) {
+                    throw ValidationException::withMessages(['service_id' => 'Ce lot contient des fiches déterminées par date d’engagement. Leur prestation ne peut pas être remplacée en bloc.']);
+                }
             }
             $linked = $locked->appointments()->where('source', LotAppointment::SOURCE_CRM_LINK);
-            if ($locked->isDirty(['delegataire_id', 'service_id']) && (clone $linked)->exists()) {
-                throw ValidationException::withMessages(['lot' => 'Le délégataire et la prestation ne peuvent pas changer tant que des dossiers CRM sont rattachés au lot.']);
+            if ($locked->isDirty($replacement ? ['delegataire_id'] : ['delegataire_id', 'service_id']) && (clone $linked)->exists()) {
+                throw ValidationException::withMessages(['lot' => 'Les dossiers CRM rattachés doivent conserver leur délégataire. Pour changer de fiche, utilisez le remplacement avec confirmation.']);
             }
             if ($locked->isDirty('type') && (($locked->isContactOnly() && (clone $linked)->where('processing_mode', LotAppointment::PROCESSING_MODE_PHYSICAL)->exists())
                 || ($locked->isPhysicalOnly() && (clone $linked)->where('processing_mode', LotAppointment::PROCESSING_MODE_CONTACT)->exists()))) {
@@ -70,7 +86,12 @@ class LotClientAssignment
                         }
                     });
             }
+            if ($replacement) {
+                app(LotDossiers::class)->syncLot($locked, $replacement['rows']);
+            }
             $lot->refresh();
+
+            return $replacement['summary'] ?? null;
         }, 3);
     }
 }

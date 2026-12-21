@@ -22,6 +22,7 @@ use App\Services\Crm\LotClientTracking;
 use App\Services\Crm\LotDossiers;
 use App\Services\Crm\LotDossierStatus;
 use App\Services\Crm\LotListFilters;
+use App\Services\Crm\LotServiceReplacement;
 use App\Services\Crm\PostVisitWorkflow;
 use App\Services\DocumentUpload;
 use App\Services\GlobalPlus\GlobalPlusApiException;
@@ -291,6 +292,18 @@ class ManagerLotController extends Controller
             ->with('status', sprintf('Lot "%s" importé : %d RDV créé(s), %d ligne(s) rejetée(s).', $lot->name, $lot->imported_rows, $lot->rejected_rows));
     }
 
+    public function previewService(Request $request, Lot $lot, LotServiceReplacement $replacement): JsonResponse
+    {
+        abort_unless(config('crm.v2_enabled') && $this->canAccess($request), 403);
+        $data = $request->validate([
+            'source_service_id' => ['required', 'integer', 'min:0'],
+            'service_id' => ['required', 'integer', 'min:1'],
+        ]);
+
+        return response()->json($replacement->preview($request->user(), $lot, (int) $data['source_service_id'], (int) $data['service_id']))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
     public function update(Request $request, Lot $lot): RedirectResponse
     {
         abort_unless($this->canAccess($request), 403);
@@ -300,7 +313,7 @@ class ManagerLotController extends Controller
         $coffracServiceAliasId = $this->coffracAliasIdForService((int) $payload['service_id'], $payload['coffrac_service_alias_id'] ?? null);
         $currentStatus = Lot::normalizedStatus($lot->status);
 
-        app(LotClientAssignment::class)->update($request->user(), $lot, [
+        $replacement = app(LotClientAssignment::class)->update($request->user(), $lot, [
             'name' => trim((string) $payload['name']),
             'type' => $payload['type'],
             'sampling_percentage' => $samplingPayload['sampling_percentage'],
@@ -314,10 +327,14 @@ class ManagerLotController extends Controller
             'service_id' => (int) $payload['service_id'],
             'coffrac_service_alias_id' => $coffracServiceAliasId,
             ...array_intersect_key($payload, ['client_tracking_enabled' => true, 'expected_delivery_on' => true]),
-        ], $payload['tracking'] ?? []);
+        ], $payload['tracking'] ?? [], isset($payload['source_service_id']) ? (int) $payload['source_service_id'] : null,
+            $payload['service_confirmation'] ?? null);
 
-        $this->syncOpenLotAppointmentsService($lot, (int) $payload['service_id']);
-        app(LotDossiers::class)->syncLot($lot);
+        if (! config('crm.v2_enabled')) {
+            $this->syncOpenLotAppointmentsService($lot, (int) $payload['service_id']);
+        } elseif (! $replacement) {
+            app(LotDossiers::class)->syncLot($lot);
+        }
 
         if ($currentStatus === Lot::STATUS_TO_INVOICE && (bool) ($payload['archive_lot'] ?? false)) {
             $lot->update(['status' => Lot::STATUS_ARCHIVED]);
@@ -325,7 +342,12 @@ class ManagerLotController extends Controller
             $this->refreshLotStatus($lot->fresh('appointments'));
         }
 
-        return back()->with('status', sprintf('Lot "%s" mis à jour.', $lot->name));
+        $message = sprintf('Lot "%s" mis à jour.', $lot->name);
+        if ($replacement) {
+            $message .= sprintf(' Fiches modifiées : %d. Lignes inchangées : %d.', $replacement['changed'], $replacement['unchanged']);
+        }
+
+        return back()->with('status', $message);
     }
 
     public function updateAppointmentTargets(Request $request, Lot $lot): RedirectResponse|JsonResponse
@@ -1049,6 +1071,8 @@ class ManagerLotController extends Controller
     private function validatedLotPayload(Request $request, Lot $lot): array
     {
         return $request->validate([
+            'source_service_id' => [Rule::excludeIf(! config('crm.v2_enabled')), 'nullable', 'integer', 'min:0'],
+            'service_confirmation' => [Rule::excludeIf(! config('crm.v2_enabled')), 'nullable', 'string', 'max:2048'],
             'name' => ['required', 'string', 'max:190'],
             'client_tracking_enabled' => [Rule::excludeIf(! config('crm.v2_enabled')), 'sometimes', 'boolean'],
             'tracking' => [Rule::excludeIf(! config('crm.v2_enabled')), 'sometimes', 'array', 'max:5000'],
@@ -1234,7 +1258,7 @@ class ManagerLotController extends Controller
                 'service.externalAliases:id,service_id,source,external_name',
                 'coffracServiceAlias:id,service_id,source,external_name',
                 'appointments' => fn ($query) => $query
-                    ->select(['id', 'lot_id', 'appointment_id', 'status', 'processing_mode', 'source',
+                    ->select(['id', 'lot_id', 'service_id', 'appointment_id', 'status', 'processing_mode', 'source',
                         'physical_satisfaction', 'physical_satisfaction_synced_at', 'contact_satisfaction',
                         'excluded_from_lot_stats', 'department_code'])
                     ->when(config('crm.v2_enabled'), fn ($rows) => $rows->addSelect('dossier_operation_id')->with([
@@ -1432,6 +1456,8 @@ class ManagerLotController extends Controller
             'id' => $lot->id,
             'show_url' => route('manager.lots.show', $lot),
             'update_url' => route('manager.lots.update', $lot),
+            'service_preview_url' => route('manager.lots.service-preview', $lot),
+            'service_sources' => LotServiceReplacement::sources($lot, $appointments),
             'delete_url' => route('manager.lots.destroy', $lot),
             'appointment_targets_update_url' => route('manager.lots.appointment-targets.update', $lot),
             'documents_url' => route('manager.lots.documents.index', $lot),

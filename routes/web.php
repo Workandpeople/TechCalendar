@@ -175,6 +175,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/manager/lots/modele.xlsx', [ManagerLotController::class, 'template'])->name('manager.lots.template');
     Route::post('/manager/lots', [ManagerLotController::class, 'store'])->name('manager.lots.store');
     Route::patch('/manager/lots/{lot}', [ManagerLotController::class, 'update'])->name('manager.lots.update');
+    Route::post('/manager/lots/{lot}/service-preview', [ManagerLotController::class, 'previewService'])->middleware('throttle:60,1')->name('manager.lots.service-preview');
     Route::patch('/manager/lots/{lot}/appointment-targets', [ManagerLotController::class, 'updateAppointmentTargets'])->name('manager.lots.appointment-targets.update');
     Route::delete('/manager/lots/{lot}', [ManagerLotController::class, 'destroy'])->name('manager.lots.destroy');
     Route::post('/manager/lots/imports', [ManagerLotController::class, 'startImport'])->name('manager.lots.imports.store');

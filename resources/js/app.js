@@ -54,6 +54,7 @@ import { createLotWorkspace } from './lot-workspace';
 import { initLotFollowUpPreviews } from './lot-follow-up-preview';
 import { offerLinkedLotBooking } from './linked-lot-booking';
 import { initLotDossierMembership } from './lot-dossier-membership';
+import { initLotServiceReplacement } from './lot-service-replacement';
 
 window.TechCalendarHttp = { readJson: readApiJson, uploadLotDocuments };
 window.TechCalendarLabels = { cofrac: cofracLabel };
@@ -93,6 +94,7 @@ initPortalDossierProcessing();
 initDossierDetail();
 initLotFollowUpPreviews();
 initLotDossierMembership();
+initLotServiceReplacement();
 initDossierDocuments();
 initDocumentUploadLimits();
 initDocumentUploads();

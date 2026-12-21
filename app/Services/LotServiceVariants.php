@@ -12,7 +12,7 @@ final class LotServiceVariants
     /** @var Collection<int, Service>|null */
     private ?Collection $periods = null;
 
-    public function __construct(private readonly ?Service $selected) {}
+    public function __construct(private readonly ?Service $selected, private readonly bool $lock = false) {}
 
     public function forRow(array $row): ?Service
     {
@@ -21,18 +21,27 @@ final class LotServiceVariants
             return $this->selected;
         }
 
-        $this->periods ??= $this->datedVariants();
-        if ($this->periods->isEmpty()) {
-            return $this->selected;
-        }
-
-        $matches = $this->periods->filter(fn (Service $service) => $service->coversEngagement($date));
+        $matches = $this->matches($date);
         if ($matches->count() !== 1) {
             throw new RuntimeException(sprintf('Ligne %s : %s pour la date d’engagement du %s. Vérifiez les périodes des prestations.',
                 $row['row_number'] ?? '?', $matches->isEmpty() ? 'aucune fiche valable' : 'plusieurs variantes possibles', $date));
         }
 
         return $matches->first();
+    }
+
+    /** @return Collection<int, Service> */
+    public function matches(?string $date): Collection
+    {
+        if (! $date || ! $this->selected) {
+            return collect([$this->selected])->filter();
+        }
+
+        $this->periods ??= $this->datedVariants();
+
+        return $this->periods->isEmpty()
+            ? collect([$this->selected])
+            : $this->periods->filter(fn (Service $service) => $service->coversEngagement($date));
     }
 
     private function datedVariants(): Collection
@@ -44,6 +53,7 @@ final class LotServiceVariants
 
         return Service::query()->catalog()->where('type', $this->selected->type)
             ->where(fn ($query) => $query->whereNotNull('valid_from')->orWhereNotNull('valid_until'))
+            ->when($this->lock, fn ($query) => $query->sharedLock())
             ->get()->filter(fn (Service $service) => self::family($service->name) === $code);
     }
 

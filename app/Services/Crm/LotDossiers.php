@@ -15,22 +15,19 @@ use Illuminate\Validation\ValidationException;
 
 final class LotDossiers
 {
-    public function syncLot(Lot $lot): void
+    public function syncLot(Lot $lot, ?array $rowIds = null): void
     {
         if (! config('crm.v2_enabled')) {
             return;
         }
-        $lot->appointments()->whereNull('dossier_operation_id')->where(function ($query) use ($lot): void {
-            if ($lot->type === Lot::TYPE_FULL_CONTROL) {
-                $query->whereRaw('1 = 1');
-            } else {
-                $query->whereNotNull('appointment_id');
-            }
-        })->orderBy('id')->chunkById(100, function ($rows): void {
-            foreach ($rows as $row) {
-                $this->ensure($row);
-            }
-        });
+        $lot->appointments()->when($rowIds !== null, fn ($rows) => $rows->whereKey($rowIds))
+            ->whereNull('dossier_operation_id')
+            ->when($lot->type !== Lot::TYPE_FULL_CONTROL, fn ($rows) => $rows->whereNotNull('appointment_id'))
+            ->orderBy('id')->chunkById(100, function ($rows): void {
+                foreach ($rows as $row) {
+                    $this->ensure($row);
+                }
+            });
     }
 
     public static function canPrepare(LotAppointment $row, Lot $lot): bool

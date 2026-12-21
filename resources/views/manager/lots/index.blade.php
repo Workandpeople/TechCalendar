@@ -350,17 +350,7 @@
                                     @endforeach
                                 </select>
                             </div>
-                            <div>
-                                <label class="gc-label" for="lot_action_service_id">Prestation</label>
-                                <select id="lot_action_service_id" name="service_id" class="gc-input" required>
-                                    <option value="">Sélectionner</option>
-                                    @foreach ($services as $service)
-                                        <option value="{{ $service->id }}">
-                                            {{ $service->display_type }} - {{ $service->name }} ({{ $service->average_duration_minutes }} min)
-                                        </option>
-                                    @endforeach
-                                </select>
-                            </div>
+                            @include('manager.lots.service-replacement', ['fieldId' => 'lot_action_service_id', 'initialService' => null])
                             @unless(config('crm.v2_enabled'))
 <div>
                                 <label class="gc-label" for="lot_action_coffrac_service_alias_id">Alias Cofrac du lot</label>
@@ -1022,6 +1012,7 @@
             lotActionName.value = lot.title || '';
             lotActionType.value = lot.type || '';
             if (lotActionServiceId) lotActionServiceId.value = lot.service_id || '';
+            lotActionEditForm.dispatchEvent(new CustomEvent('lot:edit-service', { detail: lot }));
             populateCoffracAliasSelect(lotActionCoffracAliasId, lot.service_id || '', lot.coffrac_service_alias_id || '');
             if (lotActionStatusText) lotActionStatusText.textContent = lot.status_label || lot.status || 'En cours';
             if (lotActionArchiveCheckbox) lotActionArchiveCheckbox.checked = false;

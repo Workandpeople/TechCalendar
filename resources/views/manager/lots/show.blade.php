@@ -112,17 +112,7 @@
                             </select>
                         </div>
 
-                        <div>
-                            <label class="gc-label" for="lot_detail_edit_service_id">Prestation</label>
-                            <select id="lot_detail_edit_service_id" name="service_id" class="gc-input" required>
-                                <option value="">Sélectionner</option>
-                                @foreach ($services as $service)
-                                    <option value="{{ $service->id }}" @selected((int) $lot['service_id'] === (int) $service->id)>
-                                        {{ $service->display_type }} - {{ $service->name }} ({{ $service->average_duration_minutes }} min)
-                                    </option>
-                                @endforeach
-                            </select>
-                        </div>
+                        @include('manager.lots.service-replacement', ['fieldId' => 'lot_detail_edit_service_id', 'initialService' => $lot['service_id']])
 
                         @unless(config('crm.v2_enabled'))
 <div>
@@ -1173,10 +1163,12 @@
         const lotDetailEditContactSamplingWrap = document.getElementById('lot-detail-edit-contact-sampling-wrap');
         const lotDetailSamplingTypes = @json(\App\Models\Lot::samplingTypes());
         const lotDetailHybridType = @json(\App\Models\Lot::TYPE_HYBRID_LOCATION_CONTACT);
-        const lotDetailCurrentLot = @json([
-            'service_id' => $lot['service_id'],
-            'coffrac_service_alias_id' => $lot['coffrac_service_alias_id'],
-        ]);
+        @php
+            $lotEditData = \Illuminate\Support\Arr::only($lot, [
+                'service_id', 'service_sources', 'service_preview_url', 'status', 'coffrac_service_alias_id',
+            ]);
+        @endphp
+        const lotDetailCurrentLot = @json($lotEditData);
         const lotDetailServices = @json($serviceAliasOptions);
         const lotAppointmentTargetsModal = document.getElementById('lot-appointment-targets-modal');
         const lotAppointmentTargetsClose = document.getElementById('lot-appointment-targets-close');
@@ -1265,6 +1257,7 @@
         lotAppointmentPerPageSelect?.addEventListener('change', () => storeLotAppointmentPerPage(lotAppointmentPerPageSelect.value));
 
         lotDetailEditOpen?.addEventListener('click', () => {
+            document.getElementById('lot-detail-edit-form').dispatchEvent(new CustomEvent('lot:edit-service', { detail: lotDetailCurrentLot }));
             populateLotDetailCoffracAliasSelect(
                 lotDetailEditServiceId?.value || lotDetailCurrentLot.service_id || '',
                 lotDetailCoffracAliasSelectedValue(),
@@ -1273,7 +1266,9 @@
             openModal(lotDetailEditModal);
         });
         lotDetailEditClose?.addEventListener('click', () => closeModal(lotDetailEditModal));
-        if (new URLSearchParams(location.search).get('edit') === '1' || @json($errors->has('tracking'))) lotDetailEditOpen?.click();
+        if (new URLSearchParams(location.search).get('edit') === '1' || @json($errors->has('tracking'))) {
+            document.addEventListener('DOMContentLoaded', () => lotDetailEditOpen?.click(), { once: true });
+        }
         const clientTracking = document.querySelector('[data-lot-client-tracking]');
         clientTracking?.querySelectorAll('[data-tracking-professional]').forEach((group) => {
             group.addEventListener('toggle', () => {
