@@ -42,6 +42,6 @@ final class DossierAddressController extends Controller
         return redirect()->to(route('v2.dossiers.show', $dossier).'#synthese')
             ->with('status', ($updated->inspection_geocode['precision'] ?? null) === 'city'
                 ? 'Commune validée : position approximative. Adresse exacte à confirmer avant la visite.'
-                : 'Adresse validée et position recalculée avec Mapbox.');
+                : 'Adresse validée et position recalculée.');
     }
 }

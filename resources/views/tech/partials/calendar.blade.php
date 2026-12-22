@@ -72,7 +72,6 @@
     </div>
 
     <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css" rel="stylesheet">
-    <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet">
 
     <style>
         @media (max-width: 767px) {
@@ -109,7 +108,7 @@
     </style>
 
     <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
-    <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
+    @include('components.map-assets')
     <script>
         const calendarEl = document.getElementById('tech-calendar');
         const mobileCalendarQuery = window.matchMedia('(max-width: 767px)');
@@ -269,21 +268,21 @@
         const ensureTechSheetMap = () => {
             const container = document.getElementById('tech-sheet-map');
 
-            if (!techMapboxToken || !window.mapboxgl) {
-                container.innerHTML = '<div class="flex h-full items-center justify-center px-4 text-center text-sm" style="color:var(--gc-text-soft);">Carte indisponible: token Mapbox ou librairie manquante.</div>';
+            if (!window.crmMapsEnabled || !window.crmMaps?.gl) {
+                container.innerHTML = '<div class="flex h-full items-center justify-center px-4 text-center text-sm" style="color:var(--gc-text-soft);">Carte indisponible. Réessaie dans un instant.</div>';
                 return null;
             }
 
-            window.mapboxgl.accessToken = techMapboxToken;
+            if (window.crmMaps.provider === 'mapbox') window.crmMaps.gl.accessToken = techMapboxToken;
 
             if (!techSheetMap) {
-                techSheetMap = new window.mapboxgl.Map({
+                techSheetMap = new window.crmMaps.gl.Map({
                     container: 'tech-sheet-map',
-                    style: 'mapbox://styles/mapbox/light-v11',
+                    style: window.crmMaps.style('light'),
                     center: [2.2137, 46.2276],
                     zoom: 5,
                 });
-                techSheetMap.addControl(new window.mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
+                techSheetMap.addControl(new window.crmMaps.gl.NavigationControl({ showCompass: false }), 'top-right');
             }
 
             return techSheetMap;
@@ -326,18 +325,11 @@
                 duration_minutes: Math.max(1, Math.round((fallbackDistanceKm / 65) * 60)),
             };
 
-            if (!techMapboxToken) return fallback;
-
-            const url = new URL(`https://api.mapbox.com/directions/v5/mapbox/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}`);
-            url.searchParams.set('geometries', 'geojson');
-            url.searchParams.set('overview', 'full');
-            url.searchParams.set('access_token', techMapboxToken);
+            if (!window.crmMapsEnabled) return fallback;
 
             try {
-                const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
+                const { response, data: payload } = await window.crmMaps.directions(origin, destination, techMapboxToken);
                 if (!response.ok) return fallback;
-
-                const payload = await response.json();
                 const route = payload.routes?.[0];
 
                 return route?.geometry ? {
@@ -449,7 +441,7 @@
         };
 
         const techSheetSegmentBounds = (segment) => {
-            const bounds = new window.mapboxgl.LngLatBounds();
+            const bounds = new window.crmMaps.gl.LngLatBounds();
             const coordinates = segment.route?.feature?.geometry?.coordinates || [];
 
             if (coordinates.length > 0) {
@@ -510,7 +502,7 @@
                 });
                 clearTechSheetMap();
 
-                const bounds = new window.mapboxgl.LngLatBounds();
+                const bounds = new window.crmMaps.gl.LngLatBounds();
                 const appointmentMarkerKeys = new Set();
                 const segmentsForDisplay = enrichedSegments.map((segment, index) => ({
                     ...segment,
@@ -522,7 +514,7 @@
                     ...segmentsForDisplay.filter((segment) => segment.isHighlighted),
                 ];
 
-                techSheetMapMarkers.push(new window.mapboxgl.Marker({ element: techMarkerElement('#31424c', 'D') })
+                techSheetMapMarkers.push(new window.crmMaps.gl.Marker({ element: techMarkerElement('#31424c', 'D') })
                     .setLngLat([enrichedSegments[0].from.lng, enrichedSegments[0].from.lat])
                     .addTo(map));
 
@@ -535,7 +527,7 @@
 
                         if (!appointmentMarkerKeys.has(key)) {
                             appointmentMarkerKeys.add(key);
-                            techSheetMapMarkers.push(new window.mapboxgl.Marker({
+                            techSheetMapMarkers.push(new window.crmMaps.gl.Marker({
                                 element: techMarkerElement(segment.to.isCurrent ? '#d8c27a' : '#64748b', segment.to.isCurrent ? 'R' : String(appointmentMarkerKeys.size)),
                             })
                                 .setLngLat([segment.to.lng, segment.to.lat])

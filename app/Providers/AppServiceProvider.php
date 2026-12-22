@@ -16,6 +16,7 @@ use App\Services\Crm\DossierGlobalPlusLimit;
 use App\Services\Crm\DossierMailLimit;
 use App\Services\FrenchMailNotifications;
 use App\Services\GlobalMailConfiguration;
+use App\Services\IgnGeography;
 use App\Services\Simulation\SimulationSafety;
 use App\Services\Support\ErrorPages;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -36,7 +37,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(IgnGeography::class);
     }
 
     /**
@@ -83,5 +84,9 @@ class AppServiceProvider extends ServiceProvider
         }
 
         app(SimulationSafety::class)->boot();
+
+        if (IgnGeography::enabled()) {
+            config(['services.mapbox.token' => null]);
+        }
     }
 }

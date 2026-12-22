@@ -37,7 +37,7 @@ class ProcessLotImportPreviewJob implements ShouldQueue
             'type' => $preview->type,
             'original_filename' => $preview->original_filename,
             'worker_pid' => getmypid(),
-            'mapbox_configured' => filled(config('services.mapbox.token')),
+            'geocoding_configured' => \App\Services\IgnGeography::enabled() || filled(config('services.mapbox.token')),
             'openai_configured' => filled(config('services.openai.api_key')),
             'broadcast_connection' => config('broadcasting.default'),
         ]);

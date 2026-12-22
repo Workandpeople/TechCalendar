@@ -173,7 +173,7 @@ class PlannerBookingController extends Controller
         if (! DossierLocation::manualPlanningAvailable($crmAppointment)
             && DossierLocation::point($crmAppointment['latitude'] ?? null, $crmAppointment['longitude'] ?? null) === null) {
             throw ValidationException::withMessages([
-                'crm_appointment_id' => 'Coordonnées GPS absentes pour ce RDV. Ouvre le détail du RDV, corrige l’adresse puis relance le géocodage Mapbox.',
+                'crm_appointment_id' => 'Coordonnées GPS absentes pour ce RDV. Ouvre le détail du RDV, corrige l’adresse puis relance le géocodage.',
             ]);
         }
 

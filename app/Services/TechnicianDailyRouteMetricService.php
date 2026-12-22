@@ -171,6 +171,16 @@ class TechnicianDailyRouteMetricService
     {
         $token = (string) config('services.mapbox.token');
 
+        if (IgnGeography::enabled() && count($routePoints) >= 2) {
+            try {
+                $route = app(IgnGeography::class)->route($routePoints);
+
+                return $this->formatRoute($route, $routePoints, 'ign') ?? $this->calculateWithHaversine($routePoints);
+            } catch (\Throwable) {
+                return $this->calculateWithHaversine($routePoints);
+            }
+        }
+
         if ($token !== '' && count($routePoints) >= 2) {
             $mapboxResult = $this->calculateWithMapbox($routePoints, $token);
 
@@ -206,7 +216,11 @@ class TechnicianDailyRouteMetricService
             return null;
         }
 
-        $route = $response->json('routes.0');
+        return $this->formatRoute($response->json('routes.0'), $routePoints, 'mapbox');
+    }
+
+    private function formatRoute(mixed $route, array $routePoints, string $source): ?array
+    {
         $distanceMeters = $route['distance'] ?? null;
         $durationSeconds = $route['duration'] ?? null;
         $routeLegs = $route['legs'] ?? null;
@@ -216,7 +230,7 @@ class TechnicianDailyRouteMetricService
         }
 
         $legs = collect($routeLegs)
-            ->map(function (mixed $leg): ?array {
+            ->map(function (mixed $leg) use ($source): ?array {
                 if (! is_array($leg)) {
                     return null;
                 }
@@ -231,7 +245,7 @@ class TechnicianDailyRouteMetricService
                 return [
                     'distance_km' => round(((float) $distanceMeters) / 1000, 2),
                     'duration_minutes' => (int) round(((float) $durationSeconds) / 60),
-                    'source' => 'mapbox',
+                    'source' => $source,
                 ];
             })
             ->filter()
@@ -245,7 +259,7 @@ class TechnicianDailyRouteMetricService
         return [
             'distance_km' => round(((float) $distanceMeters) / 1000, 2),
             'duration_minutes' => (int) round(((float) $durationSeconds) / 60),
-            'source' => 'mapbox',
+            'source' => $source,
             'legs' => $legs,
         ];
     }

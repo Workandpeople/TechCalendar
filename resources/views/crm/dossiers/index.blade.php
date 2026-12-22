@@ -31,9 +31,6 @@
             </div>
         </div>
         <div data-dossier-map-config data-mapbox-token="{{ $mapboxToken }}" hidden></div>
-        @if ($mapboxToken)
-            <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet">
-            <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
-        @endif
+        @include('components.map-assets')
     </div>
 </x-layouts.app>

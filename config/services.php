@@ -35,6 +35,8 @@ return [
         ],
     ],
 
+    'maps_provider' => env('CRM_MAP_PROVIDER', 'mapbox'),
+
     'mapbox' => [
         'token' => env('MAPBOX_TOKEN'),
     ],

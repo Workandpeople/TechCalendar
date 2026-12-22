@@ -172,5 +172,5 @@ test('calendar mounts show the same tooltip for every event and accept abort sig
     assert.match(handlers, /eventDidMount:/);
     assert.match(handlers, /eventWillUnmount:/);
     assert.match(source, /const fetchRouteBetween = async \(origin, destination, signal = undefined\)/);
-    assert.match(source, /headers: \{ Accept: 'application\/json' \}, signal/);
+    assert.match(source, /window\.crmMaps\.directions\(origin, destination, bookingMapboxToken, signal\)/);
 });

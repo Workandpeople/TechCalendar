@@ -26,59 +26,35 @@ class MapboxDrivingRouteService
         $fallbackDurationMinutes = $this->fallbackDurationMinutes($fallbackDistanceKm);
         $token = (string) config('services.mapbox.token');
 
-        if ($token === '') {
-            return $this->routeCache[$cacheKey] = [
-                'distance_km' => round($fallbackDistanceKm, 1),
-                'duration_minutes' => $this->withSafetyMargin($fallbackDurationMinutes),
-                'source' => 'fallback',
-            ];
-        }
-
-        $url = sprintf(
-            'https://api.mapbox.com/directions/v5/mapbox/driving/%F,%F;%F,%F',
-            $fromLng,
-            $fromLat,
-            $toLng,
-            $toLat
-        );
-
         try {
-            $response = Http::timeout(8)->retry(1, 150)->get($url, [
-                'access_token' => $token,
-                'geometries' => 'geojson',
-                'overview' => 'false',
-            ]);
-
-            if (! $response->ok()) {
+            $route = null;
+            if (IgnGeography::enabled()) {
+                $route = app(IgnGeography::class)->route([
+                    ['lat' => $fromLat, 'lng' => $fromLng],
+                    ['lat' => $toLat, 'lng' => $toLng],
+                ]);
+            } elseif ($token !== '') {
+                $url = sprintf('https://api.mapbox.com/directions/v5/mapbox/driving/%F,%F;%F,%F', $fromLng, $fromLat, $toLng, $toLat);
+                $route = Http::timeout(8)->get($url, [
+                    'access_token' => $token, 'geometries' => 'geojson', 'overview' => 'false',
+                ])->throw()->json('routes.0');
+            }
+            if (is_numeric($route['distance'] ?? null) && is_numeric($route['duration'] ?? null)) {
                 return $this->routeCache[$cacheKey] = [
-                    'distance_km' => round($fallbackDistanceKm, 1),
-                    'duration_minutes' => $this->withSafetyMargin($fallbackDurationMinutes),
-                    'source' => 'fallback',
+                    'distance_km' => round(((float) $route['distance']) / 1000, 1),
+                    'duration_minutes' => $this->withSafetyMargin(max(1, (int) ceil(((float) $route['duration']) / 60))),
+                    'source' => IgnGeography::enabled() ? 'ign' : 'mapbox',
                 ];
             }
-
-            $route = $response->json('routes.0');
-
-            if (! is_array($route) || ! isset($route['distance'], $route['duration'])) {
-                return $this->routeCache[$cacheKey] = [
-                    'distance_km' => round($fallbackDistanceKm, 1),
-                    'duration_minutes' => $this->withSafetyMargin($fallbackDurationMinutes),
-                    'source' => 'fallback',
-                ];
-            }
-
-            return $this->routeCache[$cacheKey] = [
-                'distance_km' => round(((float) $route['distance']) / 1000, 1),
-                'duration_minutes' => $this->withSafetyMargin(max(1, (int) ceil(((float) $route['duration']) / 60))),
-                'source' => 'mapbox',
-            ];
         } catch (\Throwable) {
-            return $this->routeCache[$cacheKey] = [
-                'distance_km' => round($fallbackDistanceKm, 1),
-                'duration_minutes' => $this->withSafetyMargin($fallbackDurationMinutes),
-                'source' => 'fallback',
-            ];
+            // Keep the conservative local estimate when routing is unavailable.
         }
+
+        return $this->routeCache[$cacheKey] = [
+            'distance_km' => round($fallbackDistanceKm, 1),
+            'duration_minutes' => $this->withSafetyMargin($fallbackDurationMinutes),
+            'source' => 'fallback',
+        ];
     }
 
     private function cacheKey(float $fromLat, float $fromLng, float $toLat, float $toLng): string

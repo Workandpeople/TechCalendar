@@ -31,7 +31,7 @@
                         <label class="gc-label" for="tracking_detail_address_input">Adresse de l’intervention</label>
                         <input id="tracking_detail_address_input" class="gc-input" maxlength="255" required autocomplete="off">
                         <input id="tracking_detail_latitude" type="hidden"><input id="tracking_detail_longitude" type="hidden">
-                        <p class="mt-1 text-xs text-slate-500">Sélectionne une suggestion Mapbox pour actualiser les coordonnées.</p>
+                        <p class="mt-1 text-xs text-slate-500">Sélectionne une suggestion pour actualiser les coordonnées.</p>
                     </div>
                 </div>
                 <div><label class="gc-label" for="tracking_edit_comment">Commentaire</label><x-comment-editor id="tracking_edit_comment" rows="4" maxlength="5000" name="comment" /></div>

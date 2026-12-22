@@ -339,7 +339,7 @@ it('rejects coffrac analysis when the local appointment has no gps coordinates',
         ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['crm_appointment_id'])
-        ->assertJsonPath('errors.crm_appointment_id.0', 'Coordonnées GPS absentes pour ce RDV. Ouvre le détail du RDV, corrige l’adresse puis relance le géocodage Mapbox.');
+        ->assertJsonPath('errors.crm_appointment_id.0', 'Coordonnées GPS absentes pour ce RDV. Ouvre le détail du RDV, corrige l’adresse puis relance le géocodage.');
 });
 
 it('keeps coffrac sync stable when the remote api returns a long error', function () {

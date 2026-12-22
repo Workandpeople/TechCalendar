@@ -63,8 +63,9 @@ export function initDossierMapPreview(root = document, browser = window) {
         canvas.hidden = true; popup.hidden = false;
         trigger.setAttribute('aria-expanded', 'true');
         position();
-        if (!token || !browser.mapboxgl) {
-            message.textContent = 'Carte indisponible : v\u00e9rifier la configuration Mapbox.';
+        const gl = browser.crmMaps?.gl ?? browser.mapboxgl;
+        if ((!token && browser.crmMaps?.provider !== 'ign') || !gl) {
+            message.textContent = browser.crmMapsEnabled ? 'Carte indisponible. Réessaie dans un instant.' : 'Carte indisponible : v\u00e9rifier la configuration Mapbox.';
             position(); return;
         }
         const url = trigger.dataset.dossierMapUrl;
@@ -83,13 +84,14 @@ export function initDossierMapPreview(root = document, browser = window) {
                 canvas.hidden = false;
                 const center = [payload.coordinates.longitude, payload.coordinates.latitude];
                 if (!map) {
-                    map = new browser.mapboxgl.Map({
-                        container: canvas, accessToken: token, style: 'mapbox://styles/mapbox/streets-v12', center: [2.2, 46.4], zoom: 3,
+                    map = new gl.Map({
+                        container: canvas, ...(token ? { accessToken: token } : {}),
+                        style: browser.crmMaps?.style('streets') ?? 'mapbox://styles/mapbox/streets-v12', center: [2.2, 46.4], zoom: 3,
                         interactive: true, dragRotate: false, pitchWithRotate: false,
                         locale: { 'NavigationControl.ZoomIn': 'Zoomer', 'NavigationControl.ZoomOut': 'D\u00e9zoomer' },
                     });
-                    map.addControl(new browser.mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
-                    marker = new browser.mapboxgl.Marker({ color: '#be123c' }).setLngLat(center).addTo(map);
+                    map.addControl(new gl.NavigationControl({ showCompass: false }), 'top-right');
+                    marker = new gl.Marker({ color: '#be123c' }).setLngLat(center).addTo(map);
                     map.on('error', () => {
                         if (active) message.textContent = 'Le fond de carte ne peut pas \u00eatre charg\u00e9. R\u00e9essaie dans un instant.';
                     });

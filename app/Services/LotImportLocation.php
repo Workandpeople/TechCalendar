@@ -122,7 +122,7 @@ final class LotImportLocation
         // Older previews did not distinguish location warnings from business validation errors.
         return $row['location_warnings'] ?? ['Adresse absente.', 'Token Mapbox absent.', 'Mapbox n’a pas pu géocoder l’adresse.',
             'Adresse non localisée avec suffisamment de précision. Vérifiez la rue, le code postal et la ville ; aucune position approximative n’est utilisée pour le planning.',
-            'Erreur pendant le géocodage Mapbox.', self::FAILED_WARNING, self::CITY_WARNING, self::UNVERIFIED_WARNING];
+            'Erreur pendant le géocodage Mapbox.', 'Erreur pendant le géocodage.', self::FAILED_WARNING, self::CITY_WARNING, self::UNVERIFIED_WARNING];
     }
 
     public static function appointmentRow(LotAppointment $appointment): array

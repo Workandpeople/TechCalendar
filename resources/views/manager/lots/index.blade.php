@@ -479,7 +479,7 @@
                     <div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
                         <div>
                             <div class="mb-2 flex items-center justify-between gap-3">
-                                <label class="gc-label mb-0">Position Mapbox</label>
+                                <label class="gc-label mb-0">Position GPS</label>
                                 <button id="lot-appointment-recalculate" type="button" class="gc-btn-soft text-sm disabled:cursor-not-allowed disabled:opacity-50">
                                     Recalculer
                                 </button>
@@ -489,7 +489,7 @@
                         <div class="rounded-xl border px-4 py-3 text-sm" style="border-color:var(--gc-border);background:var(--gc-panel-muted);">
                             <p class="text-xs font-semibold uppercase tracking-[0.08em]" style="color:var(--gc-text-soft);">Coordonnées</p>
                             <p id="lot-appointment-edit-gps" class="mt-2" style="color:var(--gc-text);"></p>
-                            <p class="mt-2 text-xs" style="color:var(--gc-text-soft);">Utilise “Recalculer” si Mapbox a mal positionné le point pendant l’import.</p>
+                            <p class="mt-2 text-xs" style="color:var(--gc-text-soft);">Utilise “Recalculer” si la carte a mal positionné le point pendant l’import.</p>
                         </div>
                     </div>
                     <p id="lot-appointment-edit-status" class="hidden text-sm"></p>
@@ -716,8 +716,7 @@
         }
     </style>
 
-    <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet">
-    <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
+    @include('components.map-assets')
 
     @if (config('crm.v2_enabled')) @include('manager.lots.synthesis-dialog') @endif
     <script>
@@ -1718,7 +1717,7 @@
             const location = lotAppointmentLocation(appointment);
             lotAppointmentAddressMeta.textContent = location
                 ? `Adresse qualifiée : ${location}${appointment?.department_code ? ` · dept. ${appointment.department_code}` : ''}`
-                : 'Sélectionne une suggestion Mapbox pour récupérer le code postal, la ville et les coordonnées.';
+                : 'Sélectionne une suggestion pour récupérer le code postal, la ville et les coordonnées.';
         }
 
         function hideLotAppointmentAddressSuggestions() {
@@ -1830,7 +1829,7 @@
         }
 
         async function searchLotAppointmentAddressSuggestions(query) {
-            if (!lotMapboxToken || !lotAppointmentAddressSuggestions) {
+            if (!window.crmMapsEnabled || !lotAppointmentAddressSuggestions) {
                 setLotAppointmentAddressMeta({
                     address: query,
                     postal_code: null,
@@ -1843,25 +1842,12 @@
             lotAppointmentAddressAbortController?.abort();
             lotAppointmentAddressAbortController = new AbortController();
 
-            const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`);
-            url.searchParams.set('access_token', lotMapboxToken);
-            url.searchParams.set('country', 'fr');
-            url.searchParams.set('language', 'fr');
-            url.searchParams.set('types', 'address,postcode,place,locality');
-            url.searchParams.set('limit', '6');
-
             try {
-                const response = await fetch(url.toString(), {
-                    signal: lotAppointmentAddressAbortController.signal,
-                    headers: { 'Accept': 'application/json' },
-                });
-
+                const { response, data } = await window.crmMaps.search(query, lotMapboxToken, { types: 'address,postcode,place,locality', limit: 6, signal: lotAppointmentAddressAbortController.signal });
                 if (!response.ok) {
                     hideLotAppointmentAddressSuggestions();
                     return;
                 }
-
-                const data = await response.json();
                 renderLotAppointmentAddressSuggestions(data.features || []);
             } catch (error) {
                 if (error.name !== 'AbortError') {
@@ -1944,26 +1930,26 @@
         function ensureLotAppointmentMap() {
             const container = document.getElementById('lot-appointment-edit-map');
 
-            if (!container || !lotMapboxToken || !window.mapboxgl) {
+            if (!container || !window.crmMapsEnabled || !window.crmMaps?.gl) {
                 if (container) {
-                    container.innerHTML = '<div class="flex h-full items-center justify-center px-4 text-center text-sm" style="color:var(--gc-text-soft);">Mapbox indisponible ou token absent.</div>';
+                    container.innerHTML = '<div class="flex h-full items-center justify-center px-4 text-center text-sm" style="color:var(--gc-text-soft);">Carte indisponible ou token absent.</div>';
                 }
 
                 return null;
             }
 
-            window.mapboxgl.accessToken = lotMapboxToken;
+            if (window.crmMaps.provider === 'mapbox') window.crmMaps.gl.accessToken = lotMapboxToken;
 
             if (!lotAppointmentMap) {
-                lotAppointmentMap = new window.mapboxgl.Map({
+                lotAppointmentMap = new window.crmMaps.gl.Map({
                     container: 'lot-appointment-edit-map',
-                    style: 'mapbox://styles/mapbox/streets-v12',
+                    style: window.crmMaps.style('streets'),
                     center: [2.2137, 46.2276],
                     zoom: 4.6,
                     attributionControl: false,
                 });
 
-                lotAppointmentMap.addControl(new window.mapboxgl.NavigationControl({
+                lotAppointmentMap.addControl(new window.crmMaps.gl.NavigationControl({
                     showCompass: false,
                     visualizePitch: false,
                 }), 'top-right');
@@ -1993,7 +1979,7 @@
                     return;
                 }
 
-                lotAppointmentMarker = new window.mapboxgl.Marker({
+                lotAppointmentMarker = new window.crmMaps.gl.Marker({
                     element: lotAppointmentMarkerElement(),
                     anchor: 'center',
                 })
@@ -2100,7 +2086,7 @@
             lotAppointmentEditSubmit.disabled = true;
             lotAppointmentRecalculate.disabled = true;
             lotAppointmentEditSubmit.textContent = forceGeocode ? 'Recalcul...' : 'Enregistrement...';
-            setLotAppointmentEditStatus(forceGeocode ? 'Recalcul Mapbox des coordonnées...' : 'Nettoyage et géocodage en cours...');
+            setLotAppointmentEditStatus(forceGeocode ? 'Recalcul des coordonnées...' : 'Nettoyage et géocodage en cours...');
 
             try {
                 const response = await fetch(currentLotAppointment.update_url, {

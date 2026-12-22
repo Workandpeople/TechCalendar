@@ -18,7 +18,7 @@ final class DossierAddressInput
         }
         if (! $cityOnly && blank($data['mapbox_id'] ?? null)) {
             if ($requireSelection) {
-                throw ValidationException::withMessages(['address' => 'Choisissez une suggestion Mapbox ou utilisez « Adresse non trouvée » avec le code postal et la ville.']);
+                throw ValidationException::withMessages(['address' => 'Choisissez une suggestion ou utilisez « Adresse non trouvée » avec le code postal et la ville.']);
             }
 
             return null;
