@@ -32,8 +32,7 @@ enum DossierSpreadsheetAttachment: string
     public function matches(UploadedFile $file): bool
     {
         return match ($this) {
-            self::Xls => $file->getMimeType() === $this->mime()
-                && file_get_contents($file->getPathname(), length: 8) === hex2bin('d0cf11e0a1b11ae1'),
+            self::Xls => LegacyExcelWorkbook::matches($file->getPathname()),
             self::Xlsx => $this->isXlsx($file->getPathname()),
         };
     }

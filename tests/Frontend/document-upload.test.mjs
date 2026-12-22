@@ -94,6 +94,8 @@ test('keeps form data after validation or network failure, never resends automat
     const file = ui.form.input.files[0];
     for (const [fail, expected] of [
         [xhr => xhr.finish(422, { errors: { document: ['Fichier invalide'] } }), /Fichier invalide/],
+        [xhr => xhr.finish(422, { errors: { name: ['validation.required'], document: ['Classeur Excel invalide'] } }), /Classeur Excel invalide/],
+        [xhr => xhr.finish(422, { errors: { document: ['validation.mimes'] } }), /Vérifiez les champs/],
         [xhr => xhr.finish(419, null), /Session expirée/],
         [xhr => xhr.finish(413, null), /1 Go/],
         [xhr => xhr.onerror(), /non confirmé/],

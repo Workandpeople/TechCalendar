@@ -211,6 +211,9 @@ it('allows scoped corrections and uploads, records their author, protects concur
     $this->post(route('client.dossiers.upload', $this->report), ['name' => 'Pièce jointe',
         'document' => UploadedFile::fake()->createWithContent('test.pdf', $this->pdf)])->assertRedirect();
     $this->assertDatabaseHas('dossier_documents', ['author_id' => $this->member->id, 'delegataire_visible' => true, 'client_visible' => false]);
+    $attachment = $this->report->documents()->where('author_id', $this->member->id)->sole();
+    $this->deleteJson(route('client.documents.destroy', $attachment))->assertForbidden();
+    expect($attachment->fresh()->trashed())->toBeFalse();
     DB::table('sessions')->insert(['id' => 'test-member', 'user_id' => $this->member->id, 'payload' => '', 'last_activity' => time()]);
     $this->actingAs($this->owner)->put($update, ['portal_enabled' => false] + $payload)->assertSessionHasNoErrors()->assertRedirect();
     $this->assertDatabaseMissing('sessions', ['id' => 'test-member']);

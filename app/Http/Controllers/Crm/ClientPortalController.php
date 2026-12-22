@@ -116,12 +116,10 @@ class ClientPortalController extends Controller
         return $registry->download($request->user(), $document, $request->boolean('preview'));
     }
 
-    public function removeDocument(Request $request, DossierDocument $document, DossierRegistry $registry)
+    // Old portal tabs may still post a DELETE. Never resolve or disclose the document.
+    public function removeDocument(): never
     {
-        $registry->removeClientDocument($request->user(), $document);
-
-        return redirect()->to(route('client.dossiers.show', $document->dossier_id).'#client-documents')
-            ->with('status', 'Votre document a été supprimé du dossier.');
+        abort(403, 'Seule l’équipe interne peut retirer un document du dossier.');
     }
 
     public function respondToNonConformity(ClientCorrectionRequest $request, Dossier $dossier, DossierOperation $operation, PostVisitWorkflow $workflow)

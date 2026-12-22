@@ -8,7 +8,6 @@ use App\Models\ExternalDelegataire;
 use App\Models\User;
 use App\Services\Crm\ClientAccess;
 use App\Services\Crm\ClientPortal;
-use App\Services\Crm\DossierRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +16,6 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Symfony\Component\HttpKernel\Exception\HttpException;
 
 uses(RefreshDatabase::class);
 
@@ -55,43 +53,36 @@ afterEach(function () {
     Queue::assertNothingPushed();
 });
 
-it('withdraws only its own attachment with a confirmation dialog and a private atomic audit trail', function () {
+it('keeps uploaded attachments readable but never removable by their external author', function (string $kind) {
+    if ($kind === 'delegataire') {
+        $this->organisation->update(['kind' => 'delegataire']);
+        $this->dossier->update(['client_id' => null, 'delegataire_id' => $this->organisation->id]);
+        $this->client->forceFill(['portal_permissions' => [...ClientAccess::defaults('delegataire'),
+            ClientAccess::DELEGATAIRE_UPLOAD => true, 'edit_dossiers' => true]])->save();
+    }
     $this->actingAs($this->client)->post(route('client.dossiers.upload', $this->dossier), [
         'name' => 'Facture client', 'document' => UploadedFile::fake()->createWithContent('facture.pdf', '%PDF-1.4 test'),
-    ])->assertSessionHasNoErrors();
+    ])->assertRedirect()->assertSessionHasNoErrors();
     $document = DossierDocument::sole();
-    $before = $this->dossier->fresh()->getAttributes();
-    $operation = $this->operation->fresh()->getAttributes();
-    $url = route('client.documents.destroy', $document);
-    $page = $this->get(route('client.dossiers.show', $this->dossier))->assertOk()
-        ->assertSee('Supprimer Facture client')->assertSee('Supprimer votre document ?')
-        ->assertSee($url, false);
-    $dom = new DOMDocument;
-    @$dom->loadHTML($page->getContent());
-    $xpath = new DOMXPath($dom);
-    expect($xpath->query('//dialog[@id="client-document-remove-'.$document->id.'"]//form/input[@name="_method"][@value="DELETE"]')->length)->toBe(1)
-        ->and($xpath->query('//dialog[@id="client-document-remove-'.$document->id.'"]//form/input[@name="_token"]')->length)->toBe(1);
+    $before = $document->getAttributes();
+    $this->get(route('client.dossiers.show', $this->dossier))->assertOk()
+        ->assertSee('Facture client')->assertDontSee('client-document-remove-')
+        ->assertDontSee('Supprimer votre document')->assertDontSee('Supprimer Facture client');
 
-    $this->delete($url)->assertRedirect(route('client.dossiers.show', $this->dossier).'#client-documents')
-        ->assertSessionHas('status', 'Votre document a été supprimé du dossier.');
-    $removed = DossierDocument::withTrashed()->findOrFail($document->id);
-    expect($removed->trashed())->toBeTrue()->and($removed->client_visible)->toBeFalse()->and($removed->delegataire_visible)->toBeFalse()
-        ->and($this->dossier->fresh()->getAttributes())->toBe($before)
-        ->and($this->operation->fresh()->getAttributes())->toBe($operation);
+    $this->post(route('client.documents.destroy', $document), ['_method' => 'DELETE'])->assertForbidden();
+    $this->deleteJson(route('v2.documents.destroy', $document))->assertForbidden();
+    expect($document->fresh()->getAttributes())->toBe($before)
+        ->and($this->dossier->activities()->where('kind', 'document_removed')->exists())->toBeFalse();
     Storage::disk('local')->assertExists($document->path);
-    $audit = $this->dossier->activities()->where('kind', 'document_removed')->sole();
-    expect($audit->author_id)->toBe($this->client->id)->and($audit->client_visible)->toBeFalse()
-        ->and($audit->delegataire_visible)->toBeFalse()->and($audit->changed_fields['document_id'])->toBe($document->id);
-    $this->get(route('client.documents.download', $document))->assertNotFound();
-    $this->delete($url)->assertNotFound();
-    $this->get(route('client.dossiers.show', $this->dossier))->assertOk()->assertDontSee('Facture client');
-});
+    $this->get(route('client.documents.download', $document))->assertOk();
+})->with(['client', 'delegataire']);
 
-it('works in every accessible workflow stage without changing it', function (string $status) {
+it('blocks even the author at every workflow stage', function (string $status) {
     $this->operation->forceFill(['legacy_status' => $status])->save();
     $document = ($this->makeDocument)();
-    $this->actingAs($this->client)->delete(route('client.documents.destroy', $document))->assertRedirect();
-    expect($this->operation->fresh()->legacy_status)->toBe($status);
+    $this->actingAs($this->client)->delete(route('client.documents.destroy', $document))->assertForbidden();
+    expect($this->operation->fresh()->legacy_status)->toBe($status)
+        ->and($document->fresh()->trashed())->toBeFalse();
 })->with(['PRISE DE RDV', 'RDV ATTENTE VISITE', 'RDV VISITE', 'NON CONFORMITES', 'RECONTROLE', 'RAPPORT GENIUS']);
 
 it('never lets a client remove an internal another client or unattributed document', function (string $owner) {
@@ -156,11 +147,8 @@ it('does not grant delegataires or internal accounts access to the client endpoi
     expect($document->fresh()->trashed())->toBeFalse();
 })->with(['delegataire', 'internal']);
 
-it('rechecks dossier assignment under the mutation lock instead of trusting the loaded model', function () {
-    $document = ($this->makeDocument)()->load('dossier');
-    DB::table('dossiers')->where('id', $this->dossier->id)->update(['client_id' => null]);
-    expect(fn () => app(DossierRegistry::class)->removeClientDocument($this->client, $document))->toThrow(HttpException::class);
-    expect($document->fresh()->trashed())->toBeFalse();
+it('does not disclose whether the requested document exists', function () {
+    $this->actingAs($this->client)->deleteJson(route('client.documents.destroy', 999999))->assertForbidden();
 });
 
 it('rolls back withdrawal when the audit cannot be persisted', function () {
@@ -171,7 +159,7 @@ it('rolls back withdrawal when the audit cannot be persisted', function () {
         }
     });
     try {
-        $this->actingAs($this->client)->deleteJson(route('client.documents.destroy', $document))->assertServerError();
+        $this->actingAs($this->staff)->deleteJson(route('v2.documents.destroy', $document))->assertServerError();
         expect($document->fresh()->trashed())->toBeFalse()->and($document->fresh()->client_visible)->toBeTrue();
         Storage::disk('local')->assertExists($document->path);
     } finally {
@@ -179,7 +167,7 @@ it('rolls back withdrawal when the audit cannot be persisted', function () {
     }
 });
 
-it('loads removable IDs for only the current page with a constant query count', function () {
+it('does not look up deletion rights while paginating documents', function () {
     $this->client->load('externalClient');
     ($this->makeDocument)();
     $queries = function (): array {
@@ -197,12 +185,11 @@ it('loads removable IDs for only the current page with a constant query count', 
     }
     [$after, $data] = $queries();
     expect($after)->toBe($before)->and($data['documents']->count())->toBe(15)
-        ->and($data['removableDocumentIds'])->toHaveCount(15)
-        ->and(array_diff($data['removableDocumentIds'], $data['documents']->getCollection()->modelKeys()))->toBe([]);
+        ->and($data)->not->toHaveKey('removableDocumentIds');
 });
 
-it('does not leak a remove action to internal or historical rows and escapes the confirmation name', function () {
-    $document = ($this->makeDocument)(['name' => '<script>alert(1)</script>']);
+it('does not expose removal on any row and escapes document names', function () {
+    ($this->makeDocument)(['name' => '<script>alert(1)</script>']);
     ($this->makeDocument)(['author_id' => $this->staff->id, 'name' => 'Piece interne']);
     DB::table('legacy_records')->insert(['source_table' => 'dossier_document', 'source_id' => 99,
         'dossier_id' => $this->dossier->id, 'payload' => json_encode(['name' => 'Piece historique', 'is_private' => 0])]);
@@ -211,6 +198,5 @@ it('does not leak a remove action to internal or historical rows and escapes the
     $dom = new DOMDocument;
     @$dom->loadHTML($response->getContent());
     $xpath = new DOMXPath($dom);
-    expect($xpath->query('//dialog[starts-with(@id,"client-document-remove-")]')->length)->toBe(1)
-        ->and($xpath->query('//dialog[@id="client-document-remove-'.$document->id.'"]//script')->length)->toBe(0);
+    expect($xpath->query('//dialog[starts-with(@id,"client-document-remove-")]')->length)->toBe(0);
 });

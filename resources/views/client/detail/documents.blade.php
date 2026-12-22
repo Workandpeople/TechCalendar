@@ -17,8 +17,6 @@
                         'fileUrl' => route('client.documents.download', $document),
                         'filePreview' => \App\Services\Crm\DocumentResponseHeaders::previewable($document->mime_type),
                         'pdfHint' => $document->mime_type === 'application/pdf',
-                        'fileDeleteUrl' => in_array($document->id, $removableDocumentIds, true) ? route('client.documents.destroy', $document) : null,
-                        'fileDeleteDialog' => 'client-document-remove-'.$document->id,
                         'fileLabel' => match ($document->document_type) { 'report' => 'Rapport', 'visit' => 'Visite technique', default => 'Document' }])
                 @endforeach
             </ul>

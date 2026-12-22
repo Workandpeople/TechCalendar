@@ -7,9 +7,10 @@ function uploadError(status, data) {
     if (status === 413) return 'Le fichier est trop volumineux (1 Go maximum).';
     if (status === 429) return 'Trop de demandes. Patientez une minute avant de réessayer.';
     if (status === 422) {
-        const message = Object.values(data?.errors ?? {}).flat()[0];
-        return typeof message === 'string' && !message.startsWith('validation.')
-            ? message : 'Vérifiez les champs et le format du document.';
+        const { document: fileErrors, ...otherErrors } = data?.errors ?? {};
+        const message = [fileErrors, ...Object.values(otherErrors)].flat()
+            .find(value => typeof value === 'string' && value.trim() && !value.startsWith('validation.'));
+        return message ?? 'Vérifiez les champs et le format du document.';
     }
     return unconfirmed;
 }

@@ -54,9 +54,47 @@ it('stores and downloads workbooks with their original format without changing t
         ->assertOk()->assertDownload('Tableau - Alex DEMO.'.$extension)->assertHeaderMissing('X-TC-Document-Preview');
 })->with([
     'legacy Excel' => ['xls', null],
+    'legacy Excel detected as generic OLE' => ['xls', 'application/x-ole-storage'],
     'modern Excel' => ['xlsx', null],
     'modern Excel detected as ZIP' => ['xlsx', 'application/zip'],
 ]);
+
+it('accepts a legacy workbook as a client-only free attachment through the upload dialog', function () {
+    $bytes = file_get_contents(__DIR__.'/../Fixtures/documents/workbook.xls');
+    // Move the small fixture's BIFF stream to eight regular sectors, as in larger XLS files.
+    $stream = substr($bytes, 2048, 1768);
+    $first = intdiv(strlen($bytes), 512) - 1;
+    $fat = pack('V*', ...[...range($first + 1, $first + 7), 0xFFFFFFFE]);
+    $bytes = substr_replace($bytes, $fat, 512 + 4 * $first, strlen($fat));
+    $bytes = substr_replace($bytes, pack('V2', $first, 4096), 4736 + 116, 8).str_pad($stream, 4096, "\0");
+    $file = UploadedFile::fake()->createWithContent('Tableau synthèse BAR-TH-174.xls', $bytes)
+        ->mimeType('application/octet-stream');
+    $this->withHeader('X-Requested-With', 'XMLHttpRequest')->postJson($this->url, [
+        'name' => 'Rapport de synthèse EXCEL', 'document' => $file, 'audience' => 'client',
+        'document_type' => 'free', 'version' => $this->dossier->fresh()->version,
+    ])->assertCreated();
+
+    $document = $this->dossier->documents()->sole();
+    expect($document->client_visible)->toBeTrue()
+        ->and($document->delegataire_visible)->toBeFalse()
+        ->and($document->mime_type)->toBe('application/vnd.ms-excel')
+        ->and(Storage::disk('local')->get($document->path))->toBe($bytes);
+});
+
+it('does not trust an OLE signature or Excel MIME without a workbook', function (string $damage) {
+    $xls = file_get_contents(__DIR__.'/../Fixtures/documents/workbook.xls');
+    $bytes = match ($damage) {
+        'truncated' => substr($xls, 0, 512),
+        'invalid directory' => substr_replace($xls, pack('V', 0xFFFFFFFF), 48, 4),
+        'embedded workbook' => substr_replace($xls, pack('V', 0xFFFFFFFF), 4608 + 76, 4),
+        'other office file' => str_replace(mb_convert_encoding('Workbook', 'UTF-16LE'), mb_convert_encoding('WordFile', 'UTF-16LE'), $xls),
+        'missing workbook data' => str_replace(hex2bin('0908100000060500'), str_repeat("\0", 8), $xls),
+    };
+    $file = UploadedFile::fake()->createWithContent('tableau.xls', $bytes)->mimeType('application/vnd.ms-excel');
+    $this->postJson($this->url, ['name' => 'Tableau', 'document' => $file])
+        ->assertUnprocessable()->assertJsonPath('errors.document.0', DossierSpreadsheetAttachment::INVALID);
+    expect($this->dossier->documents()->count())->toBe(0)->and(Storage::disk('local')->allFiles())->toBe([]);
+})->with(['truncated', 'invalid directory', 'embedded workbook', 'other office file', 'missing workbook data']);
 
 it('rejects a non-workbook ZIP renamed to xlsx before creating a document', function () {
     $temporary = tmpfile();

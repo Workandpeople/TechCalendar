@@ -164,8 +164,6 @@ class ClientPortal
             'reportOutcomes' => app(PortalLotDetails::class)->listingOutcomes($actor, collect([$dossier])),
             'canDownloadReports' => $this->access->allows($actor, 'download_reports'),
             'canEditDossier' => $this->access->allows($actor, 'edit_dossiers'),
-            'removableDocumentIds' => $documents?->isNotEmpty()
-                ? $this->access->removableDocuments($actor, $dossier)->whereKey($documents->getCollection()->modelKeys())->pluck('id')->all() : [],
             'nextAppointment' => $dossier->appointments()->where('appointments.status', Appointment::STATUS_SCHEDULED)
                 ->where('ends_at', '>=', now())->orderBy('starts_at')->first(),
             'appointments' => $dossier->appointments()->orderByDesc('starts_at')->paginate(10, ['appointments.*'], 'rdv_page')->fragment('client-appointments'),
