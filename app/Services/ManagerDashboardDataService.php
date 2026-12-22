@@ -71,7 +71,7 @@ class ManagerDashboardDataService
                 [
                     'label' => 'Temps de route',
                     'value' => "{$totalDriveHours}h",
-                    'detail' => $metrics->whereIn('calculation_source', ['mapbox', 'ign'])->count().' jour(s) avec itinéraire routier',
+                    'detail' => $metrics->where('calculation_source', 'mapbox')->count().' jour(s) calculés Mapbox',
                     'tone' => 'pink',
                 ],
                 [
@@ -142,7 +142,7 @@ class ManagerDashboardDataService
                     'drive_duration_hours' => round(((int) $technicianMetrics->sum('drive_duration_minutes')) / 60, 1),
                     'overtime_hours' => round(((int) $technicianMetrics->sum('overtime_minutes')) / 60, 1),
                     'km_per_appointment' => $appointmentCount > 0 ? round($distanceKm / $appointmentCount, 1) : 0,
-                    'mapbox_days' => $technicianMetrics->whereIn('calculation_source', ['mapbox', 'ign'])->count(),
+                    'mapbox_days' => $technicianMetrics->where('calculation_source', 'mapbox')->count(),
                 ];
             })
             ->sortByDesc('drive_distance_km')

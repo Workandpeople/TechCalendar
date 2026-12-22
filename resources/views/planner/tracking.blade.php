@@ -364,7 +364,7 @@
                                     <button id="tracking-save-details-btn" type="submit" class="gc-btn-primary">Enregistrer</button>
                                     <span class="gc-help-tooltip">
                                         <button type="button" class="gc-help-tooltip-button" aria-label="Aide sur l’enregistrement du RDV">?</button>
-                                        <span class="gc-help-tooltip-content" role="tooltip">Sauvegarde les modifications du RDV. Si l’adresse change, les coordonnées GPS sélectionnées sont utilisées et la correction est envoyée côté Cofrac quand le RDV vient de Cofrac.</span>
+                                        <span class="gc-help-tooltip-content" role="tooltip">Sauvegarde les modifications du RDV. Si l’adresse change, les coordonnées Mapbox sélectionnées sont utilisées et la correction est envoyée côté Cofrac quand le RDV vient de Cofrac.</span>
                                     </span>
                                 </div>
                             </div>
@@ -458,7 +458,8 @@
     @endif
 
     @include('planner.partials.calendar-engine')
-    @include('components.map-assets')
+    <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
 
     <script>
         const technicianFilterInput = document.getElementById('technician_filter');
@@ -1304,7 +1305,7 @@
             const latInput = document.getElementById('tracking_detail_latitude');
             const lngInput = document.getElementById('tracking_detail_longitude');
 
-            if (!addressInput || !latInput || !lngInput || !window.crmMapsEnabled) return;
+            if (!addressInput || !latInput || !lngInput || !trackingMapboxToken) return;
 
             let list = addressInput.parentElement.querySelector('.gc-mapbox-suggestions');
             if (!list) {
@@ -1330,8 +1331,16 @@
                 }
 
                 debounceTimer = window.setTimeout(async () => {
+                    const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`);
+                    url.searchParams.set('access_token', trackingMapboxToken);
+                    url.searchParams.set('autocomplete', 'true');
+                    url.searchParams.set('language', 'fr');
+                    url.searchParams.set('country', 'fr');
+                    url.searchParams.set('limit', '5');
+
                     try {
-                        const { response, data: payload } = await window.crmMaps.search(query, trackingMapboxToken);
+                        const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
+                        const payload = await response.json();
                         const features = Array.isArray(payload.features) ? payload.features : [];
 
                         list.innerHTML = features.map((feature) => `
@@ -1381,21 +1390,21 @@
         const ensureTrackingDetailMap = () => {
             const container = document.getElementById('tracking-detail-map');
 
-            if (!window.crmMapsEnabled || !window.crmMaps?.gl) {
-                container.innerHTML = '<div class="flex h-full items-center justify-center px-4 text-center text-sm" style="color:var(--gc-text-soft);">Carte indisponible. Réessaie dans un instant.</div>';
+            if (!trackingMapboxToken || !window.mapboxgl) {
+                container.innerHTML = '<div class="flex h-full items-center justify-center px-4 text-center text-sm" style="color:var(--gc-text-soft);">Carte indisponible: token Mapbox ou librairie manquante.</div>';
                 return null;
             }
 
-            if (window.crmMaps.provider === 'mapbox') window.crmMaps.gl.accessToken = trackingMapboxToken;
+            window.mapboxgl.accessToken = trackingMapboxToken;
 
             if (!trackingDetailMap) {
-                trackingDetailMap = new window.crmMaps.gl.Map({
+                trackingDetailMap = new window.mapboxgl.Map({
                     container: 'tracking-detail-map',
-                    style: window.crmMaps.style('light'),
+                    style: 'mapbox://styles/mapbox/light-v11',
                     center: [2.2137, 46.2276],
                     zoom: 5,
                 });
-                trackingDetailMap.addControl(new window.crmMaps.gl.NavigationControl({ showCompass: false }), 'top-right');
+                trackingDetailMap.addControl(new window.mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
             }
 
             return trackingDetailMap;
@@ -1439,11 +1448,19 @@
                 source: 'estimation interne',
             };
 
-            if (!window.crmMapsEnabled) return fallback;
+            if (!trackingMapboxToken) return fallback;
+
+            const url = new URL(`https://api.mapbox.com/directions/v5/mapbox/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}`);
+            url.searchParams.set('geometries', 'geojson');
+            url.searchParams.set('overview', 'full');
+            url.searchParams.set('access_token', trackingMapboxToken);
 
             try {
-                const { response, data: payload } = await window.crmMaps.directions(origin, destination, trackingMapboxToken);
+                const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
+
                 if (!response.ok) return fallback;
+
+                const payload = await response.json();
                 const route = payload.routes?.[0];
 
                 return route?.geometry ? {
@@ -1454,7 +1471,7 @@
                     },
                     distance_km: Number(route.distance || 0) / 1000,
                     duration_minutes: Math.max(1, Math.round(Number(route.duration || 0) / 60)),
-                    source: window.crmMaps.provider,
+                    source: 'Mapbox voiture',
                 } : fallback;
             } catch (error) {
                 return fallback;
@@ -1654,7 +1671,7 @@
         };
 
         const trackingSegmentBounds = (segment) => {
-            const bounds = new window.crmMaps.gl.LngLatBounds();
+            const bounds = new window.mapboxgl.LngLatBounds();
             const coordinates = segment.route?.feature?.geometry?.coordinates || [];
 
             if (coordinates.length > 0) {
@@ -1776,7 +1793,7 @@
 
                 const colors = selectedTechnicianColorMap();
                 const color = colors[Number(props.technician_id)] || '#31424c';
-                const bounds = new window.crmMaps.gl.LngLatBounds();
+                const bounds = new window.mapboxgl.LngLatBounds();
                 const appointmentMarkerKeys = new Set();
                 const segmentsForDisplay = enrichedSegments.map((segment, index) => ({
                     ...segment,
@@ -1788,7 +1805,7 @@
                     ...segmentsForDisplay.filter((segment) => segment.isHighlighted),
                 ];
 
-                trackingDetailMarkers.push(new window.crmMaps.gl.Marker({ element: trackingMarkerElement(color, 'D') })
+                trackingDetailMarkers.push(new window.mapboxgl.Marker({ element: trackingMarkerElement(color, 'D') })
                     .setLngLat([enrichedSegments[0].from.lng, enrichedSegments[0].from.lat])
                     .addTo(map));
                 bounds.extend([enrichedSegments[0].from.lng, enrichedSegments[0].from.lat]);
@@ -1802,7 +1819,7 @@
 
                         if (!appointmentMarkerKeys.has(key)) {
                             appointmentMarkerKeys.add(key);
-                            trackingDetailMarkers.push(new window.crmMaps.gl.Marker({
+                            trackingDetailMarkers.push(new window.mapboxgl.Marker({
                                 element: trackingMarkerElement(segment.to.isCurrent ? '#31424c' : color, segment.to.isCurrent ? 'R' : String(appointmentMarkerKeys.size)),
                             })
                                 .setLngLat([segment.to.lng, segment.to.lat])

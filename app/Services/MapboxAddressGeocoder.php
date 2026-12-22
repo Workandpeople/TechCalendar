@@ -19,12 +19,27 @@ class MapboxAddressGeocoder
 
         $token = (string) config('services.mapbox.token');
 
-        if ($token === '' && ! IgnGeography::enabled()) {
+        if ($token === '') {
             return $this->emptyResult('Token Mapbox absent.');
         }
 
         try {
-            $features = $this->features($address, false, $token);
+            $response = Http::timeout(8)
+                ->retry(1, 150)
+                ->get('https://api.mapbox.com/geocoding/v5/mapbox.places/'.rawurlencode((string) $address).'.json', [
+                    'access_token' => $token,
+                    'country' => self::COUNTRIES,
+                    'limit' => 5,
+                    'types' => 'address,place,postcode,locality',
+                    'language' => 'fr',
+                    'autocomplete' => 'false',
+                ]);
+
+            if (! $response->ok()) {
+                return $this->emptyResult('Mapbox n’a pas pu géocoder l’adresse.');
+            }
+
+            $features = $response->json('features');
             $feature = collect(is_array($features) ? $features : [])
                 ->filter(fn ($candidate) => is_array($candidate)
                     && ($identifier === null || ($candidate['id'] ?? null) === $identifier)
@@ -37,7 +52,7 @@ class MapboxAddressGeocoder
 
             return $this->result($feature, (string) $address);
         } catch (\Throwable) {
-            return $this->emptyResult('Erreur pendant le géocodage.');
+            return $this->emptyResult('Erreur pendant le géocodage Mapbox.');
         }
     }
 
@@ -56,17 +71,24 @@ class MapboxAddressGeocoder
             return $this->communeSuggestions($query);
         }
         $token = (string) config('services.mapbox.token');
-        if ($token === '' && ! IgnGeography::enabled()) {
+        if ($token === '') {
             throw ValidationException::withMessages(['q' => 'La recherche d’adresse Mapbox n’est pas configurée.']);
         }
         try {
-            $features = $this->features($query, true, $token);
-            $addresses = collect($features)->filter(fn ($feature) => is_array($feature)
+            $response = Http::timeout(8)->get('https://api.mapbox.com/geocoding/v5/mapbox.places/'.rawurlencode(trim($query)).'.json', [
+                'access_token' => $token, 'country' => self::COUNTRIES, 'language' => 'fr',
+                'limit' => 5, 'types' => 'address,postcode,place,locality', 'autocomplete' => 'true',
+            ]);
+            if (! $response->ok() || ! is_array($response->json('features'))) {
+                throw new \RuntimeException('Mapbox unavailable.');
+            }
+
+            $addresses = collect($response->json('features'))->filter(fn ($feature) => is_array($feature)
                 && in_array('address', is_array($feature['place_type'] ?? null) ? $feature['place_type'] : [], true)
                 && is_string($feature['id'] ?? null) && preg_match('/^address\.[a-zA-Z0-9_-]+$/D', $feature['id'])
                 && is_string($feature['place_name'] ?? null) && trim($feature['place_name']) !== '')
                 ->take(5)->map(fn ($feature) => ['id' => $feature['id'], 'label' => $feature['place_name'], ...$this->addressParts($feature)])->values()->all();
-            if ($addresses !== [] || ! collect($features)->contains(fn ($feature) => is_array($feature)
+            if ($addresses !== [] || ! collect($response->json('features'))->contains(fn ($feature) => is_array($feature)
                 && array_intersect(['place', 'locality', 'postcode'], is_array($feature['place_type'] ?? null) ? $feature['place_type'] : []) !== [])) {
                 return $addresses;
             }
@@ -75,21 +97,8 @@ class MapboxAddressGeocoder
         } catch (ValidationException $exception) {
             throw $exception;
         } catch (\Throwable) {
-            throw ValidationException::withMessages(['q' => 'La recherche d’adresse est momentanément indisponible. Réessayez dans un instant.']);
+            throw ValidationException::withMessages(['q' => 'La recherche Mapbox est momentanément indisponible. Réessayez dans un instant.']);
         }
-    }
-
-    private function features(string $query, bool $autocomplete, string $token): array
-    {
-        if (IgnGeography::enabled()) {
-            return app(IgnGeography::class)->features($query, $autocomplete);
-        }
-
-        return Http::timeout(8)->get('https://api.mapbox.com/geocoding/v5/mapbox.places/'.rawurlencode(trim($query)).'.json', [
-            'access_token' => $token, 'country' => self::COUNTRIES, 'language' => 'fr',
-            'limit' => 5, 'types' => $autocomplete ? 'address,postcode,place,locality' : 'address,place,postcode,locality',
-            'autocomplete' => $autocomplete ? 'true' : 'false',
-        ])->throw()->json('features');
     }
 
     private function communeSuggestions(string $query): array
@@ -122,7 +131,7 @@ class MapboxAddressGeocoder
         return ['latitude' => (float) $feature['center'][1], 'longitude' => (float) $feature['center'][0],
             'formatted_address' => $feature['place_name'] ?? $query, 'mapbox_id' => $feature['id'] ?? null,
             'mapbox_confidence' => $feature['relevance'] ?? null, ...$this->addressParts($feature),
-            'precision' => 'address', 'provider' => IgnGeography::enabled() ? 'ign' : 'mapbox', 'warnings' => []];
+            'precision' => 'address', 'provider' => 'mapbox', 'warnings' => []];
     }
 
     private function emptyResult(string $warning): array

@@ -26,7 +26,7 @@ class DossierMapPreview
 
             return ['coordinates' => $point, 'precision' => $approximate ? 'city' : 'address', 'message' => $approximate
                 ? 'Position approximative : commune / code postal. Adresse exacte à confirmer avant la visite.'
-                : 'Position corrigée et vérifiée.'];
+                : 'Position corrigée et vérifiée avec Mapbox.'];
         }
 
         if ($forPlanning) {
@@ -71,7 +71,7 @@ class DossierMapPreview
             return ['coordinates' => $point, 'postal_code' => $result['postal_code'] ?? null, 'city' => $result['city'] ?? null,
                 'precision' => $approximate ? 'city' : 'address', 'message' => $point
                 ? ($approximate ? 'Position approximative : commune / code postal. Adresse exacte à confirmer avant la visite.'
-                    : 'Position estimée : '.($result['formatted_address'] ?? $address))
+                    : 'Position estimée par Mapbox : '.($result['formatted_address'] ?? $address))
                 : 'Adresse non localisée. Ouvrir le dossier pour vérifier l’adresse.'];
         });
     }

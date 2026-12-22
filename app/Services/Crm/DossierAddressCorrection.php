@@ -66,7 +66,7 @@ final class DossierAddressCorrection
             || mb_strlen($result['postal_code'] ?? '') > 10) {
             throw ValidationException::withMessages(['address_query' => $cityOnly
                 ? 'La commune et le code postal n’ont pas pu être confirmés. Choisissez la commune dans la liste puis réessayez. L’adresse actuelle est conservée.'
-                : 'Impossible de localiser cette adresse. Sélectionnez une suggestion précise puis réessayez. L’adresse actuelle est conservée.']);
+                : 'Mapbox n’a pas pu localiser cette adresse. Sélectionnez une suggestion précise puis réessayez. L’adresse actuelle est conservée.']);
         }
 
         return DB::transaction(function () use ($actor, $dossier, $data, $result): Dossier {
@@ -85,7 +85,7 @@ final class DossierAddressCorrection
             $locked->forceFill(['inspection_geocode' => DossierLocation::metadata($locked, $result), 'version' => $locked->version + 1])->save();
             app(LotDossiers::class)->syncInspectionAddress($locked);
             $locked->activities()->create(['author_id' => $actor->id, 'kind' => 'address_corrected',
-                'body' => ($approximate ? 'Localisation approximative sur la commune / code postal ; voie conservée pour affichage, non utilisée pour le calcul de position.' : 'Adresse d’intervention validée et position recalculée.').' Rendez-vous existants conservés.',
+                'body' => ($approximate ? 'Localisation approximative sur la commune / code postal ; voie conservée pour affichage, non utilisée pour le calcul de position.' : 'Adresse d’intervention validée et position recalculée avec Mapbox.').' Rendez-vous existants conservés.',
                 'changed_fields' => ['before' => $before, 'after' => $locked->only(array_keys($before))],
                 'client_visible' => false, 'delegataire_visible' => false]);
             $newKey = 'dossier-map-preview:'.$locked->id.':'.hash('sha256', DossierLocation::address($locked));

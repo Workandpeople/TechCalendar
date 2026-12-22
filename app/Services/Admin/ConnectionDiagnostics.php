@@ -3,7 +3,6 @@
 namespace App\Services\Admin;
 
 use App\Models\MailSender;
-use App\Services\IgnGeography;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
@@ -21,9 +20,7 @@ class ConnectionDiagnostics
             'database' => ['label' => 'Base de données', 'description' => 'Lecture SQL, sans modification.'],
             'cache' => ['label' => 'Cache', 'description' => 'Lecture du cache configuré.'],
             'mail' => ['label' => 'Service mail', 'description' => 'Connexion SMTP et authentification, sans email.'],
-            'mapbox' => IgnGeography::enabled()
-                ? ['label' => 'IGN', 'description' => 'Recherche d’une adresse publique et calcul d’un itinéraire test.']
-                : ['label' => 'Mapbox', 'description' => 'Validité du token, sans calcul de trajet.'],
+            'mapbox' => ['label' => 'Mapbox', 'description' => 'Validité du token, sans calcul de trajet.'],
             'openai' => ['label' => 'OpenAI', 'description' => 'Accès à la liste des modèles, sans génération.'],
             'global_plus' => ['label' => 'Global+', 'description' => 'Authentification seule, sans dossier ni document.'],
             'capcee' => ['label' => 'CAPCEE', 'description' => 'Authentification seule si le connecteur est activé.'],
@@ -124,16 +121,6 @@ class ConnectionDiagnostics
 
     private function mapbox(): array
     {
-        if (IgnGeography::enabled()) {
-            $ign = app(IgnGeography::class);
-            $address = $ign->features('5 avenue Anatole France 75007 Paris', false);
-            $route = $ign->route([['lng' => 2.2952, 'lat' => 48.8738], ['lng' => 2.3230, 'lat' => 48.8656]], true);
-
-            return $address !== [] && $route['distance'] > 0 && $route['duration'] > 0
-                ? ['ok', 'Géocodage et itinéraire IGN disponibles.']
-                : ['error', 'Géocodage ou itinéraire IGN incomplet.'];
-        }
-
         $token = config('services.mapbox.token');
         if (blank($token)) {
             return $this->missing();

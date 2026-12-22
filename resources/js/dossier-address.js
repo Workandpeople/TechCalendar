@@ -97,7 +97,7 @@ export function initDossierAddress(root = document, browser = window) {
             const query = input.value.trim();
             if (composing) return;
             if (query.length < 3 || query.length > 255) {
-                status.textContent = query.length > 255 ? 'Précisez une adresse plus courte pour rechercher.' : 'Saisissez au moins 3 caractères pour rechercher une adresse.';
+                status.textContent = query.length > 255 ? 'Précisez une adresse plus courte pour rechercher avec Mapbox.' : 'Saisissez au moins 3 caractères pour rechercher une adresse.';
                 return;
             }
             const url = new URL(form.dataset.suggestionsUrl, browser.location.href);
@@ -204,7 +204,7 @@ export function initCreationAddress(root = document, browser = window) {
             selectedLocality = localityValues();
             clearError(); city.setCustomValidity('');
             syncMode();
-            status.textContent = cityMode ? 'Commune sélectionnée. Position approximative, adresse exacte à confirmer.' : 'Adresse sélectionnée.';
+            status.textContent = cityMode ? 'Commune sélectionnée. Position approximative, adresse exacte à confirmer.' : 'Adresse sélectionnée avec Mapbox.';
         };
         const loader = createAddressSearch(browser, {
             pending() { hide(); status.textContent = cityMode ? 'Recherche de la commune…' : 'Recherche de l’adresse…'; },
@@ -243,7 +243,7 @@ export function initCreationAddress(root = document, browser = window) {
             loader.cancel(); hide(); identifier.value = ''; cityMode = !cityMode; syncMode();
             selectedValues = null;
             clearError(); city.setCustomValidity('');
-            status.textContent = cityMode ? 'Recherchez la commune par son nom ou code postal, ou saisissez les champs manuellement pour créer le dossier sans localisation confirmée.' : 'Recherchez une adresse précise.';
+            status.textContent = cityMode ? 'Recherchez la commune par son nom ou code postal, ou saisissez les champs manuellement pour créer le dossier sans localisation confirmée.' : 'Recherchez une adresse précise avec Mapbox.';
             (cityMode ? postal : address).focus();
         });
         [address, city].forEach(input => input.addEventListener('keydown', event => {

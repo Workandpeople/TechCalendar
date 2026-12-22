@@ -2327,7 +2327,7 @@ class CoffracAppointmentService
         }
 
         if (! filled($address)) {
-            Log::info('RDV Cofrac conservé sans géocodage: adresse absente.', [
+            Log::info('RDV Cofrac conservé sans géocodage Mapbox: adresse absente.', [
                 'external_reference' => $appointment['id'] ?? null,
             ]);
 
@@ -2340,7 +2340,7 @@ class CoffracAppointmentService
         try {
             $geocoding = $this->geocoder->geocode($address);
         } catch (Throwable $exception) {
-            Log::warning('Géocodage ignoré pendant la synchronisation Cofrac.', [
+            Log::warning('Géocodage Mapbox ignoré pendant la synchronisation Cofrac.', [
                 'external_reference' => $appointment['id'] ?? null,
                 'address' => $address,
                 'message' => $exception->getMessage(),
@@ -2356,7 +2356,7 @@ class CoffracAppointmentService
         $longitude = $this->coordinate($geocoding['longitude'] ?? null, -180, 180);
 
         if ($address && ($latitude === null || $longitude === null)) {
-            Log::info('RDV Cofrac conservé sans coordonnées GPS.', [
+            Log::info('RDV Cofrac conservé sans coordonnées Mapbox.', [
                 'external_reference' => $appointment['id'] ?? null,
                 'address' => $address,
                 'warnings' => $geocoding['warnings'] ?? [],
@@ -2388,7 +2388,7 @@ class CoffracAppointmentService
         $longitude = $this->coordinate($geocoding['longitude'] ?? null, -180, 180);
 
         if ($latitude === null || $longitude === null) {
-            throw new RuntimeException('Adresse introuvable. Vérifie l’adresse puis relance le géocodage.');
+            throw new RuntimeException('Adresse introuvable via Mapbox. Vérifie l’adresse puis relance le géocodage.');
         }
 
         $formattedAddress = $this->addressCleaner->clean(trim((string) ($geocoding['formatted_address'] ?? ''))) ?: $address;

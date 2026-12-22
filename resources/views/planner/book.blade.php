@@ -944,7 +944,7 @@
         <section id="manual-booking-section" class="gc-card hidden p-5">
             <div class="mb-4">
                 <h2 class="text-lg font-semibold" style="color:var(--gc-text);">RDV manuel</h2>
-                <p class="text-sm" style="color:var(--gc-text-soft);">Saisie rapide d'un client hors application externe. L'adresse doit être sélectionnée dans la liste pour récupérer le département et les coordonnées.</p>
+                <p class="text-sm" style="color:var(--gc-text-soft);">Saisie rapide d'un client hors application externe. L'adresse doit être sélectionnée via Mapbox pour récupérer le département et les coordonnées.</p>
             </div>
 
             <form id="manual-booking-form" class="grid grid-cols-1 gap-4 xl:grid-cols-12" data-validate-form>
@@ -1105,7 +1105,7 @@
                                     <button id="booking-crm-detail-save" type="submit" class="gc-btn-primary">Enregistrer</button>
                                     <span class="gc-help-tooltip">
                                         <button type="button" class="gc-help-tooltip-button" aria-label="Aide sur l’enregistrement de l’adresse">?</button>
-                                        <span class="gc-help-tooltip-content" role="tooltip">{{ $bookingConnectorsEnabled ? 'Sauvegarde l’adresse corrigée, relance le géocodage, met à jour le point GPS et pousse la correction côté Cofrac quand le RDV vient de Cofrac.' : 'Enregistre l’adresse dans le dossier et recalcule sa position pour préparer le placement.' }}</span>
+                                        <span class="gc-help-tooltip-content" role="tooltip">{{ $bookingConnectorsEnabled ? 'Sauvegarde l’adresse corrigée, relance le géocodage Mapbox, met à jour le point GPS et pousse la correction côté Cofrac quand le RDV vient de Cofrac.' : 'Enregistre l’adresse dans le dossier et recalcule sa position avec Mapbox pour préparer le placement.' }}</span>
                                     </span>
                                 </div>
                             </div>
@@ -1450,7 +1450,8 @@
     </div>
 
     @include('planner.partials.calendar-engine', ['calendarLocales' => true])
-    @include('components.map-assets')
+    <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
 
     <style>
         .gc-booking-force-dialog { width: min(32rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow-y: auto; }
@@ -1646,6 +1647,30 @@
         let detailMapRenderRequestId = 0;
         let selectedCalendarEvent = null;
 
+        const mapboxTokenPreview = () => {
+            if (!bookingMapboxToken) return null;
+
+            return `${String(bookingMapboxToken).slice(0, 10)}...${String(bookingMapboxToken).slice(-6)}`;
+        };
+
+        const mapboxStatus = () => ({
+            token_found: Boolean(bookingMapboxToken),
+            token_preview: mapboxTokenPreview(),
+            mapboxgl_found: Boolean(window.mapboxgl),
+            mapboxgl_version: window.mapboxgl?.version || null,
+            script_tag_found: Boolean(document.querySelector('script[src*="mapbox-gl.js"]')),
+            css_tag_found: Boolean(document.querySelector('link[href*="mapbox-gl.css"]')),
+        });
+
+        const sanitizeMapboxUrl = (url) => {
+            const clone = new URL(url.toString());
+            if (clone.searchParams.has('access_token')) {
+                clone.searchParams.set('access_token', '[masked]');
+            }
+
+            return clone.toString();
+        };
+
         const mapboxDebug = () => {};
 
         const showMapboxUnavailable = (containerId, reason) => {
@@ -1655,8 +1680,9 @@
             container.innerHTML = `
                 <div class="flex h-full min-h-[260px] items-center justify-center rounded-2xl border border-dashed px-5 text-center" style="border-color:var(--gc-border);background:var(--gc-accent-soft);color:var(--gc-text);">
                     <div>
-                        <p class="font-semibold">Carte indisponible</p>
+                        <p class="font-semibold">Mapbox indisponible</p>
                         <p class="mt-2 text-sm" style="color:var(--gc-text-soft);">${escapeHtml(reason)}</p>
+                        <p class="mt-2 text-xs" style="color:var(--gc-text-soft);">token: ${bookingMapboxToken ? 'present' : 'absent'} · mapboxgl: ${window.mapboxgl ? 'present' : 'absent'}</p>
                     </div>
                 </div>
             `;
@@ -2740,9 +2766,9 @@
                 addressInput.parentElement.appendChild(list);
             }
 
-            if (!window.crmMapsEnabled) {
+            if (!bookingMapboxToken) {
                 mapboxDebug('manual autocomplete blocked: token missing');
-                addressInput.addEventListener('focus', () => setManualStatus('Cartographie non configurée : impossible de récupérer les coordonnées automatiquement.', 'error'));
+                addressInput.addEventListener('focus', () => setManualStatus('Token Mapbox absent: impossible de récupérer les coordonnées automatiquement.', 'error'));
                 return;
             }
 
@@ -2768,8 +2794,20 @@
                 }
 
                 debounceTimer = setTimeout(async () => {
+                    const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`);
+                    url.searchParams.set('access_token', bookingMapboxToken);
+                    url.searchParams.set('autocomplete', 'true');
+                    url.searchParams.set('language', 'fr');
+                    url.searchParams.set('country', 'fr');
+                    url.searchParams.set('limit', '5');
+
                     try {
-                        const { response, data } = await window.crmMaps.search(query, bookingMapboxToken);
+                        mapboxDebug('geocoding request', {
+                            query,
+                            url: sanitizeMapboxUrl(url),
+                        });
+                        const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
+                        const data = await response.json();
                         const features = Array.isArray(data.features) ? data.features : [];
 
                         mapboxDebug('geocoding response', {
@@ -2809,7 +2847,7 @@
                             });
                         });
                     } catch (error) {
-                        setManualStatus('Erreur pendant la recherche adresse.', 'error');
+                        setManualStatus('Erreur Mapbox pendant la recherche adresse.', 'error');
                     }
                 }, 280);
             });
@@ -2821,15 +2859,15 @@
                 existing_map: Boolean(bookingMap),
             });
 
-            if (!window.crmMapsEnabled || !window.crmMaps?.gl) {
+            if (!bookingMapboxToken || !window.mapboxgl) {
                 mapboxDebug('booking map blocked: missing token or mapboxgl');
-                showMapboxUnavailable('booking-map', !window.crmMapsEnabled
-                    ? 'Cartographie non configurée.'
-                    : 'La carte n’est pas chargée. Réessaie dans un instant.');
+                showMapboxUnavailable('booking-map', !bookingMapboxToken
+                    ? 'Token Mapbox absent côté Laravel.'
+                    : 'La librairie Mapbox GL JS n’est pas chargée. Vérifie la CSP script-src/script-src-elem et le chargement du CDN.');
                 return null;
             }
 
-            if (window.crmMaps.provider === 'mapbox') window.crmMaps.gl.accessToken = bookingMapboxToken;
+            window.mapboxgl.accessToken = bookingMapboxToken;
 
             if (bookingMap) {
                 bookingMap.resize();
@@ -2837,9 +2875,9 @@
                 return bookingMap;
             }
 
-            bookingMap = new window.crmMaps.gl.Map({
+            bookingMap = new window.mapboxgl.Map({
                 container: 'booking-map',
-                style: window.crmMaps.style('light'),
+                style: 'mapbox://styles/mapbox/light-v11',
                 center: [2.4, 46.7],
                 zoom: 5,
             });
@@ -3016,9 +3054,9 @@
             if (bookingCrmDetailAddress.dataset.mapboxBound === '1') return;
             bookingCrmDetailAddress.dataset.mapboxBound = '1';
 
-            if (!window.crmMapsEnabled) {
+            if (!bookingMapboxToken) {
                 bookingCrmDetailAddress.addEventListener('focus', () => {
-                    setCrmDetailStatus('Cartographie non configurée : autocomplétion indisponible.', 'error');
+                    setCrmDetailStatus('Token Mapbox absent: autocomplétion indisponible.', 'error');
                 });
                 return;
             }
@@ -3035,8 +3073,17 @@
                 }
 
                 debounceTimer = setTimeout(async () => {
+                    const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`);
+                    url.searchParams.set('access_token', bookingMapboxToken);
+                    url.searchParams.set('autocomplete', 'true');
+                    url.searchParams.set('language', 'fr');
+                    url.searchParams.set('country', 'fr');
+                    url.searchParams.set('types', 'address,postcode,place,locality');
+                    url.searchParams.set('limit', '5');
+
                     try {
-                        const { response, data } = await window.crmMaps.search(query, bookingMapboxToken, { types: 'address,postcode,place,locality' });
+                        const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
+                        const data = await response.json();
                         const features = Array.isArray(data.features) ? data.features : [];
 
                         if (!response.ok || features.length === 0) {
@@ -3061,7 +3108,7 @@
                             });
                         });
                     } catch (error) {
-                        setCrmDetailStatus('Erreur pendant la recherche d’adresse.', 'error');
+                        setCrmDetailStatus('Erreur Mapbox pendant la recherche d’adresse.', 'error');
                     }
                 }, 280);
             });
@@ -3342,27 +3389,27 @@
         };
 
         const initCrmDetailMap = () => {
-            if (!window.crmMapsEnabled || !window.crmMaps?.gl) {
-                showMapboxUnavailable('booking-crm-detail-map', !window.crmMapsEnabled
-                    ? 'Cartographie non configurée.'
-                    : 'La carte n’est pas chargée. Réessaie dans un instant.');
+            if (!bookingMapboxToken || !window.mapboxgl) {
+                showMapboxUnavailable('booking-crm-detail-map', !bookingMapboxToken
+                    ? 'Token Mapbox absent côté Laravel.'
+                    : 'La librairie Mapbox GL JS n’est pas chargée.');
                 return null;
             }
 
-            if (window.crmMaps.provider === 'mapbox') window.crmMaps.gl.accessToken = bookingMapboxToken;
+            window.mapboxgl.accessToken = bookingMapboxToken;
 
             if (crmDetailMap) {
                 crmDetailMap.resize();
                 return crmDetailMap;
             }
 
-            crmDetailMap = new window.crmMaps.gl.Map({
+            crmDetailMap = new window.mapboxgl.Map({
                 container: 'booking-crm-detail-map',
-                style: window.crmMaps.style('light'),
+                style: 'mapbox://styles/mapbox/light-v11',
                 center: [2.4, 46.7],
                 zoom: 5,
             });
-            crmDetailMap.addControl(new window.crmMaps.gl.NavigationControl({ showCompass: false }), 'top-right');
+            crmDetailMap.addControl(new window.mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
 
             return crmDetailMap;
         };
@@ -3394,9 +3441,9 @@
             const drawPoint = () => {
                 clearCrmDetailMap();
 
-                crmDetailMapMarkers.push(new window.crmMaps.gl.Marker({ element: markerElement('#31424c', 'R') })
+                crmDetailMapMarkers.push(new window.mapboxgl.Marker({ element: markerElement('#31424c', 'R') })
                     .setLngLat([longitude, latitude])
-                    .setPopup(new window.crmMaps.gl.Popup().setHTML(`<strong>RDV</strong><br>${escapeHtml(appointment.address || '')}`))
+                    .setPopup(new window.mapboxgl.Popup().setHTML(`<strong>RDV</strong><br>${escapeHtml(appointment.address || '')}`))
                     .addTo(map));
 
                 map.flyTo({
@@ -3502,7 +3549,7 @@
             }
 
             setCrmDetailSaving(true);
-            setCrmDetailStatus('Géocodage et sauvegarde en cours...');
+            setCrmDetailStatus('Géocodage Mapbox et sauvegarde en cours...');
 
             try {
                 const response = await fetch(
@@ -3611,15 +3658,26 @@
         });
 
         const fetchRoute = async (technician, crmAppointment) => {
-            if (!window.crmMapsEnabled) {
+            if (!bookingMapboxToken) {
                 mapboxDebug('route request skipped: token missing, using straight route', {
                     technician_id: technician.id,
                 });
                 return straightRoute(technician, crmAppointment);
             }
 
+            const url = new URL(`https://api.mapbox.com/directions/v5/mapbox/driving/${technician.longitude},${technician.latitude};${crmAppointment.longitude},${crmAppointment.latitude}`);
+            url.searchParams.set('access_token', bookingMapboxToken);
+            url.searchParams.set('geometries', 'geojson');
+            url.searchParams.set('overview', 'full');
+
             try {
-                const { response, data } = await window.crmMaps.directions({ lng: technician.longitude, lat: technician.latitude }, { lng: crmAppointment.longitude, lat: crmAppointment.latitude }, bookingMapboxToken);
+                mapboxDebug('directions request for technician route', {
+                    technician_id: technician.id,
+                    technician_name: technician.name,
+                    url: sanitizeMapboxUrl(url),
+                });
+                const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
+                const data = await response.json();
                 const route = data.routes?.[0]?.geometry;
 
                 mapboxDebug('directions response for technician route', {
@@ -3657,13 +3715,24 @@
                 };
             };
 
-            if (!window.crmMapsEnabled) {
+            if (!bookingMapboxToken) {
                 mapboxDebug('route between skipped: token missing, using fallback', { origin, destination });
                 return fallback();
             }
 
+            const url = new URL(`https://api.mapbox.com/directions/v5/mapbox/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}`);
+            url.searchParams.set('access_token', bookingMapboxToken);
+            url.searchParams.set('geometries', 'geojson');
+            url.searchParams.set('overview', 'full');
+
             try {
-                const { response, data } = await window.crmMaps.directions(origin, destination, bookingMapboxToken, signal);
+                mapboxDebug('directions request between points', {
+                    origin,
+                    destination,
+                    url: sanitizeMapboxUrl(url),
+                });
+                const response = await fetch(url.toString(), { headers: { Accept: 'application/json' }, signal });
+                const data = await response.json();
                 const route = data.routes?.[0];
 
                 mapboxDebug('directions response between points', {
@@ -3682,7 +3751,7 @@
                     feature: { type: 'Feature', geometry: route.geometry },
                     distance_km: Number(route.distance || 0) / 1000,
                     duration_minutes: Math.max(1, Math.round(Number(route.duration || 0) / 60)),
-                    source: window.crmMaps.provider,
+                    source: 'Mapbox voiture',
                 } : fallback();
             } catch (error) {
                 return fallback();
@@ -3715,7 +3784,7 @@
         const formatRouteDistance = (distanceKm, source = '') => {
             if (distanceKm == null || distanceKm === '' || !Number.isFinite(Number(distanceKm)) || Number(distanceKm) < 0) return 'Distance indisponible';
             const unit = isFallbackRoute(source) ? 'km à vol d’oiseau'
-                : (source === 'ign' || source === 'mapbox' || source === 'Mapbox voiture' ? 'km voiture' : 'km');
+                : (source === 'mapbox' || source === 'Mapbox voiture' ? 'km voiture' : 'km');
             return `${Number(distanceKm).toFixed(1)} ${unit}`;
         };
 
@@ -4353,7 +4422,7 @@
         };
 
         const bookingSegmentBounds = (segment) => {
-            const bounds = new window.crmMaps.gl.LngLatBounds();
+            const bounds = new window.mapboxgl.LngLatBounds();
             const coordinates = segment.route?.feature?.geometry?.coordinates || [];
 
             if (coordinates.length > 0) {
@@ -4429,15 +4498,15 @@
                 existing_map: Boolean(detailMap),
             });
 
-            if (!window.crmMapsEnabled || !window.crmMaps?.gl) {
+            if (!bookingMapboxToken || !window.mapboxgl) {
                 mapboxDebug('detail map blocked: missing token or mapboxgl');
-                showMapboxUnavailable('booking-detail-map', !window.crmMapsEnabled
-                    ? 'Cartographie non configurée.'
-                    : 'La carte n’est pas chargée. Réessaie dans un instant.');
+                showMapboxUnavailable('booking-detail-map', !bookingMapboxToken
+                    ? 'Token Mapbox absent côté Laravel.'
+                    : 'La librairie Mapbox GL JS n’est pas chargée. Vérifie la CSP script-src/script-src-elem et le chargement du CDN.');
                 return null;
             }
 
-            if (window.crmMaps.provider === 'mapbox') window.crmMaps.gl.accessToken = bookingMapboxToken;
+            window.mapboxgl.accessToken = bookingMapboxToken;
 
             if (detailMap) {
                 detailMap.resize();
@@ -4445,13 +4514,13 @@
                 return detailMap;
             }
 
-            detailMap = new window.crmMaps.gl.Map({
+            detailMap = new window.mapboxgl.Map({
                 container: 'booking-detail-map',
-                style: window.crmMaps.style('light'),
+                style: 'mapbox://styles/mapbox/light-v11',
                 center: [2.4, 46.7],
                 zoom: 5,
             });
-            detailMap.addControl(new window.crmMaps.gl.NavigationControl({ showCompass: false }), 'top-right');
+            detailMap.addControl(new window.mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
             detailMap.on('load', () => mapboxDebug('detail map load event'));
             mapboxDebug('detail map instance created');
 
@@ -4532,7 +4601,7 @@
                 clearDetailMap();
 
                 const color = currentTechnicianColors[String(props.technician_id)] || '#31424c';
-                const bounds = new window.crmMaps.gl.LngLatBounds();
+                const bounds = new window.mapboxgl.LngLatBounds();
                 const appointmentMarkerKeys = new Set();
                 const segmentsForDisplay = enrichedSegments.map((segment, index) => ({
                     ...segment,
@@ -4544,7 +4613,7 @@
                     ...segmentsForDisplay.filter((segment) => segment.isHighlighted),
                 ];
 
-                detailMapMarkers.push(new window.crmMaps.gl.Marker({ element: markerElement(color, 'D') })
+                detailMapMarkers.push(new window.mapboxgl.Marker({ element: markerElement(color, 'D') })
                     .setLngLat([enrichedSegments[0].from.lng, enrichedSegments[0].from.lat])
                     .addTo(map));
                 bounds.extend([enrichedSegments[0].from.lng, enrichedSegments[0].from.lat]);
@@ -4560,7 +4629,7 @@
 
                         if (!appointmentMarkerKeys.has(key)) {
                             appointmentMarkerKeys.add(key);
-                            detailMapMarkers.push(new window.crmMaps.gl.Marker({
+                            detailMapMarkers.push(new window.mapboxgl.Marker({
                                 element: markerElement(segment.to.isCurrent ? '#31424c' : color, segment.to.isCurrent ? 'R' : String(appointmentMarkerKeys.size)),
                             })
                                 .setLngLat([segment.to.lng, segment.to.lat])
@@ -5491,13 +5560,13 @@
                 });
                 clearMap();
 
-                const bounds = new window.crmMaps.gl.LngLatBounds();
+                const bounds = new window.mapboxgl.LngLatBounds();
                 const appointmentCoordinates = [Number(crmAppointment.longitude), Number(crmAppointment.latitude)];
                 bounds.extend(appointmentCoordinates);
 
-                bookingMapMarkers.push(new window.crmMaps.gl.Marker({ element: markerElement('#31424c', 'R') })
+                bookingMapMarkers.push(new window.mapboxgl.Marker({ element: markerElement('#31424c', 'R') })
                     .setLngLat(appointmentCoordinates)
-                    .setPopup(new window.crmMaps.gl.Popup().setHTML(`<strong>RDV</strong><br>${escapeHtml(crmAppointment.address)}`))
+                    .setPopup(new window.mapboxgl.Popup().setHTML(`<strong>RDV</strong><br>${escapeHtml(crmAppointment.address)}`))
                     .addTo(map));
 
                 for (const [index, technician] of technicians.entries()) {
@@ -5506,9 +5575,9 @@
                     const techCoordinates = [Number(technician.longitude), Number(technician.latitude)];
                     bounds.extend(techCoordinates);
 
-                    bookingMapMarkers.push(new window.crmMaps.gl.Marker({ element: markerElement(color, markerLabel) })
+                    bookingMapMarkers.push(new window.mapboxgl.Marker({ element: markerElement(color, markerLabel) })
                         .setLngLat(techCoordinates)
-                        .setPopup(new window.crmMaps.gl.Popup().setHTML(`<strong>${escapeHtml(technician.name)}</strong>`))
+                        .setPopup(new window.mapboxgl.Popup().setHTML(`<strong>${escapeHtml(technician.name)}</strong>`))
                         .addTo(map));
 
                     const route = await fetchRoute(technician, crmAppointment);
@@ -6200,7 +6269,7 @@
 
                     if (bookingConnectorsEnabled && card.dataset.hasCoordinates !== '1') {
                         openCrmAppointmentDetail(card.dataset.crmId);
-                        setCrmDetailStatus('Coordonnées GPS absentes: corrige l’adresse puis enregistre pour relancer le géocodage.', 'error');
+                        setCrmDetailStatus('Coordonnées GPS absentes: corrige l’adresse puis enregistre pour relancer Mapbox.', 'error');
                         return;
                     }
 
@@ -6215,7 +6284,7 @@
 
                     if (bookingConnectorsEnabled && card.dataset.hasCoordinates !== '1') {
                         openCrmAppointmentDetail(card.dataset.crmId);
-                        setCrmDetailStatus('Coordonnées GPS absentes: corrige l’adresse puis enregistre pour relancer le géocodage.', 'error');
+                        setCrmDetailStatus('Coordonnées GPS absentes: corrige l’adresse puis enregistre pour relancer Mapbox.', 'error');
                         return;
                     }
 
@@ -6802,7 +6871,7 @@
             const manualPayload = manualAppointmentPayload();
 
             if (!manualPayload.department_code || !manualPayload.latitude || !manualPayload.longitude) {
-                setManualStatus('Sélectionne une adresse proposée pour récupérer le département et les coordonnées.', 'error');
+                setManualStatus('Sélectionne une adresse Mapbox pour récupérer le département et les coordonnées.', 'error');
                 return;
             }
 

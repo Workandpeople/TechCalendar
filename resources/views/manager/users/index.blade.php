@@ -243,7 +243,8 @@
         </div>
     </div>
 
-    @include('components.map-assets')
+    <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
 
     <script>
         const escapeMapboxText = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -417,7 +418,7 @@
                 const markerElement = document.createElement('div');
                 markerElement.className = 'h-4 w-4 rounded-full border-2 border-white shadow-lg';
                 markerElement.style.background = '#31424c';
-                mapState.addressMarker = new window.crmMaps.gl.Marker({ element: markerElement, anchor: 'center' });
+                mapState.addressMarker = new window.mapboxgl.Marker({ element: markerElement, anchor: 'center' });
             }
 
             mapState.addressMarker.setLngLat([coordinates.lng, coordinates.lat]).addTo(mapState.map);
@@ -499,7 +500,7 @@
         const initDepartmentMap = async (prefix) => {
             bindDepartmentCheckboxes(prefix);
             const container = document.getElementById(`${prefix}_department_map`);
-            if (!container || !window.crmMapsEnabled || !window.crmMaps?.gl) return;
+            if (!container || !MAPBOX_TOKEN || !window.mapboxgl) return;
 
             if (departmentMaps[prefix]) {
                 departmentMaps[prefix].map.resize();
@@ -507,10 +508,10 @@
                 return;
             }
 
-            if (window.crmMaps.provider === 'mapbox') window.crmMaps.gl.accessToken = MAPBOX_TOKEN;
-            const map = new window.crmMaps.gl.Map({
+            window.mapboxgl.accessToken = MAPBOX_TOKEN;
+            const map = new window.mapboxgl.Map({
                 container,
-                style: window.crmMaps.style('light'),
+                style: 'mapbox://styles/mapbox/light-v11',
                 center: [2.4, 46.7],
                 zoom: 4.6,
             });
@@ -565,7 +566,7 @@
             const latInput = document.getElementById(`${prefix}_latitude`);
             const lngInput = document.getElementById(`${prefix}_longitude`);
 
-            if (!addressInput || !latInput || !lngInput || !window.crmMapsEnabled) return;
+            if (!addressInput || !latInput || !lngInput || !MAPBOX_TOKEN) return;
 
             let list = addressInput.parentElement.querySelector('.gc-mapbox-suggestions');
             if (!list) {
@@ -592,8 +593,16 @@
                 }
 
                 debounceTimer = setTimeout(async () => {
+                    const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`);
+                    url.searchParams.set('access_token', MAPBOX_TOKEN);
+                    url.searchParams.set('autocomplete', 'true');
+                    url.searchParams.set('language', 'fr');
+                    url.searchParams.set('country', 'fr');
+                    url.searchParams.set('limit', '5');
+
                     try {
-                        const { response, data } = await window.crmMaps.search(query, MAPBOX_TOKEN);
+                        const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
+                        const data = await response.json();
                         const features = Array.isArray(data.features) ? data.features : [];
                         if (features.length === 0) {
                             list.innerHTML = '';

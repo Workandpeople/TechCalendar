@@ -839,7 +839,7 @@
                             <p id="lot-physical-detail-map-status" class="gc-appointment-section-subtitle">Chargement du point GPS...</p>
                         </div>
                         <div id="lot-physical-detail-map" class="gc-appointment-modal-map overflow-hidden rounded-2xl border bg-white" style="border-color:var(--gc-border);"></div>
-                        <p class="gc-appointment-modal-map-note">Carte libre : zoom, déplacement et vérification du point GPS.</p>
+                        <p class="gc-appointment-modal-map-note">Carte libre : zoom, déplacement et vérification du point Mapbox.</p>
                     </section>
 
                     <section class="gc-appointment-section">
@@ -1101,7 +1101,8 @@
         </div>
     </div>
 
-    @include('components.map-assets')
+    <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
 
     <script>
         const lotDetailCsrfToken = @json(csrf_token());
@@ -1489,7 +1490,7 @@
         function ensureLotDetailMap(containerId) {
             const container = document.getElementById(containerId);
 
-            if (!container || !window.crmMapsEnabled || !window.crmMaps?.gl) {
+            if (!container || !lotDetailMapboxToken || !window.mapboxgl) {
                 return null;
             }
 
@@ -1499,10 +1500,10 @@
                 return lotDetailMaps[containerId];
             }
 
-            if (window.crmMaps.provider === 'mapbox') window.crmMaps.gl.accessToken = lotDetailMapboxToken;
-            lotDetailMaps[containerId] = new window.crmMaps.gl.Map({
+            window.mapboxgl.accessToken = lotDetailMapboxToken;
+            lotDetailMaps[containerId] = new window.mapboxgl.Map({
                 container: containerId,
-                style: window.crmMaps.style('light'),
+                style: 'mapbox://styles/mapbox/light-v11',
                 center: [2.2137, 46.2276],
                 zoom: 4.2,
                 dragPan: true,
@@ -1510,7 +1511,7 @@
                 doubleClickZoom: true,
                 touchZoomRotate: true,
             });
-            lotDetailMaps[containerId].addControl(new window.crmMaps.gl.NavigationControl({ showCompass: false }), 'top-right');
+            lotDetailMaps[containerId].addControl(new window.mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
 
             return lotDetailMaps[containerId];
         }
@@ -1520,7 +1521,7 @@
             const coordinates = lotAppointmentCoordinates(appointment);
 
             if (!map) {
-                setLotDetailMapStatus(statusId, 'Carte indisponible. Réessaie dans un instant.', '#be123c');
+                setLotDetailMapStatus(statusId, 'Carte indisponible : token Mapbox absent ou librairie non chargée.', '#be123c');
                 return;
             }
 
@@ -1538,12 +1539,12 @@
                     return;
                 }
 
-                lotDetailMapMarkers[containerId] = new window.crmMaps.gl.Marker({
+                lotDetailMapMarkers[containerId] = new window.mapboxgl.Marker({
                     element: lotDetailMarkerElement(),
                     anchor: 'center',
                 })
                     .setLngLat([coordinates.longitude, coordinates.latitude])
-                    .setPopup(new window.crmMaps.gl.Popup().setHTML(`<strong>${escapeHtml(customerLabel(appointment))}</strong><br>${escapeHtml(fullAddress(appointment))}`))
+                    .setPopup(new window.mapboxgl.Popup().setHTML(`<strong>${escapeHtml(customerLabel(appointment))}</strong><br>${escapeHtml(fullAddress(appointment))}`))
                     .addTo(map);
 
                 map.flyTo({

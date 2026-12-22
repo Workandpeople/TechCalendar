@@ -113,7 +113,7 @@ class DossierBooking
         $address = array_key_exists('address', $data) ? trim($data['address']) : null;
         $geocoded = $address !== null ? app(MapboxAddressGeocoder::class)->geocode($address) : null;
         if ($geocoded !== null && (! is_numeric($geocoded['latitude'] ?? null) || ! is_numeric($geocoded['longitude'] ?? null))) {
-            throw ValidationException::withMessages(['address' => 'Adresse introuvable. Vérifie l’adresse puis réessaie.']);
+            throw ValidationException::withMessages(['address' => 'Adresse introuvable via Mapbox. Vérifie l’adresse puis réessaie.']);
         }
 
         $dossier = DB::transaction(function () use ($actor, $operation, $version, $data, $address, $geocoded): Dossier {
@@ -147,7 +147,7 @@ class DossierBooking
         if ($geocoded !== null) {
             Cache::put($this->mapCacheKey($dossier), ['coordinates' => [
                 'latitude' => (float) $geocoded['latitude'], 'longitude' => (float) $geocoded['longitude'],
-            ], 'message' => 'Position vérifiée.'], now()->addMinutes(5));
+            ], 'message' => 'Position vérifiée par Mapbox.'], now()->addMinutes(5));
         }
 
         $result = $this->find($actor, $id, geocode: false);

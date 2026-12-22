@@ -54,7 +54,7 @@
     </div>
 
     <div class="relative">
-        <label class="gc-label" for="{{ $prefix }}_address">Adresse (suggestions automatiques)</label>
+        <label class="gc-label" for="{{ $prefix }}_address">Adresse (Mapbox suggestion)</label>
         <input id="{{ $prefix }}_address" name="address" type="text" class="gc-input" value="{{ old('address', $target?->address) }}" />
         <input id="{{ $prefix }}_department_code" name="department_code" type="hidden" value="{{ old('department_code', $target?->department_code) }}" />
         <input id="{{ $prefix }}_latitude" name="latitude" type="hidden" value="{{ old('latitude', $target?->latitude) }}" />
@@ -88,7 +88,7 @@
             <div id="{{ $prefix }}_department_map" class="mb-3 overflow-hidden rounded-xl border" style="height:420px;border-color:var(--gc-border);"></div>
             <p class="mt-2 text-xs" style="color:var(--gc-text-soft);">Clique sur la carte pour sélectionner les départements couverts. Le point marque l'adresse du tech.</p>
         </div>
-        <p id="{{ $prefix }}_department_map_hint" class="rounded-lg border p-3 text-sm" style="border-color:var(--gc-border);color:var(--gc-text-soft);background:#f8f8f8;">Renseigne une adresse dans la liste pour afficher la carte des départements.</p>
+        <p id="{{ $prefix }}_department_map_hint" class="rounded-lg border p-3 text-sm" style="border-color:var(--gc-border);color:var(--gc-text-soft);background:#f8f8f8;">Renseigne une adresse via Mapbox pour afficher la carte des départements.</p>
         <div class="gc-validation-group hidden" data-required-checkbox-group data-validate-hidden-group="true" data-validation-label="Sélectionne au moins un département">
             @foreach ($departments as $department)
                 <label data-department-chip="{{ $prefix }}" data-department-code="{{ $department->code }}">
