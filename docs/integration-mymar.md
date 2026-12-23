@@ -1190,7 +1190,10 @@ Le placement rapide reutilise les controles de disponibilite et le recu MYMAR.
 Le replacement d'un RDV existant reste accessible depuis son planning.
 
 Le planning propose un envoi manuel de confirmation depuis un RDV apres travaux
-confirme. Il faut un modele de confirmation actif associe a la prestation MAR,
+confirme et sur le recu de placement ou de replacement, y compris apres
+verification differee. Le bouton du recu relit le RDV et verifie le dossier
+et le creneau avant d'afficher le destinataire. Seul le clic sur « Confirmer
+l'envoi » demande l'envoi. Il faut un modele de confirmation actif associe a la prestation MAR,
 l'envoi reel active et le lecteur MAR mis a jour pour renvoyer le seul email
 du beneficiaire du RDV. Le lecteur precedent reste compatible, mais n'autorise
 pas l'envoi sans adresse. Le worker relit le RDV avant SMTP et bloque tout

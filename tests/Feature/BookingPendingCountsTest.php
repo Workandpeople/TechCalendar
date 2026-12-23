@@ -11,6 +11,7 @@ use App\Services\BookingPendingCounts;
 use App\Services\Mymar\MymarBookingReaderSettings;
 use App\Services\Mymar\MymarPendingBookingCount;
 use App\Services\Mymar\MymarPendingBookings;
+use App\Services\PlanningCounterCache;
 use Carbon\Carbon;
 use Illuminate\Bus\UniqueLock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -18,6 +19,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -142,8 +144,7 @@ it('reuses the local counts for polling and refreshes the snapshot after a plann
     $url = route('planner.book.counts');
     $poll = ['X-Planning-Count-Mode' => 'poll'];
     $this->getJson($url, $poll)->assertOk()->assertJsonPath('total', 1);
-    $operation->forceFill(['legacy_status' => 'RDV ATTENTE VISITE'])->save();
-
+    DB::table('dossier_operations')->where('id', $operation->id)->update(['legacy_status' => 'RDV ATTENTE VISITE']);
     $this->getJson($url, $poll)->assertOk()->assertJsonPath('total', 1);
     $this->getJson($url)->assertOk()->assertJsonPath('total', 0);
     $this->getJson($url, $poll)->assertOk()->assertJsonPath('total', 0);
@@ -151,6 +152,58 @@ it('reuses the local counts for polling and refreshes the snapshot after a plann
     ($this->operation)();
     $this->travel(16)->seconds();
     $this->getJson($url, $poll)->assertOk()->assertJsonPath('total', 1);
+    Http::assertNothingSent();
+});
+
+it('refreshes polling and page counts on committed changes, not on rollback', function () {
+    $operation = ($this->operation)();
+    $lot = ($this->lot)();
+    $row = ($this->row)($lot);
+    $snapshot = fn () => app(BookingPendingCounts::class)->snapshot(refreshIndicators: false)['total'];
+    expect($snapshot())->toBe(2);
+    DB::beginTransaction();
+    $operation->forceFill(['legacy_status' => 'RDV ATTENTE VISITE'])->save();
+    expect($snapshot())->toBe(2);
+    DB::rollBack();
+    expect($snapshot())->toBe(2);
+    DB::transaction(fn () => $operation->refresh()->forceFill(['legacy_status' => 'RDV ATTENTE VISITE'])->save());
+    $this->actingAs($this->actor)->getJson(route('planner.book.counts'), ['X-Planning-Count-Mode' => 'poll'])
+        ->assertOk()->assertJsonPath('total', 1);
+    $row->update(['status' => LotAppointment::STATUS_PLACED]);
+    expect($snapshot())->toBe(0);
+    $row->update(['status' => LotAppointment::STATUS_PENDING]);
+    expect($snapshot())->toBe(1);
+    $lot->update(['status' => Lot::STATUS_COMPLETED]);
+    expect($snapshot())->toBe(0);
+    $operation->forceFill(['legacy_status' => 'PRISE DE RDV'])->save();
+    expect($snapshot())->toBe(1);
+    $operation->dossier->delete();
+    expect($snapshot())->toBe(0);
+    $operation->dossier->restore();
+    expect($snapshot())->toBe(1);
+    Http::assertNothingSent();
+});
+
+it('does not republish a stale computation that overlapped a booking', function () {
+    $scope = PlanningCounterCache::bookingScope();
+    PlanningCounterCache::snapshot($scope, function () use ($scope) {
+        app(PlanningCounterCache::class)->invalidate($scope);
+        PlanningCounterCache::snapshot($scope, fn () => ['total' => 0], true);
+
+        return ['total' => 1];
+    }, false);
+    expect(PlanningCounterCache::snapshot($scope, fn () => ['total' => 2], false))->toBe(['total' => 0]);
+});
+
+it('keeps both count limits separate from each other and other CRM actions', function () {
+    $this->actingAs($this->actor);
+    $signature = sha1((string) $this->actor->getAuthIdentifier());
+    RateLimiter::increment($signature, 60, 60);
+    $this->getJson(route('planner.incidents.counts'))->assertOk();
+    $this->getJson(route('planner.book.counts'))->assertOk();
+    RateLimiter::increment('planning-incidents-count'.$signature, 60, 20);
+    $this->getJson(route('planner.incidents.counts'))->assertTooManyRequests();
+    $this->getJson(route('planner.book.counts'))->assertOk();
     Http::assertNothingSent();
 });
 

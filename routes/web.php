@@ -105,7 +105,7 @@ Route::middleware('auth')->group(function (): void {
     Route::patch('/planner/rdv-modifies/{appointment}', [AppointmentChangeReviewController::class, 'update'])
         ->whereNumber('appointment')->middleware('throttle:30,1')->name('planner.appointment-changes.update');
     Route::get('/planner/incidents/counts', [TechnicianIncidentController::class, 'counts'])
-        ->middleware('throttle:20,1')->name('planner.incidents.counts');
+        ->middleware('throttle:20,1,planning-incidents-count')->name('planner.incidents.counts');
     Route::patch('/planner/incidents/{incident}', [TechnicianIncidentController::class, 'update'])
         ->whereNumber('incident')->middleware('throttle:30,1')->name('planner.incidents.update');
     Route::get('/planner/incidents/{incident}/status', [TechnicianIncidentController::class, 'statusContext'])
@@ -223,7 +223,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/planner/absences', [PlannerAbsenceController::class, 'store'])
         ->middleware(EnsureCrmV2Enabled::class)->name('planner.absences.store');
     Route::get('/planner/book', [PlannerBookingController::class, 'index'])->name('planner.book');
-    Route::get('/planner/book/counts', BookingPendingCountController::class)->middleware('throttle:60,1')->name('planner.book.counts');
+    Route::get('/planner/book/counts', BookingPendingCountController::class)->middleware('throttle:60,1,planning-booking-count')->name('planner.book.counts');
     Route::get('/planner/book/mar', MymarPendingBookingController::class)->middleware('throttle:60,1')->name('planner.book.mar.index');
     Route::post('/planner/book/mar/place', [MymarBookingActionController::class, 'place'])->middleware('throttle:15,1')->name('planner.book.mar.place');
     Route::post('/planner/book/mar/problem', [MymarBookingActionController::class, 'problem'])->middleware('throttle:15,1')->name('planner.book.mar.problem');

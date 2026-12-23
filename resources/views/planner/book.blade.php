@@ -2250,6 +2250,7 @@
             const previousSearch = bookingCrmSearch.value;
             const previousPage = bookingCrmPage;
 
+            const previousCount = bookingCrmAppointments.length;
             bookingCrmAppointments = Array.isArray(appointments) ? appointments : [];
             bookingCrmGrid.innerHTML = bookingCrmAppointments.map(renderBookingCrmCard).join('');
             bookingCrmCards = Array.from(bookingCrmGrid.querySelectorAll('.crm-appointment-card'));
@@ -2259,16 +2260,16 @@
             bookingCrmPage = preserveUi ? previousPage : 1;
             bindBookingCrmCards();
             filterBookingCrmCards();
-            updateNativeBookingCount();
+            updateNativeBookingCount(!options.skipCountRefresh && previousCount !== bookingCrmAppointments.length);
         };
 
-        const updateNativeBookingCount = () => {
+        const updateNativeBookingCount = (changed = false) => {
             if (bookingConnectorsEnabled || bookingIsReplacementMode) return;
 
             const count = new Set(bookingCrmAppointments.map(row => row.dossier_id)).size;
             const summary = document.getElementById('booking-pending-summary');
             if (summary) summary.textContent = `${count} dossier(s) · ${bookingCrmAppointments.length} prestation(s)`;
-            document.dispatchEvent(new CustomEvent('techcalendar:booking-pending-changed'));
+            if (changed) document.dispatchEvent(new CustomEvent('techcalendar:booking-pending-changed'));
         };
 
         let nativeBookingQueueRefresh = null;
@@ -7325,10 +7326,9 @@
 
                 if (manual) manual.close(); else closeBookingAppointmentModal();
                 if (!bookingConnectorsEnabled && payload.crm_appointment_id) {
-                    renderBookingCrmAppointments(bookingCrmAppointments.filter((row) => row.id !== payload.crm_appointment_id), null);
-                } else {
-                    document.dispatchEvent(new CustomEvent('techcalendar:booking-pending-changed'));
+                    renderBookingCrmAppointments(bookingCrmAppointments.filter((row) => row.id !== payload.crm_appointment_id), null, { skipCountRefresh: true });
                 }
+                document.dispatchEvent(new CustomEvent('techcalendar:booking-pending-changed'));
                 const paired = await window.TechCalendarLinkedLotBooking?.(data.linked_lot_offer);
                 if (paired?.appointment_id) data.linked_appointment_id = paired.appointment_id;
                 showPlacementConfirmation(data, payload, confirmedEvent);

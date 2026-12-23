@@ -3,12 +3,16 @@
 namespace App\Providers;
 
 use App\Models\Appointment;
+use App\Models\Dossier;
 use App\Models\DossierActivity;
 use App\Models\DossierDocument;
 use App\Models\DossierOperation;
+use App\Models\Lot;
+use App\Models\LotAppointment;
 use App\Models\TechnicianIncident;
 use App\Observers\AppointmentChangeObserver;
 use App\Observers\AppointmentStatusChangeObserver;
+use App\Observers\PlanningCounterObserver;
 use App\Observers\PortalNotificationObserver;
 use App\Observers\TechnicianIncidentObserver;
 use App\Services\ApplicationSettings;
@@ -16,6 +20,7 @@ use App\Services\Crm\DossierGlobalPlusLimit;
 use App\Services\Crm\DossierMailLimit;
 use App\Services\FrenchMailNotifications;
 use App\Services\GlobalMailConfiguration;
+use App\Services\PlanningCounterCache;
 use App\Services\Simulation\SimulationSafety;
 use App\Services\Support\ErrorPages;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -36,7 +41,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(PlanningCounterCache::class);
     }
 
     /**
@@ -49,6 +54,9 @@ class AppServiceProvider extends ServiceProvider
         Password::defaults(fn (): Password => Password::min(8)->mixedCase()->numbers());
         FrenchMailNotifications::register();
         Appointment::observe(AppointmentChangeObserver::class);
+        foreach ([Appointment::class, Dossier::class, DossierOperation::class, Lot::class, LotAppointment::class] as $model) {
+            $model::observe(PlanningCounterObserver::class);
+        }
         TechnicianIncident::observe(TechnicianIncidentObserver::class);
         DossierActivity::observe(AppointmentStatusChangeObserver::class);
         foreach ([DossierActivity::class, DossierDocument::class, DossierOperation::class] as $model) {

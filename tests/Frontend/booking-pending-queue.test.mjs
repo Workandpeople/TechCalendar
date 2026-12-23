@@ -20,16 +20,17 @@ test('updates the Cofrac dossier summary without replacing the global source cou
     };
     const update = runInNewContext(`${counts}\nupdateNativeBookingCount;`, ui);
     update();
+    assert.deepEqual(events, []);
     assert.equal(summary.textContent, '2 dossier(s) · 3 prestation(s)');
     for (const badge of badges) {
         assert.equal(badge.textContent, '434');
         assert.equal(badge.title, 'Global source count');
     }
     ui.bookingCrmAppointments = [];
-    update();
+    update(true);
     assert.equal(summary.textContent, '0 dossier(s) · 0 prestation(s)');
     assert.equal(badges[0].textContent, '434');
-    assert.deepEqual(events, ['techcalendar:booking-pending-changed', 'techcalendar:booking-pending-changed']);
+    assert.deepEqual(events, ['techcalendar:booking-pending-changed']);
 });
 
 test('does not overwrite native sidebar counts in legacy or replacement mode', () => {

@@ -1,6 +1,5 @@
 import { refreshPlanningSectionCounts } from './booking-pending-count.js';
-
-const updatedKey = 'techcalendar.incidents.updated';
+import { bindCounterUpdates, countRetryDelay } from './planning-count-sync.js';
 
 export function validIncidentCounts(data) {
     return data && (data.appointment_changes == null || (['pending', 'revision'].every(key => Number.isSafeInteger(data.appointment_changes[key]) && data.appointment_changes[key] >= 0)
@@ -22,15 +21,17 @@ export function initTechnicianIncidentNotifications(root = document, browser = w
         browser.clearTimeout(timer);
         if (!root.hidden && !paused && !stopped) timer = browser.setTimeout(check, delay);
     };
-    const check = async (refresh = false) => {
+    let needsRefresh = false;
+    const check = async () => {
         if (controller || root.hidden || paused || stopped) return;
         const current = new AbortController(); controller = current;
         const timeout = browser.setTimeout(() => current.abort(), 10000);
         try {
             const response = await browser.fetch(panel.dataset.countsUrl, { credentials: 'same-origin', cache: 'no-store',
-                headers: { Accept: 'application/json', ...(!refresh && { 'X-Planning-Count-Mode': 'poll' }) }, signal: current.signal });
+                headers: { Accept: 'application/json', ...(!needsRefresh && { 'X-Planning-Count-Mode': 'poll' }) }, signal: current.signal });
             if (controller !== current || current.signal.aborted) return;
             if (response.redirected || [401, 403, 419].includes(response.status)) { stopped = true; return; }
+            if (response.status === 429) { delay = countRetryDelay(response); return; }
             if (!response.ok) throw new Error('Incident counts unavailable');
             const counts = await response.json();
             if (controller !== current || current.signal.aborted) return;
@@ -59,29 +60,26 @@ export function initTechnicianIncidentNotifications(root = document, browser = w
             }
             refreshPlanningSectionCounts(root);
             latest = Math.max(latest, counts.latest_id);
+            needsRefresh = false;
             delay = 45000;
         } catch {
-            if (controller === current) delay = Math.min(delay * 2, 300000);
+            if (controller === current) delay = needsRefresh ? 15000 : Math.min(delay * 2, 300000);
         } finally {
             browser.clearTimeout(timeout);
             if (controller === current) { controller = null; schedule(); }
         }
     };
-    const refresh = () => { cancel(); return check(); };
-    const notifyTabs = () => {
-        // Only signal a change. Each tab reloads counts within its own billing permissions.
-        try { browser.localStorage.setItem(updatedKey, String(Date.now())); } catch { /* Polling remains available. */ }
-    };
-    if (panel.dataset.incidentsUpdated !== undefined) notifyTabs();
-    root.addEventListener('techcalendar:incident-reviewed', notifyTabs);
-    browser.addEventListener('storage', event => { if (event.key === updatedKey) return refresh(); });
-    root.addEventListener('visibilitychange', refresh);
-    root.addEventListener('techcalendar:appointment-rescheduled', () => { cancel(); void check(true); });
+    const refresh = () => { needsRefresh = true; cancel(); return check(); };
+    const changed = bindCounterUpdates(root, browser, 'techcalendar.incidents.updated', [
+        'techcalendar:incident-reviewed', 'techcalendar:appointment-rescheduled',
+    ], refresh);
+    root.addEventListener('visibilitychange', () => { cancel(); return check(); });
     browser.addEventListener('pagehide', () => { paused = true; cancel(); });
     browser.addEventListener('pageshow', event => {
         paused = false;
         if (event?.persisted) return refresh();
         schedule();
     });
-    schedule();
+    if (panel.dataset.incidentsUpdated !== undefined) void changed();
+    else schedule();
 }

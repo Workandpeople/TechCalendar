@@ -32,6 +32,74 @@ const json = (body, status = 200) => ({ ok: status < 400, status, redirected: fa
 const result = (id, state) => ({ request_id: id, state, confirmed: state === 'confirmed', terminal: ['confirmed', 'rejected'].includes(state), message: state });
 const payload = { dossier_id: 12, expected_revision: 'a'.repeat(64), technician_id: 3, starts_at: '2026-11-05T10:00:00+01:00', duration_minutes: 60 };
 
+const mailButton = ui => ui.nodes.findLast(node => node.textContent === 'Envoyer le mail de confirmation après travaux');
+const receipt = (id, action) => ({ ...result(id, 'confirmed'), action, dossier_id: 12,
+    source_result: { rdv_id: 556, starts_at: payload.starts_at } });
+const scheduled = { rdv_id: 556, dossier_id: 12, email: 'beneficiaire@example.test', starts_at: '2026-11-05T09:00:00Z',
+    expected_revision: 'b'.repeat(64) };
+
+test('a confirmed placement offers a separate recipient check and sends only on explicit confirmation', async () => {
+    const ui = fixture({ fetch: async (url, options) => {
+        if (url.endsWith('/place')) return json(receipt(JSON.parse(options.body).request_id, 'place'));
+        if (url.endsWith('/scheduled/556')) return json(scheduled);
+        return json({ state: 'sent', message: 'Confirmation envoyée.' });
+    } });
+    ui.panel.dataset.mailUrl = '/mar/mail/__RDV__';
+    await initMymarActions(ui.root, ui.browser).place(payload);
+    assert.equal(ui.calls.length, 1);
+    await mailButton(ui).handlers.click();
+    assert.equal(ui.calls.length, 2);
+    assert.equal(ui.calls[1][1].method, 'GET');
+    assert.ok(ui.nodes.some(node => node.textContent.includes(scheduled.email)));
+    const send = ui.nodes.find(node => node.textContent === 'Confirmer l’envoi');
+    await Promise.all([send.handlers.click(), send.handlers.click()]);
+    assert.equal(ui.calls.length, 3);
+    assert.equal(ui.calls[2][0], 'https://cofrac.test/mar/mail/556');
+    assert.equal(ui.calls[2][1].method, 'POST');
+    assert.deepEqual(JSON.parse(ui.calls[2][1].body), { expected_revision: scheduled.expected_revision });
+    assert.ok(send.hidden);
+});
+
+test('only the verified replacement offers a mail for the new appointment, never the previous one', async () => {
+    let id;
+    const ui = fixture({ fetch: async (url, options) => {
+        if (options.method === 'POST') {
+            id = JSON.parse(options.body).request_id;
+            return json(result(id, 'queued'));
+        }
+        return json(url.includes('/status/') ? receipt(id, 'reschedule') : scheduled);
+    } });
+    ui.panel.dataset.mailUrl = '/mar/mail/__RDV__';
+    await initMymarActions(ui.root, ui.browser).reschedule({ ...payload, rdv_id: 555 });
+    assert.equal(mailButton(ui), undefined);
+    await ui.nodes.find(node => node.textContent === 'Vérifier la confirmation').handlers.click();
+    await mailButton(ui).handlers.click();
+    assert.equal(ui.calls.at(-1)[0], 'https://cofrac.test/mar/scheduled/556');
+    assert.equal(ui.calls.filter(([, options]) => options.method === 'POST').length, 1);
+});
+
+test('no send button for a changed visit, missing email or missing revision', async () => {
+    for (const change of [{ rdv_id: 557 }, { dossier_id: 13 }, { starts_at: '2026-11-08T10:00:00Z' },
+        { email: null }, { expected_revision: null }]) {
+        const ui = fixture({ fetch: async (_url, options) => options.method === 'POST'
+            ? json(receipt(JSON.parse(options.body).request_id, 'place')) : json({ ...scheduled, ...change }) });
+        ui.panel.dataset.mailUrl = '/mar/mail/__RDV__';
+        await initMymarActions(ui.root, ui.browser).place(payload);
+        await mailButton(ui).handlers.click();
+        assert.ok(!ui.nodes.some(node => node.textContent === 'Confirmer l’envoi'));
+        assert.equal(ui.calls.length, 2);
+    }
+});
+
+test('does not offer an email on an unrelated or invalid receipt', async () => {
+    for (const change of [{ action: 'problem' }, { dossier_id: 13 }, { source_result: null }, { source_result: { rdv_id: 0 } }]) {
+        const ui = fixture({ fetch: async (_url, options) => json({ ...receipt(JSON.parse(options.body).request_id, 'place'), ...change }) });
+        ui.panel.dataset.mailUrl = '/mar/mail/__RDV__';
+        await initMymarActions(ui.root, ui.browser).place(payload);
+        assert.equal(mailButton(ui), undefined);
+    }
+});
+
 test('never sends during initialization and posts once with CSRF and a persistent request identity', async () => {
     const ui = fixture({ fetch: async (_url, options) => json(result(JSON.parse(options.body).request_id, 'confirmed')) });
     const actions = initMymarActions(ui.root, ui.browser);

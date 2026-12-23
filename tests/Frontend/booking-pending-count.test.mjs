@@ -127,6 +127,33 @@ test('keeps the last valid count on errors, backs off and stops on revoked sessi
     }
 });
 
+test('signals changes without sharing counts, and refreshes hidden tabs only when visible', async () => {
+    const ui = fixture({ complete: 'true' });
+    const updates = [];
+    ui.browser.localStorage = { setItem: (key, value) => updates.push([key, value]) };
+    await ui.events['techcalendar:booking-pending-changed']();
+    assert.equal(updates[0][0], 'techcalendar.bookings.updated');
+    assert.match(updates[0][1], /^\d+$/);
+    ui.root.hidden = true;
+    await ui.browserEvents.storage({ key: updates[0][0] });
+    assert.equal(ui.requests.length, 1);
+    ui.root.hidden = false;
+    ui.events.visibilitychange(); await settle();
+    assert.equal(ui.requests[1].options.headers['X-Planning-Count-Mode'], undefined);
+    assert.equal(updates.length, 1);
+    await ui.tick();
+    assert.equal(ui.requests[2].options.headers['X-Planning-Count-Mode'], 'poll');
+});
+
+test('respects the server retry delay after rate limiting and retains the forced refresh', async () => {
+    const ui = fixture({ complete: 'true' });
+    ui.replies.push({ ok: false, status: 429, headers: { get: () => '8' } });
+    await ui.events['techcalendar:incident-reviewed']();
+    await ui.tick(8000);
+    assert.equal(ui.requests[1].options.headers['X-Planning-Count-Mode'], undefined);
+    assert.equal(ui.pending[0].textContent, '434');
+});
+
 test('refreshes on source actions and discards responses from an older in flight count', async () => {
     const ui = fixture({ deferred: true });
     assert.equal(ui.resolvers.length, 1);

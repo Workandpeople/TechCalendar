@@ -57,6 +57,33 @@ test('has no polling on external or hidden pages and respects bfcache pause/resu
     ui.root.hidden = true; ui.events.visibilitychange(); assert.equal(ui.timers.size, 0);
 });
 
+test('refreshes the current tab immediately on review, even without storage access', async () => {
+    const ui = fixture();
+    ui.browser.localStorage = { setItem() { throw new Error('Storage disabled'); } };
+    ui.reply({ pending: 0, billing: null, latest_id: 1 });
+    await ui.events['techcalendar:incident-reviewed']();
+    assert.equal(ui.counter.textContent, '0');
+    assert.equal(ui.requests.length, 1);
+    assert.equal(ui.requests[0].options.headers['X-Planning-Count-Mode'], undefined);
+    await ui.tick();
+    assert.equal(ui.requests[1].options.headers['X-Planning-Count-Mode'], 'poll');
+});
+
+test('a late poll cannot restore reviewed incidents, even after a rate limit', async () => {
+    const ui = fixture();
+    let resolve;
+    ui.replies.push(new Promise(done => { resolve = done; }));
+    const old = ui.tick();
+    ui.replies.push({ ok: false, status: 429, headers: { get: () => '3' } });
+    await ui.events['techcalendar:incident-reviewed']();
+    ui.reply({ pending: 0, billing: null, latest_id: 1 });
+    await ui.tick(3000);
+    assert.equal(ui.requests.at(-1).options.headers['X-Planning-Count-Mode'], undefined);
+    resolve({ ok: true, status: 200, json: async () => ({ pending: 42, billing: null, latest_id: 1 }) });
+    await old;
+    assert.equal(ui.counter.textContent, '0');
+});
+
 test('a review in another tab clears both menu badges and preserves the header zero and billing', async () => {
     const ui = fixture();
     let key;
@@ -66,6 +93,7 @@ test('a review in another tab clears both menu badges and preserves the header z
     ui.alert.shown = true;
     ui.reply({ pending: 0, billing: 3, latest_id: 1 });
     await ui.browserEvents.storage({ key });
+    assert.equal(ui.requests.at(-1).options.headers['X-Planning-Count-Mode'], undefined);
     assert.equal(ui.alert.shown, false);
     assert.equal(ui.counter.textContent, '0');
     assert.equal(ui.billing.textContent, '3');

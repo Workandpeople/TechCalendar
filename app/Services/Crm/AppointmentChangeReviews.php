@@ -7,6 +7,7 @@ use App\Models\Dossier;
 use App\Models\DossierActivity;
 use App\Models\DossierOperation;
 use App\Models\User;
+use App\Services\PlanningCounterCache;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
@@ -141,6 +142,7 @@ final class AppointmentChangeReviews
             // The status activity and its review share the transaction; do not invalidate a booking form.
             $appointment->timestamps = false;
             $appointment->saveQuietly();
+            app(PlanningCounterCache::class)->invalidateIncidents();
         }, 3);
     }
 

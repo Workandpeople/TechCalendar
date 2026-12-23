@@ -69,12 +69,16 @@ it('coalesces pending changes while keeping the first before and the latest afte
 });
 
 it('requires an explicit current-version acknowledgement and rearms after a later technician change', function () {
+    $poll = fn () => $this->getJson(route('planner.incidents.counts'), ['X-Planning-Count-Mode' => 'poll'])->assertOk();
+    $poll()->assertJsonPath('appointment_changes.pending', 0);
     ($this->change)();
+    $poll()->assertJsonPath('appointment_changes.pending', 1);
     $url = route('planner.appointment-changes.update', $this->appointment->id);
     $beforeAck = $this->appointment->fresh()->updated_at->toIso8601String();
     $this->travel(2)->seconds();
     $this->patch($url, ['state' => ($this->state)(), 'version' => 1])->assertSessionHasErrors('confirmed');
     $this->patch($url, ['state' => ($this->state)(), 'version' => 1, 'confirmed' => 1])->assertRedirect();
+    $poll()->assertJsonPath('appointment_changes.pending', 0);
     expect($this->appointment->fresh()->global_plus_review_pending)->toBeFalse()
         ->and($this->appointment->fresh()->updated_at->toIso8601String())->toBe($beforeAck)
         ->and($this->dossier->activities()->where('kind', 'global_plus_change_acknowledged')->count())->toBe(1);
@@ -150,6 +154,8 @@ it('flags business status changes without touching the visit or sending addition
     $this->operation->forceFill(['legacy_status' => 'RDV ATTENTE VISITE'])->save();
     $before = $this->appointment->fresh()->getAttributes();
     $this->travel(1)->minutes();
+    $poll = ['X-Planning-Count-Mode' => 'poll'];
+    $this->getJson(route('planner.incidents.counts'), $poll)->assertOk()->assertJsonPath('appointment_changes.pending', 0);
     app(DossierWorkflow::class)->changeStatus($this->planner, $this->dossier, $this->operation, ['version' => 1, 'status' => $status]);
     $appointment = $this->appointment->fresh();
     expect(Arr::except($appointment->getAttributes(), ['global_plus_review', 'global_plus_review_version', 'global_plus_review_pending']))->toBe(
@@ -158,7 +164,7 @@ it('flags business status changes without touching the visit or sending addition
         ->and($appointment->global_plus_review_pending)->toBeTrue()
         ->and($appointment->global_plus_review['before']['operation_status'])->toBe('RDV ATTENTE VISITE')
         ->and($appointment->global_plus_review['after']['operation_status'])->toBe(DossierStatusCatalog::STATUSES[$status]['values'][0]);
-    $this->getJson(route('planner.incidents.counts'))->assertOk()->assertJsonPath('appointment_changes.pending', 1);
+    $this->getJson(route('planner.incidents.counts'), $poll)->assertOk()->assertJsonPath('appointment_changes.pending', 1);
     $this->get(route('planner.appointment-changes'))->assertOk()->assertSee('État de la prestation')
         ->assertSee('RDV en attente de visite')->assertSee(DossierStatusCatalog::STATUSES[$status]['label']);
 })->with(['problem', 'cancelled']);

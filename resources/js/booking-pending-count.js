@@ -1,3 +1,5 @@
+import { bindCounterUpdates, countRetryDelay } from './planning-count-sync.js';
+
 export function validBookingCounts(value) {
     if (!value || !value.sources || typeof value.complete !== 'boolean') return false;
     const { cofrac, lots, mar } = value.sources;
@@ -57,37 +59,42 @@ export function initBookingPendingCounts(root = document, browser = window) {
         if (!root.hidden && !paused && !stopped) timer = browser.setTimeout(check, wait);
     };
     const cancel = () => { browser.clearTimeout(timer); controller?.abort(); controller = null; };
-    const check = async (refresh = false) => {
+    let needsRefresh = false;
+    const check = async () => {
         if (controller || root.hidden || paused || stopped) return;
         const own = new AbortController();
         controller = own;
         const timeout = browser.setTimeout(() => own.abort(), 8000);
         try {
             const response = await browser.fetch(endpoint.href, { credentials: 'same-origin', cache: 'no-store',
-                headers: { Accept: 'application/json', ...(!refresh && { 'X-Planning-Count-Mode': 'poll' }) }, signal: own.signal });
+                headers: { Accept: 'application/json', ...(!needsRefresh && { 'X-Planning-Count-Mode': 'poll' }) }, signal: own.signal });
             if (controller !== own || own.signal.aborted) return;
             if (response.redirected || [401, 403, 419].includes(response.status)) { stopped = true; return; }
+            if (response.status === 429) { delay = countRetryDelay(response); return; }
             if (!response.ok || !/^application\/json(?:;|$)/i.test(response.headers.get('Content-Type') || '')) throw new Error('Unavailable');
             const counts = await response.json();
             if (controller !== own || own.signal.aborted) return;
             if (!renderBookingCounts(root, counts)) throw new Error('Invalid counts');
+            needsRefresh = false;
             // Give the background MAR reader one quick retry, then back off during outages.
             delay = counts.complete ? 45000 : (partial ? 15000 : 4000);
             partial = !counts.complete;
         } catch {
-            if (controller === own) delay = Math.min(delay * 2, 300000);
+            if (controller === own) delay = needsRefresh ? 15000 : Math.min(delay * 2, 300000);
         } finally {
             browser.clearTimeout(timeout);
             if (controller === own) { controller = null; schedule(); }
         }
     };
-    const refresh = () => { cancel(); void check(true); };
+    const refresh = () => { needsRefresh = true; cancel(); return check(); };
     root.addEventListener('visibilitychange', () => { cancel(); if (!root.hidden) void check(); });
-    root.addEventListener('techcalendar:booking-pending-changed', refresh);
-    root.addEventListener('techcalendar:appointment-rescheduled', refresh);
-    root.querySelector('[data-mymar-pending]')?.addEventListener('cofrac:mymar:changed', refresh);
+    const changed = bindCounterUpdates(root, browser, 'techcalendar.bookings.updated', [
+        'techcalendar:booking-pending-changed', 'techcalendar:appointment-rescheduled', 'techcalendar:incident-reviewed',
+    ], refresh);
+    const mar = root.querySelector('[data-mymar-pending]') || root.querySelector('[data-mymar-actions]');
+    mar?.addEventListener('cofrac:mymar:changed', changed);
     browser.addEventListener('pagehide', () => { paused = true; cancel(); });
     browser.addEventListener('pageshow', () => { if (paused) { paused = false; void check(); } });
-    if (panel.dataset.bookingCountsComplete === 'true') schedule(15000);
+    if (panel.dataset.bookingCountsComplete === 'true' && !root.querySelector('[data-booking-source-count]')) schedule(15000);
     else void check();
 }

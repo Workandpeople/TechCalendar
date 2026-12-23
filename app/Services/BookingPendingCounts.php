@@ -21,7 +21,7 @@ class BookingPendingCounts
             $mar = null;
         }
         $local = $refreshIndicators === null ? $this->localCounts() : PlanningCounterCache::snapshot(
-            config('crm.v2_enabled') ? 'booking:v2' : 'booking:legacy',
+            PlanningCounterCache::bookingScope(),
             $this->localCounts(...),
             $refreshIndicators,
         );

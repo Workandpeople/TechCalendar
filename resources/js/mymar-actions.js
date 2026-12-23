@@ -74,6 +74,12 @@ export function initMymarActions(root = document, browser = window) {
             return result;
         } finally { browser.clearTimeout(timer); }
     };
+    const canOfferMail = (dossierId, record, result) => {
+        const rdv = result?.source_result;
+        return urls.mail && urls.scheduled && result?.confirmed && ['place', 'reschedule'].includes(record.action)
+            && result.action === record.action && String(result.dossier_id) === dossierId
+            && Number.isSafeInteger(rdv?.rdv_id) && rdv.rdv_id > 0 && Number.isFinite(Date.parse(rdv.starts_at));
+    };
     const track = (dossierId, record, initial = null) => {
         const view = open('Confirmation MYMAR');
         const message = node('p', initial?.message || 'Le résultat n’a pas encore été confirmé. Ne renvoyez pas cette demande.', 'mt-4');
@@ -81,12 +87,25 @@ export function initMymarActions(root = document, browser = window) {
         view.append(message, node('p', `Référence : ${record.id}`, 'text-sm mt-3 break-all'));
         const verify = button('Vérifier la confirmation'); verify.classList.add('mt-4'); view.append(verify);
         verify.hidden = initial?.terminal === true;
+        const offerMail = result => {
+            if (!view.open || !canOfferMail(dossierId, record, result)) return;
+            const mail = button('Envoyer le mail de confirmation après travaux');
+            mail.classList.add('gc-btn-primary', 'mt-4');
+            mail.addEventListener('click', () => actions.confirmByMail(result.source_result.rdv_id, result));
+            view.append(mail);
+        };
+        offerMail(initial);
         verify.addEventListener('click', async () => {
+            if (verify.disabled || verify.hidden) return;
             verify.disabled = true;
             try {
                 const result = validateActionResult(await request(urls.status.replace('__REQUEST__', record.id), 'GET'), record.id);
                 message.textContent = result.message;
-                if (result.terminal) { delete records[dossierId]; save(); verify.hidden = true; changed(result.confirmed); }
+                if (result.terminal) {
+                    if (records[dossierId]?.id === record.id) delete records[dossierId];
+                    save(); verify.hidden = true; changed(result.confirmed);
+                    offerMail(result);
+                }
             } catch (error) { message.textContent = `${error.message} Conservez cette référence et ne créez pas une deuxième demande.`; }
             finally { verify.disabled = false; }
         });
@@ -99,7 +118,7 @@ export function initMymarActions(root = document, browser = window) {
         try {
             const result = validateActionResult(await request(urls[action], 'POST', { ...payload, request_id: record.id }, 30000), record.id);
             if (result.terminal) { delete records[key]; save(); changed(result.confirmed); }
-            if (!result.confirmed || action === 'reschedule') track(key, record, result);
+            if (!result.confirmed || action === 'reschedule' || canOfferMail(key, record, result)) track(key, record, result);
             return result;
         } catch (error) {
             if (error.definitelyNotQueued) { delete records[key]; save(); throw error; }
@@ -141,7 +160,7 @@ export function initMymarActions(root = document, browser = window) {
             if (!urls.quick) throw new Error('Le placement rapide MAR n’est pas disponible. Actualisez la page.');
             return request(urls.quick.replace('__DOSSIER__', String(id)), 'GET');
         },
-        async confirmByMail(id) {
+        async confirmByMail(id, receipt = null) {
             if (!urls.mail || !urls.scheduled || !Number.isSafeInteger(id) || id < 1) return;
             const view = open('Envoyer la confirmation MAR');
             const feedback = node('p', 'Vérification du rendez-vous dans MYMAR…', 'mt-4');
@@ -150,7 +169,14 @@ export function initMymarActions(root = document, browser = window) {
             try {
                 const source = await request(urls.scheduled.replace('__RDV__', String(id)), 'GET');
                 if (!view.open) return;
-                if (source.rdv_id !== id || !source.email) {
+                if (source.rdv_id !== id || !source.expected_revision || (receipt && (
+                    String(source.dossier_id) !== String(receipt.dossier_id)
+                    || Date.parse(source.starts_at) !== Date.parse(receipt.source_result.starts_at)
+                ))) {
+                    feedback.textContent = 'Le rendez-vous a changé. Rouvrez-le depuis le planning avant de confirmer l’envoi.';
+                    return;
+                }
+                if (!source.email) {
                     feedback.textContent = 'Aucune adresse bénéficiaire valide n’est disponible pour ce rendez-vous dans MYMAR.';
                     return;
                 }
@@ -161,6 +187,7 @@ export function initMymarActions(root = document, browser = window) {
                 const slot = formatAppointmentDateTime(source.starts_at, { dateStyle: 'long', timeStyle: 'short' });
                 view.append(recipient, node('p', [source.customer, slot].filter(Boolean).join(' · '), 'mt-2 text-sm'), submit);
                 submit.addEventListener('click', async () => {
+                    if (submit.disabled || submit.hidden || !view.open) return;
                     submit.disabled = true;
                     try {
                         const result = await request(urls.mail.replace('__RDV__', String(id)), 'POST', { expected_revision: source.expected_revision });
