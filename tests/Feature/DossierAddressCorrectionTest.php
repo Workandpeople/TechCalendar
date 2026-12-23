@@ -60,13 +60,15 @@ it('offers a small address dialog directly on the intervention address with a Va
 });
 
 it('queries Mapbox for suggestions without exposing the token or mutating the dossier', function () {
+    config(['services.mapbox.server_token' => 'server-only-token']);
     Http::fake(['api.mapbox.com/*' => Http::response(['features' => [$this->feature, ['id' => '../unsafe', 'place_name' => 'Bad'], 'bad']])]);
     $before = $this->dossier->fresh()->getAttributes();
     $this->getJson($this->suggestionsUrl.'?'.http_build_query(['q' => '8 rue Corrigée']))->assertOk()
         ->assertJsonPath('suggestions.0.id', 'address.123')->assertJsonCount(1, 'suggestions')
-        ->assertDontSee('fixture-mapbox-token')->assertHeader('Cache-Control', 'no-store, private');
+        ->assertDontSee('fixture-mapbox-token')->assertDontSee('server-only-token')->assertHeader('Cache-Control', 'no-store, private');
     Http::assertSent(fn ($request) => $request['autocomplete'] === 'true' && $request['types'] === 'address,postcode,place,locality'
-        && $request['access_token'] === 'fixture-mapbox-token');
+        && $request['permanent'] === 'false' && $request['q'] === '8 rue Corrigée'
+        && $request['access_token'] === 'server-only-token');
     expect($this->dossier->fresh()->getAttributes())->toBe($before);
 });
 
@@ -109,7 +111,9 @@ it('stores the server resolved address and durable point with private audit and 
         ->and($dossier->statusChanges()->count())->toBe(0);
     $audit = $dossier->activities()->sole();
     expect($audit->kind)->toBe('address_corrected')->and($audit->client_visible)->toBeFalse()->and($audit->delegataire_visible)->toBeFalse();
-    Http::assertSent(fn ($request) => str_contains($request->url(), '/'.rawurlencode($this->data['address_query']).'.json') && $request['autocomplete'] === 'false');
+    Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://api.mapbox.com/search/geocode/v6/forward?')
+        && $request['q'] === $this->data['address_query'] && $request['autocomplete'] === 'false'
+        && $request['format'] === 'v5' && $request['permanent'] === 'true');
     Cache::flush();
     $this->getJson(route('v2.dossiers.map', $dossier))->assertOk()->assertJsonPath('coordinates.latitude', 45.76);
     $this->postJson(route('planner.book.analyze'), ['replace_appointment_id' => $appointment->id])->assertOk()

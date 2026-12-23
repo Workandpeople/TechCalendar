@@ -1,4 +1,5 @@
 import { initDossierMailStatus } from './dossier-mail-status';
+import { bindMapboxAddress } from './mapbox-address';
 import { initLotReportExports } from './lot-report-exports';
 import { initOnSiteReports, initOnSiteReportDrafts } from './tech-on-site-report';
 import { initTechnicianIncidentNotifications } from './technician-incident-notifications';
@@ -66,6 +67,7 @@ window.TechCalendarAppointmentTooltip = { create: createAppointmentTooltip };
 window.TechCalendarDateTime = appointmentDateTime;
 window.TechCalendarBookingCompanies = { filter: filterBookingCompanies, renderOptions: renderCompanyOptions };
 window.TechCalendarLot = createLotWorkspace();
+window.TechCalendarMapbox = { bindAddress: bindMapboxAddress };
 window.TechCalendarGlobalPlus = { updateSubmit: updateGlobalPlusSubmit };
 window.TechCalendarLinkedLotBooking = offerLinkedLotBooking;
 document.querySelectorAll('[data-lot-follow-up-preview]').forEach(panel => {

@@ -172,7 +172,8 @@ it('previews and confirms a template with deduplicated inspection geocoding and 
         ->and($preview->payload['appointments'][0]['beneficiary_postal_code'])->toBe('75002')
         ->and($preview->payload['appointments'][0]['warnings'])->toBe([]);
     Http::assertSentCount(1);
-    Http::assertSent(fn ($request) => str_contains(rawurldecode($request->url()), '12 RUE DE LARGILIERE 60110 ESCHES.json'));
+    Http::assertSent(fn ($request) => $request['q'] === '12 RUE DE LARGILIERE 60110 ESCHES'
+        && $request['permanent'] === 'true');
     $lot = app(LotImportConfirmationService::class)->confirm($preview, [2, 3]);
     $appointment = $lot->appointments()->orderBy('row_number')->first();
     expect($lot->appointments()->count())->toBe(2)

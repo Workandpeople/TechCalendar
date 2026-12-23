@@ -2760,97 +2760,13 @@
 
             if (!addressInput || !departmentCodeInput || !latInput || !lngInput) return;
 
-            let list = addressInput.parentElement.querySelector('.gc-mapbox-suggestions');
-            if (!list) {
-                list = document.createElement('div');
-                list.className = 'gc-mapbox-suggestions hidden';
-                addressInput.parentElement.appendChild(list);
-            }
-
             if (!bookingMapboxToken) {
-                mapboxDebug('manual autocomplete blocked: token missing');
-                addressInput.addEventListener('focus', () => setManualStatus('Token Mapbox absent: impossible de récupérer les coordonnées automatiquement.', 'error'));
+                setManualStatus('Recherche d’adresse non configurée.', 'error');
                 return;
             }
-
-            if (addressInput.dataset.mapboxBound === '1') {
-                mapboxDebug('manual autocomplete already bound');
-                return;
-            }
-            addressInput.dataset.mapboxBound = '1';
-            mapboxDebug('manual autocomplete bound');
-
-            let debounceTimer;
-            addressInput.addEventListener('input', () => {
-                clearTimeout(debounceTimer);
-                const query = addressInput.value.trim();
-                departmentCodeInput.value = '';
-                latInput.value = '';
-                lngInput.value = '';
-
-                if (query.length < 3) {
-                    list.innerHTML = '';
-                    list.classList.add('hidden');
-                    return;
-                }
-
-                debounceTimer = setTimeout(async () => {
-                    const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`);
-                    url.searchParams.set('access_token', bookingMapboxToken);
-                    url.searchParams.set('autocomplete', 'true');
-                    url.searchParams.set('language', 'fr');
-                    url.searchParams.set('country', 'fr');
-                    url.searchParams.set('limit', '5');
-
-                    try {
-                        mapboxDebug('geocoding request', {
-                            query,
-                            url: sanitizeMapboxUrl(url),
-                        });
-                        const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
-                        const data = await response.json();
-                        const features = Array.isArray(data.features) ? data.features : [];
-
-                        mapboxDebug('geocoding response', {
-                            ok: response.ok,
-                            status: response.status,
-                            status_text: response.statusText,
-                            features_count: features.length,
-                            mapbox_code: data.code || null,
-                            mapbox_message: data.message || null,
-                        });
-
-                        if (features.length === 0) {
-                            list.innerHTML = '';
-                            list.classList.add('hidden');
-                            return;
-                        }
-
-                        list.innerHTML = features.map((feature) => {
-                            const address = escapeHtml(feature.place_name || '');
-                            const departmentCode = escapeHtml(extractDepartmentCode(feature));
-                            const lng = escapeHtml(feature.center?.[0] ?? '');
-                            const lat = escapeHtml(feature.center?.[1] ?? '');
-
-                            return `<button type="button" class="gc-mapbox-item" data-address="${address}" data-department-code="${departmentCode}" data-lng="${lng}" data-lat="${lat}">${address}</button>`;
-                        }).join('');
-                        list.classList.remove('hidden');
-
-                        list.querySelectorAll('.gc-mapbox-item').forEach((item) => {
-                            item.addEventListener('click', () => {
-                                addressInput.value = item.dataset.address || '';
-                                departmentCodeInput.value = item.dataset.departmentCode || '';
-                                lngInput.value = item.dataset.lng || '';
-                                latInput.value = item.dataset.lat || '';
-                                list.innerHTML = '';
-                                list.classList.add('hidden');
-                                clearManualStatus();
-                            });
-                        });
-                    } catch (error) {
-                        setManualStatus('Erreur Mapbox pendant la recherche adresse.', 'error');
-                    }
-                }, 280);
+            window.TechCalendarMapbox.bindAddress({
+                addressInput, latInput, lngInput, token: bookingMapboxToken,
+                departmentCodeInput, extractDepartmentCode, onSelect: clearManualStatus,
             });
         };
 
@@ -3074,7 +2990,10 @@
                 }
 
                 debounceTimer = setTimeout(async () => {
-                    const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`);
+                    const url = new URL('https://api.mapbox.com/search/geocode/v6/forward');
+                    url.searchParams.set('q', query);
+                    url.searchParams.set('format', 'v5');
+                    url.searchParams.set('permanent', 'false');
                     url.searchParams.set('access_token', bookingMapboxToken);
                     url.searchParams.set('autocomplete', 'true');
                     url.searchParams.set('language', 'fr');

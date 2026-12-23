@@ -85,7 +85,7 @@ return [
             'config' => 'services.mapbox.token',
             'rules' => ['nullable', 'string', 'max:1000'],
             'secret' => true,
-            'description' => 'Utilisé pour les suggestions adresse et calculs de trajet.',
+            'description' => 'Clé publique web (pk.), visible dans le navigateur. Restreignez-la aux domaines du CRM. La clé serveur se règle séparément dans MAPBOX_SERVER_TOKEN.',
         ],
         'services.openai.api_key' => [
             'group' => 'API',

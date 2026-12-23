@@ -11,13 +11,15 @@ class MapboxAddressGeocoder
 
     private const COUNTRIES = 'fr,gp,mq,gf,re,yt,pm,bl,mf,pf,nc,wf';
 
+    private const FORWARD_URL = 'https://api.mapbox.com/search/geocode/v6/forward';
+
     public function geocode(?string $address, ?string $identifier = null): array
     {
         if (blank($address)) {
             return $this->emptyResult('Adresse absente.');
         }
 
-        $token = (string) config('services.mapbox.token');
+        $token = MapboxAccess::serverToken();
 
         if ($token === '') {
             return $this->emptyResult('Token Mapbox absent.');
@@ -25,8 +27,10 @@ class MapboxAddressGeocoder
 
         try {
             $response = Http::timeout(8)
-                ->retry(1, 150)
-                ->get('https://api.mapbox.com/geocoding/v5/mapbox.places/'.rawurlencode((string) $address).'.json', [
+                ->get(self::FORWARD_URL, [
+                    'q' => trim($address),
+                    'format' => 'v5',
+                    'permanent' => 'true',
                     'access_token' => $token,
                     'country' => self::COUNTRIES,
                     'limit' => 5,
@@ -70,12 +74,13 @@ class MapboxAddressGeocoder
         if ($cityOnly || MapboxGeocodingMatch::isCityQuery($query) || preg_match('/^[0-9]{5}$/D', trim($query))) {
             return $this->communeSuggestions($query);
         }
-        $token = (string) config('services.mapbox.token');
+        $token = MapboxAccess::serverToken();
         if ($token === '') {
             throw ValidationException::withMessages(['q' => 'La recherche d’adresse Mapbox n’est pas configurée.']);
         }
         try {
-            $response = Http::timeout(8)->get('https://api.mapbox.com/geocoding/v5/mapbox.places/'.rawurlencode(trim($query)).'.json', [
+            $response = Http::timeout(8)->get(self::FORWARD_URL, [
+                'q' => trim($query), 'format' => 'v5', 'permanent' => 'false',
                 'access_token' => $token, 'country' => self::COUNTRIES, 'language' => 'fr',
                 'limit' => 5, 'types' => 'address,postcode,place,locality', 'autocomplete' => 'true',
             ]);

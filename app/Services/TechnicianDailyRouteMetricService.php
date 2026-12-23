@@ -169,7 +169,7 @@ class TechnicianDailyRouteMetricService
      */
     private function calculateRoute(array $routePoints): array
     {
-        $token = (string) config('services.mapbox.token');
+        $token = MapboxAccess::serverToken();
 
         if ($token !== '' && count($routePoints) >= 2) {
             $mapboxResult = $this->calculateWithMapbox($routePoints, $token);

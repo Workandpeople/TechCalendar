@@ -24,7 +24,7 @@ class MapboxDrivingRouteService
 
         $fallbackDistanceKm = $this->haversine($fromLat, $fromLng, $toLat, $toLng);
         $fallbackDurationMinutes = $this->fallbackDurationMinutes($fallbackDistanceKm);
-        $token = (string) config('services.mapbox.token');
+        $token = MapboxAccess::serverToken();
 
         if ($token === '') {
             return $this->routeCache[$cacheKey] = [

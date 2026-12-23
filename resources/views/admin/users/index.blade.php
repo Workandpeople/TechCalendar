@@ -204,7 +204,6 @@
     <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
 
     <script>
-        const escapeMapboxText = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
         const MAPBOX_TOKEN = @json(config('services.mapbox.token'));
         const DEPARTMENT_GEOJSON_URL = @json(asset('geo/departements.geojson'));
         const closeButtons = document.querySelectorAll('[data-modal-close]');
@@ -484,84 +483,19 @@
                 return;
             }
 
-            let list = addressInput.parentElement.querySelector('.gc-mapbox-suggestions');
-            if (!list) {
-                list = document.createElement('div');
-                list.className = 'gc-mapbox-suggestions';
-                addressInput.parentElement.appendChild(list);
-            }
-
-            if (addressInput.dataset.mapboxBound === '1') {
-                return;
-            }
-            addressInput.dataset.mapboxBound = '1';
-
-            let debounceTimer;
-
-            addressInput.addEventListener('input', () => {
-                clearTimeout(debounceTimer);
-                const query = addressInput.value.trim();
-                departmentCodeInput.value = '';
-                latInput.value = '';
-                lngInput.value = '';
-                updateDepartmentMapVisibility(prefix);
-
-                if (query.length < 3) {
-                    list.innerHTML = '';
-                    list.classList.add('hidden');
-                    return;
-                }
-
-                debounceTimer = setTimeout(async () => {
-                    const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`);
-                    url.searchParams.set('access_token', MAPBOX_TOKEN);
-                    url.searchParams.set('autocomplete', 'true');
-                    url.searchParams.set('language', 'fr');
-                    url.searchParams.set('country', 'fr');
-                    url.searchParams.set('limit', '5');
-
-                    try {
-                        const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
-                        const data = await response.json();
-                        const features = Array.isArray(data.features) ? data.features : [];
-
-                        if (features.length === 0) {
-                            list.innerHTML = '';
-                            list.classList.add('hidden');
-                            return;
-                        }
-
-                        list.innerHTML = features
-                            .map((feature) => `<button type="button" class="gc-mapbox-item" data-address="${escapeMapboxText(feature.place_name)}" data-department-code="${extractDepartmentCode(feature)}" data-lng="${feature.center?.[0] ?? ''}" data-lat="${feature.center?.[1] ?? ''}">${escapeMapboxText(feature.place_name)}</button>`)
-                            .join('');
-                        list.classList.remove('hidden');
-
-                        list.querySelectorAll('.gc-mapbox-item').forEach((item) => {
-                            item.addEventListener('click', () => {
-                                addressInput.value = item.dataset.address || '';
-                                departmentCodeInput.value = item.dataset.departmentCode || '';
-                                lngInput.value = item.dataset.lng || '';
-                                latInput.value = item.dataset.lat || '';
-                                const departmentCheckbox = document.querySelector(`[data-department-checkbox="${prefix}"][value="${item.dataset.departmentCode || ''}"]`);
-                                if (departmentCheckbox) {
-                                    departmentCheckbox.checked = true;
-                                    refreshDepartmentUi(prefix);
-                                    departmentCheckbox.dispatchEvent(new Event('change', { bubbles: true }));
-                                }
-                                const mapState = departmentMaps[prefix];
-                                if (mapState?.map && item.dataset.lng && item.dataset.lat) {
-                                    mapState.map.flyTo({ center: [Number(item.dataset.lng), Number(item.dataset.lat)], zoom: 7 });
-                                }
-                                updateDepartmentMapVisibility(prefix);
-                                list.innerHTML = '';
-                                list.classList.add('hidden');
-                            });
-                        });
-                    } catch (error) {
-                        list.innerHTML = '';
-                        list.classList.add('hidden');
+            window.TechCalendarMapbox.bindAddress({
+                addressInput, latInput, lngInput, token: MAPBOX_TOKEN, departmentCodeInput, extractDepartmentCode,
+                onClear: () => updateDepartmentMapVisibility(prefix),
+                onSelect: (feature) => {
+                    const checkbox = document.querySelector(`[data-department-checkbox="${prefix}"][value="${CSS.escape(departmentCodeInput.value)}"]`);
+                    if (checkbox) {
+                        checkbox.checked = true;
+                        refreshDepartmentUi(prefix);
+                        checkbox.dispatchEvent(new Event('change', { bubbles: true }));
                     }
-                }, 250);
+                    departmentMaps[prefix]?.map?.flyTo({ center: feature.center, zoom: 7 });
+                    updateDepartmentMapVisibility(prefix);
+                },
             });
         };
 

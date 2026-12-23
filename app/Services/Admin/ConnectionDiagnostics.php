@@ -3,6 +3,7 @@
 namespace App\Services\Admin;
 
 use App\Models\MailSender;
+use App\Services\MapboxAccess;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
@@ -121,7 +122,7 @@ class ConnectionDiagnostics
 
     private function mapbox(): array
     {
-        $token = config('services.mapbox.token');
+        $token = MapboxAccess::serverToken();
         if (blank($token)) {
             return $this->missing();
         }

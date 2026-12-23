@@ -1843,7 +1843,10 @@
             lotAppointmentAddressAbortController?.abort();
             lotAppointmentAddressAbortController = new AbortController();
 
-            const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`);
+            const url = new URL('https://api.mapbox.com/search/geocode/v6/forward');
+            url.searchParams.set('q', query);
+            url.searchParams.set('format', 'v5');
+            url.searchParams.set('permanent', 'false');
             url.searchParams.set('access_token', lotMapboxToken);
             url.searchParams.set('country', 'fr');
             url.searchParams.set('language', 'fr');

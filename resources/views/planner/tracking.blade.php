@@ -1307,65 +1307,7 @@
 
             if (!addressInput || !latInput || !lngInput || !trackingMapboxToken) return;
 
-            let list = addressInput.parentElement.querySelector('.gc-mapbox-suggestions');
-            if (!list) {
-                list = document.createElement('div');
-                list.className = 'gc-mapbox-suggestions';
-                addressInput.parentElement.appendChild(list);
-            }
-
-            if (addressInput.dataset.mapboxBound === '1') return;
-            addressInput.dataset.mapboxBound = '1';
-
-            let debounceTimer;
-            addressInput.addEventListener('input', () => {
-                clearTimeout(debounceTimer);
-                latInput.value = '';
-                lngInput.value = '';
-
-                const query = addressInput.value.trim();
-                if (query.length < 3) {
-                    list.innerHTML = '';
-                    list.classList.add('hidden');
-                    return;
-                }
-
-                debounceTimer = window.setTimeout(async () => {
-                    const url = new URL(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`);
-                    url.searchParams.set('access_token', trackingMapboxToken);
-                    url.searchParams.set('autocomplete', 'true');
-                    url.searchParams.set('language', 'fr');
-                    url.searchParams.set('country', 'fr');
-                    url.searchParams.set('limit', '5');
-
-                    try {
-                        const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
-                        const payload = await response.json();
-                        const features = Array.isArray(payload.features) ? payload.features : [];
-
-                        list.innerHTML = features.map((feature) => `
-                            <button type="button" class="gc-mapbox-item" data-address="${trackingEscapeHtml(feature.place_name || '')}" data-lng="${feature.center?.[0] ?? ''}" data-lat="${feature.center?.[1] ?? ''}">
-                                ${trackingEscapeHtml(feature.place_name || '')}
-                            </button>
-                        `).join('');
-                        list.classList.toggle('hidden', features.length === 0);
-
-                        list.querySelectorAll('.gc-mapbox-item').forEach((item) => {
-                            item.addEventListener('click', () => {
-                                addressInput.value = item.dataset.address || '';
-                                lngInput.value = item.dataset.lng || '';
-                                latInput.value = item.dataset.lat || '';
-                                list.innerHTML = '';
-                                list.classList.add('hidden');
-                                window.TechCalendarForms?.refresh(addressInput.form);
-                            });
-                        });
-                    } catch (error) {
-                        list.innerHTML = '';
-                        list.classList.add('hidden');
-                    }
-                }, 250);
-            });
+            window.TechCalendarMapbox.bindAddress({ addressInput, latInput, lngInput, token: trackingMapboxToken });
         };
 
         const trackingMarkerElement = (color, label) => {
